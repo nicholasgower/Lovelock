@@ -1,5 +1,6 @@
 /* Remember where the game window was; see window_state.h. */
 #include "window_state.h"
+#include "host_dpi.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -24,14 +25,16 @@ void window_monitor_set_name(char out[WINDOW_MONITOR_NAME_MAX], const char *name
 
 int window_state_format(const WindowState *s, char *out, size_t outsz)
 {
+    char dpi[16] = "";
+    if (s->dpi > 0) snprintf(dpi, sizeof dpi, "dpi=%d ", s->dpi);
     int n = snprintf(out, outsz,
                      "at=%d,%d size=%dx%d max=%d full=%d screen=%d,%d,%d,%d "
-                     "mode=%dx%d set=%s/%d name=%s",
+                     "mode=%dx%d set=%s/%d %sname=%s",
                      s->client.x, s->client.y, s->client.w, s->client.h,
                      s->maximized != 0, s->fullscreen != 0,
                      s->monitor.x, s->monitor.y, s->monitor.w, s->monitor.h,
                      s->native_w, s->native_h, s->set_size,
-                     s->set_fullscreen != 0, s->monitor_name);
+                     s->set_fullscreen != 0, dpi, s->monitor_name);
     return n > 0 && (size_t)n < outsz;
 }
 
@@ -67,7 +70,7 @@ static int plausible_size(int w, int h)
 int window_state_parse(const char *text, WindowState *s)
 {
     enum { AT = 1, SIZE = 2, MAX = 4, FULL = 8, SCREEN = 16, MODE = 32,
-           SET = 64, NAME = 128, ALL = 255 };
+           SET = 64, NAME = 128, ALL = 255, DPI = 256 };
     char buf[WINDOW_STATE_TEXT_MAX];
     int seen = 0, ok = 1, v[4];
     memset(s, 0, sizeof *s);
@@ -120,12 +123,16 @@ int window_state_parse(const char *text, WindowState *s)
                  (size_t)(slash - val) < sizeof s->set_size &&
                  flag(slash + 1, &s->set_fullscreen);
             if (ok) memcpy(s->set_size, val, (size_t)(slash - val));
+        } else if (!strcmp(p, "dpi")) {
+            bit = DPI;
+            ok = numbers(val, "", v) && in_range(v[0], 48, 480);
+            if (ok) s->dpi = v[0];
         }                       /* other words: written by a newer version */
         if (seen & bit) ok = 0;
         seen |= bit;
         p = end;
     }
-    if (ok && seen == ALL) return 1;
+    if (ok && (seen & ALL) == ALL) return 1;
     memset(s, 0, sizeof *s);
     return 0;
 }
@@ -204,11 +211,14 @@ static void place(const WindowRestoreInput *in, int keep_size,
                   WindowRestorePlan *plan)
 {
     const WindowState *s = in->saved;
-    int moved, title = in->title_h > 0 ? in->title_h : 0;
+    int moved;
     WinRect c = s->client;
     if (!keep_size) { c.w = in->default_w; c.h = in->default_h; }
     int mi = find_monitor(in, c, &moved);
     const WindowMonitor *m = &in->monitors[mi];
+    int title = m->title_h > 0 ? m->title_h : in->title_h > 0 ? in->title_h : 0;
+    if (keep_size)
+        host_dpi_resize(&c.w, &c.h, in->scale, s->dpi, m->dpi, in->points);
     if (moved) {
         c.x += m->bounds.x - s->monitor.x;
         c.y += m->bounds.y - s->monitor.y;
@@ -235,6 +245,18 @@ static void place(const WindowRestoreInput *in, int keep_size,
     plan->client = c;
     plan->monitor = mi;
     plan->sized = keep_size;
+    plan->dpi = m->dpi ? m->dpi : keep_size ? s->dpi : 0;
+}
+
+int window_restore_monitor(const WindowRestoreInput *in)
+{
+    int moved;
+    if (!in->monitors || in->monitor_count <= 0) return -1;
+    if (in->saved && window_state_enabled(in->remember, in->headless, in->safe_mode))
+        return find_monitor(in, in->saved->client, &moved);
+    for (int i = 0; i < in->monitor_count; i++)
+        if (in->monitors[i].primary) return i;
+    return 0;
 }
 
 void window_restore_decide(const WindowRestoreInput *in, WindowRestorePlan *plan)
@@ -280,6 +302,7 @@ void window_tracker_init(WindowTracker *t, const WindowRestorePlan *plan)
     t->state = plan->keep;
     t->state.client = plan->client;
     t->state.maximized = plan->maximized;
+    t->state.dpi = plan->dpi;
     t->have_client = 1;
     if (plan->sized) {
         t->mode_pending = 1;
@@ -342,6 +365,7 @@ void window_tracker_observe(WindowTracker *t, const WindowObservation *o)
     t->undo_pos = t->touched_pos;
     t->undo_size = t->touched_size;
     s->client = o->client;
+    if (o->dpi > 0) s->dpi = o->dpi;
     t->have_client = 1;
     if (o->settling || !t->have_base) {
         t->base_client = o->client;
@@ -365,6 +389,12 @@ void window_tracker_set_size(WindowTracker *t, int w, int h, int by_player)
         t->touched_size = 1;
         t->size_by_settings = t->one_off_size;
     }
+}
+
+void window_tracker_set_dpi(WindowTracker *t, int w, int h, int dpi)
+{
+    window_tracker_set_size(t, w, h, 0);
+    t->state.dpi = dpi;
 }
 
 void window_tracker_forget(WindowTracker *t)
@@ -402,6 +432,7 @@ int window_tracker_state(const WindowTracker *t, const char *set_size,
             out->client.h = k->client.h;
             out->native_w = k->native_w;
             out->native_h = k->native_h;
+            out->dpi = k->dpi;
         } else if (t->one_off_size) {
             out->client.w = out->client.h = 0;
         }

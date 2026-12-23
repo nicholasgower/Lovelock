@@ -835,6 +835,7 @@ class Suite:
                 "SIMEARTH_TRACE": "1",
                 "SIMEARTH_PREFS": str(d / "missing.ini"),
                 "SIMEARTH_WATCHDOG": str(watchdog),
+                "SIMEARTH_UI_DPI": "96",    # sizes as at 100% scaling
                 "SIMEARTH_TIME_SCALE": "4",
             })
             if env_extra:

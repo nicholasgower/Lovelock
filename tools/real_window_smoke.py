@@ -460,6 +460,7 @@ class Session:
         env.update({
             "SIMEARTH_DIR": self.game_dir,
             "SIMEARTH_WATCHDOG": str(self.watchdog),
+            "SIMEARTH_UI_DPI": "96",    # sizes as at 100% scaling
             "SIMEARTH_TRACE": "1",
             "SIMEARTH_PREFS": str(self.run_dir / "host.ini"),
             "SIMEARTH_TIME_SCALE": str(max(1, int(round(TIME_SCALE)))),

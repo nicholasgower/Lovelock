@@ -338,7 +338,8 @@ Fixes found by this validation:
   physical client was 1920x1050 for a requested 1280x700, and Windows
   bitmap-stretched the rendered EGA frame (desktop capture showed 700-1900
   interpolated colours instead of the 16-colour palette).  `main.c` now calls
-  `SetProcessDPIAware()` before creating the window in both Windows UI init
+  `SetProcessDPIAware()` (now per monitor, see [QOL.md](QOL.md#monitor-scaling))
+  before creating the window in both Windows UI init
   paths, and auto-sizes the client to the mode dimensions above.  Captures are
   now crisp palette-limited frames with exact physical client dimensions.
 - The test retries focus/capture if another interactive desktop test overlaps

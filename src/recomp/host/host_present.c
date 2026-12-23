@@ -48,12 +48,12 @@ int host_present_canvas_height(const HostPresentConfig *cfg,
 }
 
 void host_present_auto_4_3(int native_w, int native_h, int work_w, int work_h,
-                           int *cw, int *ch)
+                           int scale, int *cw, int *ch)
 {
     HostPresentConfig cfg = { HOST_FILTER_NEAREST, HOST_ASPECT_4_3, HOST_FIT_AUTO };
     int h = host_present_display_height(&cfg, native_w, native_h, native_h);
-    *cw = native_w * 2;
-    *ch = h * 2;
+    *cw = native_w * scale;
+    *ch = h * scale;
     if (work_w <= 0 || work_h <= 0 || (*cw <= work_w && *ch <= work_h)) return;
     int unit = work_w / 4 < work_h / 3 ? work_w / 4 : work_h / 3;
     *cw = unit * 4;                 /* exactly 4:3, so there is no border */

@@ -36,6 +36,9 @@
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/window_place.h"
+#include "recomp/host/host_dpi.h"
+#include "recomp/host/window_size.h"
+#include "recomp/platform/win_dpi.h"
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
 #include "recomp/host/page_mapview.h"
@@ -129,15 +132,6 @@ static void ensure_work_dir(void)
 #ifndef SIMEARTH_VERSION
 #define SIMEARTH_VERSION "0.6.1"
 #endif
-
-/* Same order as the choices of the scale setting (host_settings.c). */
-enum HostScaleMode {
-    HOST_SCALE_AUTO = 0,   /* default: 2x if it fits the work area, else 1x */
-    HOST_SCALE_1,
-    HOST_SCALE_2,
-    HOST_SCALE_3,
-    HOST_SCALE_FIT         /* largest integer scale that fits the work area */
-};
 
 static enum HostScaleMode g_host_scale_mode = HOST_SCALE_AUTO;
 static int g_host_fullscreen_start = 0;
@@ -1299,140 +1293,116 @@ static int ui_present_due(void)
 }
 #endif
 
-static int ui_get_work_area(int *aw, int *ah)
+static int ui_px(int desktop)
 {
-    if (aw) *aw = 0;
-    if (ah) *ah = 0;
+    return host_dpi_to_px(desktop, window_place_dpi(), window_place_points());
+}
+
+/* The work area that window sizes are chosen for.  It is looked up again when the
+ * scaling, the monitors or the settings change, but not while the window is dragged:
+ * that must not change the picture. */
+static WinRect g_ui_area;
+
+static void ui_area_update(void *window)
+{
+    WindowMonitor m;
+    if (window_place_monitor(window, &m)) g_ui_area = m.work;
+}
+
+/* In desktop units; w = 0 if unknown. */
+static WinRect ui_area(void)
+{
 #ifdef _WIN32
-    RECT wa;
-    if (SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0)) {
-        int w = wa.right - wa.left, h = wa.bottom - wa.top;
-        if (w > 0 && h > 0) {
-            if (aw) *aw = w;
-            if (ah) *ah = h;
-            return 1;
+    if (g_ui_area.w <= 0) {     /* no window yet, or none at all */
+        RECT wa;
+        if (SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0)) {
+            g_ui_area.w = wa.right - wa.left;
+            g_ui_area.h = wa.bottom - wa.top;
         }
     }
-#elif defined(SIMEARTH_USE_SDL2)
+    return g_ui_area;
+#else
+    WinRect r = { 0, 0, 0, 0 };
+#ifdef SIMEARTH_USE_SDL2
     if (g_sdl_win) {
         int disp = SDL_GetWindowDisplayIndex(g_sdl_win);
-        if (disp < 0) disp = 0;
         SDL_Rect b;
-        if (SDL_GetDisplayUsableBounds(disp, &b) == 0 &&
-            b.w > 0 && b.h > 0) {
-            if (aw) *aw = b.w;
-            if (ah) *ah = b.h;
-            return 1;
+        if (SDL_GetDisplayUsableBounds(disp < 0 ? 0 : disp, &b) == 0) {
+            r.w = b.w;
+            r.h = b.h;
         }
     }
 #endif
-    return 0;
-}
-
-static int ui_auto_scale(int vw, int vh)
-{
-    int scale = 2;
-#ifdef _WIN32
-    int aw = 0, ah = 0;
-    if (ui_get_work_area(&aw, &ah) &&
-        (vw * scale > aw || vh * scale > ah))
-        scale = 1;
-#else
-    (void)vw;
-    (void)vh;
+    return r;
 #endif
-    return scale;
 }
 
-static int ui_fit_scale(int vw, int vh)
+/* The settings on a monitor with this scaling and work area. */
+static WindowSizing ui_sizing_at(int dpi, WinRect area)
 {
-    int aw = 0, ah = 0;
-    if (vw <= 0) vw = 640;
-    if (vh <= 0) vh = 350;
-    if (ui_get_work_area(&aw, &ah) && aw > 0 && ah > 0) {
-        int s = aw / vw;
-        int sy = ah / vh;
-        if (sy < s) s = sy;
-        if (s < 1) s = 1;
-        if (s > 16) s = 16;
-        return s;
+    WindowSizing s;
+    memset(&s, 0, sizeof s);
+    s.mode = g_host_scale_mode;
+    s.present = g_present_cfg;
+    s.native_w = g_ui_native_w;
+    s.native_h = g_ui_native_h;
+    s.dpi = dpi;
+    s.points = window_place_points();
+    if (area.w > 0 && area.h > 0) {
+        s.work_w = s.room_w = host_dpi_to_px(area.w, dpi, s.points);
+        s.work_h = s.room_h = host_dpi_to_px(area.h, dpi, s.points);
     }
-    return 2;
-}
-
-static int ui_scale_for_mode(int vw, int vh)
-{
-    switch (g_host_scale_mode) {
-        case HOST_SCALE_1: return 1;
-        case HOST_SCALE_2: return 2;
-        case HOST_SCALE_3: return 3;
-        case HOST_SCALE_FIT: return ui_fit_scale(vw, vh);
-        case HOST_SCALE_AUTO:
-        default: return ui_auto_scale(vw, vh);
-    }
-}
-
-/* 4:3 with automatic scale may use sizes between 1x and 2x. */
-static int ui_auto_4_3(void)
-{
-    return g_present_cfg.aspect == HOST_ASPECT_4_3 &&
-           g_host_scale_mode == HOST_SCALE_AUTO;
-}
-
-/* The largest client area of a normal window, or 0x0 if unknown. */
-static void ui_client_work_area(int *aw, int *ah)
-{
-    if (!ui_get_work_area(aw, ah)) {
 #ifdef SIMEARTH_USE_SDL2
-        SDL_Rect b;                 /* the window does not exist yet */
-        if (SDL_GetDisplayUsableBounds(0, &b) == 0) {
-            *aw = b.w;
-            *ah = b.h;
-        }
-#endif
+    SDL_Rect b;                     /* the window does not exist yet */
+    if (s.room_w <= 0 && SDL_GetDisplayUsableBounds(0, &b) == 0) {
+        s.room_w = host_dpi_to_px(b.w, dpi, s.points);
+        s.room_h = host_dpi_to_px(b.h, dpi, s.points);
     }
+#endif
 #ifdef _WIN32
     RECT frame = { 0, 0, 0, 0 };
-    if (*aw > 0 && AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE)) {
-        *aw -= frame.right - frame.left;
-        *ah -= frame.bottom - frame.top;
+    s.limit = 1;
+    if (s.room_w > 0 && win_dpi_adjust(&frame, WS_OVERLAPPEDWINDOW, 0, dpi)) {
+        s.room_w -= frame.right - frame.left;
+        s.room_h -= frame.bottom - frame.top;
     }
 #endif
+    return s;
 }
 
+static WindowSizing ui_sizing(void)
+{
+    return ui_sizing_at(window_place_dpi(), ui_area());
+}
+
+/* Client size (desktop units) that the settings ask for. */
 static void ui_target_client_size(int vw, int vh, int *cw, int *ch)
 {
-    if (vw <= 0) vw = 640;
-    if (vh <= 0) vh = 350;
-    if (ui_auto_4_3()) {
-        int aw = 0, ah = 0;
-        ui_client_work_area(&aw, &ah);
-        host_present_auto_4_3(vw, vh, aw, ah, cw, ch);
-        return;
-    }
-    vh = host_present_display_height(&g_present_cfg, vw, vh, vh);
-    int scale = ui_scale_for_mode(vw, vh);
-    *cw = vw * scale;
-    *ch = vh * scale;
+    WindowSizing s = ui_sizing();
+    s.native_w = vw;
+    s.native_h = vh;
+    window_size_default(&s, cw, ch);
 }
 
-/* Recompute the guest's virtual UI canvas from a host client size.  The
+/* Recompute the guest's virtual UI canvas from a host client size in px.  The
  * baseline physical UI scale stays at the DOS-like 2x (or 1x when explicitly
- * selected), so a larger window grows the gray desktop workspace and header
- * background instead of zooming the header buttons. */
+ * selected; more px on a monitor above 100%), so a larger window grows the gray
+ * desktop workspace and header background instead of zooming the header buttons. */
 static void ui_apply_virtual_for_client(int cw, int ch, int apply_running)
 {
     int nw = 640, nh = 350;
     video_get_native_size(&nw, &nh);
     g_ui_native_w = nw;
     g_ui_native_h = nh;
-    int base = ui_auto_4_3() ? 2 : ui_scale_for_mode(
-        nw, host_present_display_height(&g_present_cfg, nw, nh, nh));
-    int vw = nw, vh = nh, phys = base > 2 ? 2 : base;
+    WindowSizing s = ui_sizing();
+    int most = host_dpi_scale(2, s.dpi);
+    int base = window_size_auto_4_3(&s) ? most : window_size_scale(
+        &s, nw, host_present_display_height(&g_present_cfg, nw, nh, nh));
+    int vw = nw, vh = nh, phys = base > most ? most : base;
     if (base < 1) base = 1;
     if (phys < 1) phys = 1;
-    (void)ui_virtual_res_for_client(
-        cw, host_present_canvas_height(&g_present_cfg, nw, nh, ch), base,
+    (void)ui_virtual_res_for_client_max(
+        cw, host_present_canvas_height(&g_present_cfg, nw, nh, ch), base, most,
         nw, nh, &vw, &vh, &phys);
     if (vw != g_ui_virtual_w || vh != g_ui_virtual_h) {
         g_ui_virtual_w = vw;
@@ -1447,6 +1417,7 @@ static void ui_apply_virtual_for_client(int cw, int ch, int apply_running)
                   vw, vh, phys, cw, ch, nw, nh, base);
 }
 
+/* In px. */
 static int ui_current_client_size(int *cw, int *ch)
 {
     if (cw) *cw = 0;
@@ -1455,11 +1426,11 @@ static int ui_current_client_size(int *cw, int *ch)
     if (g_sdl_win) {
         int w = 0, h = 0;
         SDL_GetWindowSize(g_sdl_win, &w, &h);
-        if (g_sdl_fullscreen && g_sdl_ren) {
+        if (g_sdl_ren) {
             int rw = 0, rh = 0;
             SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
             if (rw > 0 && rh > 0) {
-                /* Renderer output is the physical fullscreen surface. */
+                /* Renderer output is what is really drawn. */
                 w = rw; h = rh;
             }
         }
@@ -1494,6 +1465,61 @@ static void ui_fullscreen_mode_changed(void)
         ui_current_client_size(&cw, &ch))
         ui_apply_virtual_for_client(cw, ch, 1);
 }
+
+#if defined(SIMEARTH_HAS_REAL_INPUT) && !defined(__WIIU__)
+/* The normal window's client size after a change of scaling from now to next. */
+static void ui_rescaled(const WindowSizing *now, const WindowSizing *next,
+                        int *cw, int *ch)
+{
+    int w = 0, h = 0, dpi = 0;
+    (void)window_place_last_size(&w, &h, &dpi);
+    window_size_rescaled(now, next, w, h, dpi, cw, ch);
+}
+
+/* The window's scaling became dpi, on monitor at (NULL = unknown): use both from now
+ * on, and give the size for a normal window (desktop units). */
+static void ui_adopt_dpi(int dpi, const WindowMonitor *at, int *cw, int *ch)
+{
+    WindowSizing now = ui_sizing(), next;
+    window_place_set_dpi(dpi);
+    if (at) g_ui_area = at->work;
+    next = ui_sizing();
+    ui_rescaled(&now, &next, cw, ch);
+    if (trace_enabled())
+        trace_log("[HOST] dpi=%d client=%dx%d\n", dpi, *cw, *ch);
+}
+
+#ifdef _WIN32
+/* A new window without a remembered place: Windows and SDL do not keep a large one
+ * inside the work area.  top is the height of a title bar that is not part of the
+ * rectangle.  Returns 1 if *x, *y changed.  At 100% it stays where it always was. */
+static int ui_first_place(void *window, int top, int w, int h, int *x, int *y)
+{
+    WindowMonitor at;
+    int ox = *x, oy = *y;
+    if (window_place_dpi() <= HOST_DPI_100 ||
+        !window_place_monitor(window, &at)) return 0;
+    host_dpi_recenter(x, y, w, h, w, h, at.work.x, at.work.y + top, at.work.w,
+                      at.work.h - top);
+    if (*x == ox && *y == oy) return 0;
+    if (trace_enabled()) trace_log("[HOST] placed at %d,%d\n", *x, *y);
+    return 1;
+}
+#endif
+
+/* Before the window is opened: the scaling of the monitor it will be on. */
+static void ui_opening_dpi(void)
+{
+    const char *test = getenv("SIMEARTH_UI_DPI");
+    if (test) window_place_force_dpi(atoi(test));
+    test = getenv("SIMEARTH_UI_MONITORS");
+    if (test) window_place_simulate(test);
+    window_place_set_dpi(window_place_find_dpi(NULL, 0));
+    ui_area_update(NULL);
+    if (window_place_dpi() != HOST_DPI_100 && trace_enabled())
+        trace_log("[HOST] dpi=%d\n", window_place_dpi());
+}
+#endif
 
 static HostUi g_host_ui;
 static void ui_cursor_overlay_mode(int overlay_open);
@@ -2250,7 +2276,7 @@ enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
     UI_SCRIPT_CLICK,
-    UI_SCRIPT_CLIP, UI_SCRIPT_WINDOW, UI_SCRIPT_STALL
+    UI_SCRIPT_CLIP, UI_SCRIPT_WINDOW, UI_SCRIPT_STALL, UI_SCRIPT_DPI, UI_SCRIPT_WINPOS
 };
 enum UiWindowEvent { UI_WIN_FOCUS, UI_WIN_BLUR, UI_WIN_MINIMIZE, UI_WIN_RESTORE };
 struct UiScriptEv {
@@ -2417,6 +2443,17 @@ static void ui_script_parse(void)
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
             memset(e, 0, sizeof *e);
             e->ms = ms; e->kind = UI_SCRIPT_STALL; e->key = atoi(seg + 6);
+        } else if (segn > 4 && strncmp(seg, "dpi:", 4) == 0) {
+            struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+            memset(e, 0, sizeof *e);
+            e->ms = ms; e->kind = UI_SCRIPT_DPI; e->key = atoi(seg + 4);
+        } else if (segn > 7 && strncmp(seg, "winpos:", 7) == 0) {
+            int x, y;
+            if (sscanf(seg + 7, "%d:%d", &x, &y) == 2) {
+                struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+                memset(e, 0, sizeof *e);
+                e->ms = ms; e->kind = UI_SCRIPT_WINPOS; e->x = x; e->y = y;
+            }
         } else if (segn > 5 && strncmp(seg, "shot:", 5) == 0) {
             static const char *const acts[] = { "save", "copy", "reveal" };
             for (int a = 0; a < 3; a++) {
@@ -2755,6 +2792,12 @@ static int host_ui_script_poll(void)
             ui_script_window((enum UiWindowEvent)e->key);
         else if (e->kind == UI_SCRIPT_CLICK)
             ui_script_native_click(e->x, e->y);
+        else if (e->kind == UI_SCRIPT_DPI)
+            window_place_force_dpi(e->key);
+#if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
+        else if (e->kind == UI_SCRIPT_WINPOS)
+            SDL_SetWindowPosition(g_sdl_win, e->x, e->y);
+#endif
         else if (e->kind == UI_SCRIPT_CLIP)
             host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
         if (ui_check_host_restart()) return 1;
@@ -3392,21 +3435,29 @@ static uint8_t sdl_fallback_ascii(SDL_Keycode sym, SDL_Scancode sc, Uint16 mod)
     return 0;
 }
 
+static HostDpiMap sdl_dpi_map(void)
+{
+    HostDpiMap m = { 0, 0, 0, 0 };
+    if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &m.win_w, &m.win_h);
+    if (g_sdl_ren) SDL_GetRendererOutputSize(g_sdl_ren, &m.px_w, &m.px_h);
+    return m;
+}
+
 /* Map a window point to the active virtual guest pixel grid, through the
  * rectangle the frame is drawn in. */
 static int sdl_map_mouse(int mx, int my, int *gx_out, int *gy_out)
 {
-    int ww = 0, wh = 0, rw = 0, rh = 0;
-    if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
-    if (g_sdl_ren) SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
-    if (ww <= 0) ww = rw > 0 ? rw : g_ui_headless_w;
-    if (wh <= 0) wh = rh > 0 ? rh : g_ui_headless_h;
-    if (rw <= 0) rw = ww;
-    if (rh <= 0) rh = wh;
-    HostPresentView v = ui_present_view(rw, rh, g_sdl_win ? g_sdl_fullscreen
-                                                          : g_ui_headless_full);
-    return host_present_map(&g_present_cfg, &v, mx * rw / ww, my * rh / wh,
-                            gx_out, gy_out);
+    HostDpiMap m = sdl_dpi_map();
+    int x, y;
+    if (m.win_w <= 0) m.win_w = m.px_w > 0 ? m.px_w : g_ui_headless_w;
+    if (m.win_h <= 0) m.win_h = m.px_h > 0 ? m.px_h : g_ui_headless_h;
+    if (m.px_w <= 0) m.px_w = m.win_w;
+    if (m.px_h <= 0) m.px_h = m.win_h;
+    HostPresentView v = ui_present_view(m.px_w, m.px_h,
+                                        g_sdl_win ? g_sdl_fullscreen
+                                                  : g_ui_headless_full);
+    host_dpi_point(&m, mx, my, &x, &y);
+    return host_present_map(&g_present_cfg, &v, x, y, gx_out, gy_out);
 }
 
 static void sdl_update_mouse(int mx, int my, int button, int down)
@@ -3437,15 +3488,15 @@ static int sdl_overlay_mouse(HwMouseType type, int mx, int my, int button,
     HostPages *pages = host_ui_pages(&g_host_ui);
     if (!pages || !host_pages_visible(pages)) return 0;
     int modal = host_pages_modal_open(pages);
-    int ww = 0, wh = 0, rw = 0, rh = 0;
+    HostDpiMap m = sdl_dpi_map();
+    int x, y;
     SDL_Rect r;
-    if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
-    if (g_sdl_ren) SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
-    if (ww <= 0 || wh <= 0 || rw <= 0 || rh <= 0 || !sdl_overlay_rect(&r))
+    if (m.win_w <= 0 || m.win_h <= 0 || m.px_w <= 0 || m.px_h <= 0 ||
+        !sdl_overlay_rect(&r))
         return modal;
+    host_dpi_point(&m, mx, my, &x, &y);
     host_pages_set_client(pages, r.w, r.h);
-    int taken = host_pages_mouse(pages, type, mx * rw / ww - r.x,
-                                 my * rh / wh - r.y, button, wheel);
+    int taken = host_pages_mouse(pages, type, x - r.x, y - r.y, button, wheel);
     return modal || taken != HOST_UI_EVENT_IGNORED;
 }
 
@@ -3516,6 +3567,37 @@ static void sdl_set_fullscreen(int on)
         ui_apply_virtual_for_client(ccw, cch, 1);
     if (trace_enabled()) trace_log("[HOST] fullscreen=%d\n", g_sdl_fullscreen);
 }
+
+#ifndef __WIIU__
+/* Follow the monitor's scaling, before each frame. */
+static void sdl_check_dpi(void)
+{
+    if (!g_sdl_win || !g_sdl_ren) return;
+    HostDpiMap m = sdl_dpi_map();
+    int dpi = window_place_find_dpi(g_sdl_win, m.px_w), cw, ch;
+    Uint32 flags = SDL_GetWindowFlags(g_sdl_win);
+    if (dpi == window_place_dpi() || (flags & SDL_WINDOW_MINIMIZED)) return;
+    /* Which monitor it is on must be known before it grows: that can move its center
+     * to the one it came from. */
+    WindowMonitor at;
+    int known = window_place_monitor(g_sdl_win, &at);
+    ui_adopt_dpi(dpi, known ? &at : NULL, &cw, &ch);
+    if (!g_sdl_fullscreen && !(flags & SDL_WINDOW_MAXIMIZED)) {
+        int x, y;
+        SDL_GetWindowPosition(g_sdl_win, &x, &y);
+        SDL_SetWindowSize(g_sdl_win, cw, ch);
+        if (known && !window_place_points()) {
+            host_dpi_recenter(&x, &y, m.win_w, m.win_h, cw, ch, at.work.x,
+                              at.work.y + at.title_h, at.work.w,
+                              at.work.h - at.title_h);
+            SDL_SetWindowPosition(g_sdl_win, x, y);
+            if (trace_enabled()) trace_log("[HOST] moved to %d,%d\n", x, y);
+        }
+        window_place_dpi_resized(cw, ch);
+    }
+    if (ui_current_client_size(&cw, &ch)) ui_apply_virtual_for_client(cw, ch, 1);
+}
+#endif
 
 static void ui_toggle_fullscreen(void)
 {
@@ -3591,10 +3673,9 @@ void platform_ui_init(void)
 {
     if (getenv("SIMEARTH_HEADLESS")) return;
 #ifdef _WIN32
-    /* Match the Win32 backend: be DPI-aware before SDL creates the window so
-     * SDL_SetWindowSize() and the captured client size are physical pixels
-     * and scaled displays do not bilinearly blur/expand EGA output. */
-    SetProcessDPIAware();
+    /* As in the Win32 backend.  SDL then uses px for all sizes, on every monitor;
+     * its own scaling (SDL_WINDOWS_DPI_SCALING) stays off. */
+    win_dpi_aware();
 #endif
 #ifdef __WIIU__
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK |
@@ -3618,8 +3699,12 @@ void platform_ui_init(void)
     Uint32 win_flags = SDL_WINDOW_SHOWN;
 #else
     int cw, ch;
+    ui_opening_dpi();
     ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
     Uint32 win_flags = SDL_WINDOW_RESIZABLE;
+#ifndef _WIN32
+    win_flags |= SDL_WINDOW_ALLOW_HIGHDPI;  /* draw in px, not points */
+#endif
     const WindowRestorePlan *plan = window_place_plan(cw, ch);
     if (plan->placed) {
         wx = plan->client.x; wy = plan->client.y;
@@ -3667,11 +3752,35 @@ void platform_ui_init(void)
         SDL_PumpEvents();
         SDL_SetWindowPosition(g_sdl_win, wx, wy);
     }
+    /* macOS and Wayland tell the scaling only now. */
+    int dpi = window_place_find_dpi(g_sdl_win, sdl_dpi_map().px_w);
+    /* The size may be saved for another one, also if it is 100% now. */
+    if (dpi != window_place_dpi() ||
+        (plan->sized && plan->dpi > 0 && plan->dpi != dpi)) {
+        int nw, nh;
+        window_place_set_dpi(dpi);
+        ui_area_update(g_sdl_win);
+        ui_target_client_size(g_ui_native_w, g_ui_native_h, &nw, &nh);
+        if (plan->sized) window_place_normal_size(&nw, &nh);
+        if (nw != cw || nh != ch) SDL_SetWindowSize(g_sdl_win, nw, nh);
+        window_place_dpi_resized(nw, nh);
+        if (trace_enabled()) trace_log("[HOST] dpi=%d client=%dx%d\n", dpi, nw, nh);
+    }
+#ifdef _WIN32
+    if (!plan->placed) {
+        WindowMonitor at;
+        SDL_GetWindowPosition(g_sdl_win, &wx, &wy);
+        SDL_GetWindowSize(g_sdl_win, &cw, &ch);
+        if (window_place_monitor(g_sdl_win, &at) &&
+            ui_first_place(g_sdl_win, at.title_h, cw, ch, &wx, &wy))
+            SDL_SetWindowPosition(g_sdl_win, wx, wy);
+    }
+#endif
     window_place_sample(g_sdl_win, 0, g_ui_native_w, g_ui_native_h);
     if (plan->maximized) SDL_MaximizeWindow(g_sdl_win);
     if (plan->fullscreen) sdl_set_fullscreen(1);
     int ccw = 0, cch = 0;
-    if (!ui_current_client_size(&ccw, &cch)) { ccw = cw; cch = ch; }
+    if (!ui_current_client_size(&ccw, &cch)) { ccw = ui_px(cw); cch = ui_px(ch); }
     ui_apply_virtual_for_client(ccw, cch, 0);
 #endif
 }
@@ -3806,6 +3915,7 @@ static void sdl_present(CPU *cpu)
     int nw = 640, nh = 350;
     video_get_native_size(&nw, &nh);
 #ifndef __WIIU__
+    sdl_check_dpi();
     if (nw != g_ui_native_w || nh != g_ui_native_h) {
         g_ui_native_w = nw;
         g_ui_native_h = nh;
@@ -3817,7 +3927,7 @@ static void sdl_present(CPU *cpu)
             ui_fullscreen_mode_changed();
         } else if (g_sdl_win) {
             SDL_SetWindowSize(g_sdl_win, cw, ch);
-            ui_apply_virtual_for_client(cw, ch, 1);
+            ui_apply_virtual_for_client(ui_px(cw), ui_px(ch), 1);
         }
     }
 #else
@@ -4092,6 +4202,9 @@ static void sdl_window_event(Uint8 event, int minimized)
     } else if (event == SDL_WINDOWEVENT_SIZE_CHANGED ||
                event == SDL_WINDOWEVENT_RESIZED) {
         int ccw = 0, cch = 0;
+#ifndef __WIIU__
+        sdl_check_dpi();
+#endif
         if (ui_current_client_size(&ccw, &cch))
             ui_apply_virtual_for_client(ccw, cch, 1);
     }
@@ -4161,6 +4274,11 @@ void platform_ui_poll(CPU *cpu)
                 g_ui_active = 0;
                 sim_terminate(0);
                 return;
+#ifndef __WIIU__
+            case SDL_DISPLAYEVENT:      /* another resolution or set of monitors */
+                if (g_sdl_win) ui_area_update(g_sdl_win);
+                break;
+#endif
             case SDL_WINDOWEVENT:
                 sdl_window_event(ev.window.event, sdl_minimized());
                 break;
@@ -4470,13 +4588,108 @@ static void ui_cursor_overlay_mode(int overlay_open)
     }
 }
 
+/* For title bar and borders, which Windows draws: never the test value. */
+static int win32_frame_dpi(void)
+{
+    return win_dpi_of_monitor(MonitorFromWindow(g_ui_hwnd,
+                                                MONITOR_DEFAULTTONEAREST));
+}
+
+static WindowDpiAsked g_win_asked;
+
+static int win32_message_monitor(int dpi, WindowMonitor *m)
+{
+    POINT p = { 0, 0 };
+    GetCursorPos(&p);
+    return window_place_message_monitor(g_ui_hwnd, dpi, p.x, p.y, m);
+}
+
+/* Size of title bar and borders. */
+static void win32_frame_size(int dpi, int *w, int *h)
+{
+    RECT r = { 0, 0, 0, 0 };
+    win_dpi_adjust(&r, (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_STYLE),
+                   (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_EXSTYLE), dpi);
+    *w = r.right - r.left;
+    *h = r.bottom - r.top;
+}
+
+/* WM_GETDPISCALEDSIZE: while the window is dragged to a monitor with another
+ * scaling, Windows asks for its next size, and picks the place to match. */
+static int win32_next_size(int dpi, SIZE *size)
+{
+    WindowMonitor at;
+    WindowDpiAsked a = { 0, 0, 0, 0, 0 };
+    g_win_asked = a;
+    if (!g_ui_active || g_win_fullscreen || IsZoomed(g_ui_hwnd) ||
+        !win32_message_monitor(dpi, &at)) return 0;
+    WindowSizing now = ui_sizing();
+    WindowSizing next = ui_sizing_at(window_place_message_dpi(dpi), at.work);
+    ui_rescaled(&now, &next, &a.client_w, &a.client_h);
+    win32_frame_size(dpi, &a.w, &a.h);
+    a.dpi = dpi;
+    size->cx = a.w += a.client_w;
+    size->cy = a.h += a.client_h;
+    g_win_asked = a;
+    return 1;
+}
+
+/* WM_DPICHANGED: another monitor, or a new scaling in the system settings. */
+static void win32_apply_dpi(int dpi, const RECT *s)
+{
+    WindowMonitor at;
+    WindowDpiChange c;
+    WindowDpiResult r;
+    int cw, ch, use = window_place_message_dpi(dpi);
+    memset(&c, 0, sizeof c);
+    c.dpi = dpi;
+    c.suggested.x = s->left;
+    c.suggested.y = s->top;
+    c.suggested.w = s->right - s->left;
+    c.suggested.h = s->bottom - s->top;
+    c.fullscreen = g_win_fullscreen;
+    c.maximized = IsZoomed(g_ui_hwnd) != 0;
+    c.minimized = IsIconic(g_ui_hwnd) != 0;
+    if (win32_message_monitor(dpi, &at)) c.monitor = &at;
+    ui_adopt_dpi(use, c.monitor, &c.client_w, &c.client_h);
+    win32_frame_size(dpi, &c.frame_w, &c.frame_h);
+    window_dpi_changed(&c, &g_win_asked, &r);
+    if (r.move)
+        SetWindowPos(g_ui_hwnd, NULL, r.rect.x, r.rect.y, r.rect.w, r.rect.h,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    if (r.save_w > 0) window_place_dpi_resized(r.save_w, r.save_h);
+    if (ui_current_client_size(&cw, &ch)) ui_apply_virtual_for_client(cw, ch, 1);
+}
+
+static void win32_dpi_changed(int dpi, const RECT *s)
+{
+    static int busy, later;     /* resizing can send the message again */
+    static RECT later_rect;
+    RECT r = *s;
+    if (!g_ui_active) return;
+    if (busy) {
+        later = dpi;
+        later_rect = r;
+        return;
+    }
+    busy = 1;
+    for (int i = 0; i < 3; i++) {       /* never back and forth without end */
+        later = 0;
+        win32_apply_dpi(dpi, &r);
+        if (!later || window_place_message_dpi(later) == window_place_dpi()) break;
+        dpi = later;
+        r = later_rect;
+    }
+    busy = 0;
+}
+
 static void win32_apply_client_size(int cw, int ch)
 {
     if (!g_ui_hwnd || g_win_fullscreen) return;
     RECT wr = { 0, 0, cw, ch };
     DWORD style = (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_STYLE);
     DWORD exstyle = (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_EXSTYLE);
-    AdjustWindowRectEx(&wr, style, FALSE, exstyle);
+    win_dpi_adjust(&wr, style, exstyle, win32_frame_dpi());
     SetWindowPos(g_ui_hwnd, NULL, 0, 0, wr.right - wr.left,
                  wr.bottom - wr.top,
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -4522,6 +4735,7 @@ static void ui_win32_set_fullscreen(int on)
     } else {
         SetWindowLongPtrA(g_ui_hwnd, GWL_STYLE, g_win_prev_style);
         SetWindowLongPtrA(g_ui_hwnd, GWL_EXSTYLE, g_win_prev_exstyle);
+        g_win_fullscreen = 0;   /* before a WM_DPICHANGED from the move back */
         if (g_win_prev_placement_valid) {
             SetWindowPlacement(g_ui_hwnd, &g_win_prev_placement);
         } else if (g_win_prev_rect.right > g_win_prev_rect.left) {
@@ -4531,7 +4745,6 @@ static void ui_win32_set_fullscreen(int on)
                          g_win_prev_rect.bottom - g_win_prev_rect.top,
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
-        g_win_fullscreen = 0;
         if (!g_win_prev_maximized) {
             int cw, ch;
             ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
@@ -4759,6 +4972,15 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             break;
         case WM_ERASEBKGND:  return 1;
+        case WM_DISPLAYCHANGE:      /* another resolution or set of monitors */
+            if (g_ui_active) ui_area_update(hwnd);
+            break;
+        case WM_GETDPISCALEDSIZE:
+            if (win32_next_size((int)wp, (SIZE *)lp)) return TRUE;
+            break;
+        case WM_DPICHANGED:
+            win32_dpi_changed(HIWORD(wp), (const RECT *)lp);
+            return 0;
         case WM_SIZE:
             ui_set_minimized(wp == SIZE_MINIMIZED);
             if (g_ui_active && wp != SIZE_MINIMIZED) {
@@ -5101,10 +5323,10 @@ static void ui_client_snapshot(const char *name)
 void platform_ui_init(void)
 {
     if (getenv("SIMEARTH_HEADLESS")) return;
-    /* Declare physical-pixel DPI awareness before creating the GDI window so
-     * client sizes match video_get_size() at 2x on scaled displays and the
-     * window is not bitmap-stretched by DWM (keeps EGA colours crisp). */
-    SetProcessDPIAware();
+    /* Before creating the window, so that client sizes are px on every monitor and
+     * Windows never stretches the picture. */
+    win_dpi_aware();
+    ui_opening_dpi();
     WNDCLASSA wc;
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = ui_wndproc;
@@ -5118,13 +5340,29 @@ void platform_ui_init(void)
     const WindowRestorePlan *plan = window_place_plan(cw, ch);
     if (plan->placed) { cw = plan->client.w; ch = plan->client.h; }
     RECT r = { 0, 0, cw, ch };
-    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    win_dpi_adjust(&r, WS_OVERLAPPEDWINDOW, 0, window_place_dpi());
     g_ui_hwnd = CreateWindowA("LovelockWindow", "Lovelock", WS_OVERLAPPEDWINDOW,
                               plan->placed ? plan->client.x + r.left : CW_USEDEFAULT,
                               plan->placed ? plan->client.y + r.top : CW_USEDEFAULT,
                               r.right - r.left, r.bottom - r.top,
                               NULL, NULL, wc.hInstance, NULL);
     if (g_ui_hwnd) {
+        /* Windows may have put a new window on another monitor than expected. */
+        int dpi = window_place_find_dpi(g_ui_hwnd, 0);
+        if (dpi != window_place_dpi()) {
+            WindowMonitor at;
+            int known = window_place_monitor(g_ui_hwnd, &at);
+            ui_adopt_dpi(dpi, known ? &at : NULL, &cw, &ch);
+            window_place_dpi_resized(cw, ch);
+        }
+        if (dpi != HOST_DPI_100 || win32_frame_dpi() != dpi)
+            win32_apply_client_size(cw, ch);
+        if (!plan->placed && GetWindowRect(g_ui_hwnd, &r)) {
+            int x = r.left, y = r.top;
+            if (ui_first_place(g_ui_hwnd, 0, r.right - r.left, r.bottom - r.top, &x, &y))
+                SetWindowPos(g_ui_hwnd, NULL, x, y, 0, 0,
+                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         g_ui_active = 1;
         ui_win32_set_icon(wc.hInstance);
         ShowWindow(g_ui_hwnd, SW_SHOW);
@@ -5413,12 +5651,18 @@ static void ui_refit_window(void)
     if (vw <= 0) vw = 640;
     if (vh <= 0) vh = 350;
     int cw, ch;
+    /* The monitor or its work area may have changed since the last resize. */
+#if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
+    if (g_sdl_win) ui_area_update(g_sdl_win);
+#elif defined(_WIN32)
+    if (g_ui_hwnd) ui_area_update(g_ui_hwnd);
+#endif
     ui_target_client_size(vw, vh, &cw, &ch);
     window_place_set_size(cw, ch, 1);
 #ifdef SIMEARTH_USE_SDL2
     if (g_sdl_win && !g_sdl_fullscreen) {
         SDL_SetWindowSize(g_sdl_win, cw, ch);
-        ui_apply_virtual_for_client(cw, ch, 1);
+        ui_apply_virtual_for_client(ui_px(cw), ui_px(ch), 1);
     }
 #elif defined(_WIN32)
     if (g_ui_hwnd && !g_win_fullscreen) {
@@ -5433,6 +5677,7 @@ int host_apply_scale(const HostSettingValue *v, char *err, size_t errsz)
     (void)err;
     (void)errsz;
     g_host_scale_mode = (enum HostScaleMode)v->i;
+    window_place_set_scale(g_host_scale_mode == HOST_SCALE_1 ? 1 : 2);
     ui_refit_window();
     return 0;
 }
@@ -5552,6 +5797,7 @@ static void host_window_place_init(void)
     cfg.remember = v[HOST_UI_SET_REMEMBER_WINDOW].i;
     cfg.headless = getenv("SIMEARTH_HEADLESS") != NULL;
     cfg.safe_mode = g_host_settings.safe_mode;  /* neither reads nor writes */
+    cfg.scale = v[HOST_UI_SET_SCALE].i == HOST_SCALE_1 ? 1 : 2;
     cfg.cli_size = v[HOST_UI_SET_SCALE].source >= HOST_UI_SRC_ENV ||
                    v[HOST_UI_SET_DISPLAY_ASPECT].source >= HOST_UI_SRC_ENV;
     cfg.cli_fullscreen = full->source >= HOST_UI_SRC_ENV ? full->i : -1;

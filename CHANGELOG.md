@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Sharp picture on scaled monitors (`docs/QOL.md`, #73):** each monitor's own
+  scaling is now used on Windows and macOS.  The window opens larger on a monitor
+  at 150% or more, and keeps its apparent size when you move it to a monitor with
+  another scaling, instead of becoming blurry or tiny.  The game shows the same
+  picture and every game pixel stays a whole number of screen pixels.  Nothing
+  changes at 100%, and a window size saved by an earlier version is kept.
 - **Quick-save and quick-load (`docs/QOL.md`, #31):** Ctrl+1, 2 and 3 save the
   planet to one of three slots, and Ctrl+Shift+1, 2 and 3 load it again.  If the
   planet has changed since your last save or load, Lovelock asks before it loads

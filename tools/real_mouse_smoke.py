@@ -72,6 +72,7 @@ def main() -> int:
     env.update({
         "SIMEARTH_DIR": args.game_dir,
         "SIMEARTH_WATCHDOG": "9",
+        "SIMEARTH_UI_DPI": "96",    # sizes as at 100% scaling
         "SIMEARTH_PREFS": str(run_dir / "host.ini"),
         "SIMEARTH_TRACE": "1",
         "SIMEARTH_KEY_SCRIPT": "1200:1c0d;2400:1c0d",
