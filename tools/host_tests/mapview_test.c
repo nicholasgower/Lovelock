@@ -467,7 +467,14 @@ static void test_page(int w, int h)
     for (int i = 0; i < MAPVIEW_AREAS; i++) {
         key(HOST_UI_KEY_TAB);
         host_pages_render(&g_pages, &s);
+        /* With the map in use, every value of the cell must be readable. */
+        const char *const *some = la_data;
+        if (g_m.area == MAPVIEW_MAP) {
+            CHECK(g_m.sel_x >= 0);
+            la_data = NULL;
+        }
         layout_check(&g_pages, "map viewer");
+        la_data = some;
     }
     CHECK(g_m.area == area);
     w16(SYM(SCENARIO_TIME_AGE), 0);
@@ -703,6 +710,8 @@ static void test_export(void)
 
 int main(void)
 {
+    static const char *const values[] = { ";  ", "Sapients", NULL };
+    la_data = values;           /* a short form of the cell beside the lists */
     test_palette();
     test_classes();
     test_page(320, 200);

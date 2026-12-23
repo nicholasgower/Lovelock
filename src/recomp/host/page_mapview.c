@@ -651,12 +651,17 @@ static void page_render(void *user, HwCtx *c)
             snprintf(text, sizeof text, "%s", lo.roomy ? host_text("mapview.point",
                      "Point at the map or click a cell to read it.") :
                      host_text("mapview.point.short", "Point at a cell to read it."));
-        HwRect r = lo.readout;
-        if (reading) {
-            r = lo.layers;
-            r.h = lo.legend.y + lo.legend.h - r.y;
+        const char *rest = text;
+        if (reading) {                  /* the last lines go below the map */
+            HwRect r = lo.layers;
+            HwLine line;
+            r.h = (lo.legend.y + lo.legend.h - r.y) / 9 * 9;
+            for (int k = 0; k < r.h / 9; k++) hw_text_next_line(&rest, r.w / HW_FONT_W, &line);
+            char first[sizeof text];
+            snprintf(first, sizeof first, "%.*s", (int)(rest - text), text);
+            hw_text_lines(c, r, HW_FONT_8, first, 1, hw_color(c, HW_COL_TEXT));
         }
-        hw_text_lines(c, r, HW_FONT_8, text, 1, hw_color(c, HW_COL_TEXT));
+        hw_text_lines(c, lo.readout, HW_FONT_8, rest, 1, hw_color(c, HW_COL_TEXT));
     }
     if (m->area == MAPVIEW_MAP)
         hw_focus_ring(c, lo.map, hw_color(c, HW_COL_BUTTON_BORDER_FOCUS));
