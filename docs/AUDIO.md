@@ -431,11 +431,12 @@ clamped `[AUDIO] master volume=...% mute=...` log line (250 -> 100, -5 -> 0,
 50+mute=1).  Use `--no-unit` to skip the offline harness or `--verbose` to
 show every offline PASS line.
 
-Each live case runs for its set time after the sound driver programs PIT channel 0
-(after the graphics mode is set in mode N), so a slow boot cannot cut it short.  Only
-timer calls from that point on are counted.  A game that is not ready after 15 s
-fails as `boot stalled`, with the last line it logged.  Logs of failed cases are kept
-in `work/audio_tests/failed/`.  These runs open no audio device.
+The live cases use the [virtual clock](TESTING.md#virtual-clock), except modes `I`
+and `N`, or all of them with `--real-time`.  On the wall clock the set time starts
+when the sound driver programs PIT channel 0 (in mode N, when the graphics mode is
+set), so a slow boot cannot cut it short, and only later timer calls count.  A game
+that is not ready after 15 s fails as `boot stalled`, with the last line it logged.
+Logs of failed cases are kept in `work/audio_tests/failed/`.  These runs open no audio device.
 
 Scale 1 vs 4 trace evidence (1 s headless Sound Mode I runs, `[disp]`
 counts): scale 1 sound ISR `22C9:0473` ~62 ticks and chained game hook

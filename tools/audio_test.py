@@ -27,6 +27,8 @@ import sys
 import time
 from pathlib import Path
 
+import test_clock
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GAME = r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
@@ -52,14 +54,16 @@ def log_path(tag: str) -> Path:
 
 def launch(exe: Path, game: Path, log: Path, env_extra: dict[str, str],
            seconds: int, ready: str, args: tuple[str, ...] = ()):
-    """Run the game for `seconds` after `ready` ("sound" or "video").
+    """Run the game for `seconds`; on the wall clock they start when `ready`
+    ("sound" or "video") is, because a busy PC boots slowly.
 
     Returns (exit code or None if it hung, log text)."""
     env = {k: v for k, v in os.environ.items() if k != "SIMEARTH_SOUND"}
     env.update({"SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
-                "SIMEARTH_WATCHDOG": str(seconds),
-                "SIMEARTH_WATCHDOG_FROM": ready})
+                "SIMEARTH_WATCHDOG": str(seconds), **test_clock.env()})
     env.update(env_extra)
+    if test_clock.REAL_TIME.items() <= env.items():
+        env["SIMEARTH_WATCHDOG_FROM"] = ready
     with open(log, "wb") as lf:
         try:
             rc = subprocess.run([str(exe), "--game-dir", str(game), *args],
@@ -135,10 +139,11 @@ def parse_ports(text: str):
 
 
 def parse_timer_dispatches(text: str):
-    """INT 08h calls after the driver (or video mode) was ready."""
+    """INT 08h calls, on the wall clock only those after the driver (or video
+    mode) was ready."""
     end = re.search(r"\[IRQ\] timer_dispatches=(\d+)", text)
     start = re.search(r"\[watchdog\] \w+ ready at \d+ ms timer_dispatches=(\d+)", text)
-    return int(end.group(1)) - int(start.group(1)) if end and start else None
+    return int(end.group(1)) - (int(start.group(1)) if start else 0) if end else None
 
 
 def check_run(sound: str, kind: str, isr: str | None,
@@ -240,9 +245,11 @@ def run_case(exe: Path, game: Path, sound: str, kind: str, isr: str | None,
     d = ROOT / "work" / "audio_tests" / f"case_{tag}"
     log = log_path(tag)
     make_game_dir(d, game, sound)
+    # Both timer rates are also checked against the wall clock.
+    clock = test_clock.REAL_TIME if sound in "IN" else {}
     rc, text = launch(
         exe, d, log, {"SIMEARTH_SNAP_MS": "800", "SIMEARTH_VOLUME": "100",
-                      "SIMEARTH_MUTE": "0"},
+                      "SIMEARTH_MUTE": "0", **clock},
         seconds, "video" if kind == "none" else "sound",
         ("--sound", "pc") if sound.upper() == "I" else ())
     fails = check_run(sound, kind, isr, covox_base, text, rc, seconds)
@@ -420,7 +427,9 @@ def main() -> int:
     ap.add_argument("--no-unit", action="store_true",
                     help="skip the offline synthesis unit checks")
     ap.add_argument("--verbose", action="store_true")
+    test_clock.add_argument(ap)
     args = ap.parse_args()
+    test_clock.configure(args)
 
     exe = Path(args.exe)
     game = Path(args.game_dir)

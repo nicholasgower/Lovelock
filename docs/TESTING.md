@@ -88,7 +88,7 @@ Latest results:
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios (save, load, resize, modal_close, globe) pass on both Win32 GDI (MSVC Release) and MSYS2 gcc/Ninja SDL2 builds at default `--time-scale 4` (25.9 s GDI / 26.3 s SDL2) with 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 default interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~52-53 s each with full real-time drag cadence); current Win32 GDI re-run passes all 6 in 51.5 s with runtime `--substitute-resources`, and opt-in `--only T,2` passes both new modes in 19.6 s on Win32 GDI (SDL2 T/2 not re-run): native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; details in `docs/VIDEO.md` |
-| Playtest (`tools/playtest.py`) | full suite, 0 failures in ~100 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
+| Playtest (`tools/playtest.py`) | full suite with `--all`, 0 failures (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 19 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly (I cases via explicit `--sound pc`); default-auto `Sound Mode: I` upgrades to AdLib/OPL2 A and dispatches `22C9:0596`; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 91 offline synthesis/scheduler checks (original 44 + 44 fidelity/PCM-hook checks: OPL2 envelope/waveform/TL/KSL/timer properties, AY8930 banking/duty/volume/envelope/noise, Tandy volume/noise/LFSR/period, speaker shape/frequency/ultrasonic-silence, and `audio.pcm` hook hash invariance/mutation/reentrancy; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Audio fidelity (`tools/audio_fidelity.py`) | game-free, in hosted CI: `--selftest` 37 metric checks; `--check` 92 checks on 25 synthetic register traces against stored DOSBox measurements (OPL2, SN76489) and documented equations (AY8930). `--baseline REF` shows both synths are byte-identical to `REF`, in mono and on both stereo channels; `--capture` re-records in headless dosbox-automation. See `docs/AUDIO.md` section 6 |
 | Audio mixer (`tools/audio_mixer_test.py`) | game-free and silent, in hosted CI: unity identity, source gains, balance, mono, limiter ceiling, click-free fades, hook contract, test tone and meters offline, and the PC speaker tone filter (authentic identity, response, spectrum, note timing, click-free changes, NaN and silence) (MSVC and gcc); then the winmm backend on a fake device and the SDL2 backend on the `dummy` driver, with live control changes, no clicks from the mixer controls and no underruns.  There the speaker tone is only checked to take effect and stay in range; that its live changes are click-free is shown by the offline test. See `docs/AUDIO.md` sections 7 and 8 |
@@ -130,6 +130,31 @@ no dispatch miss / unhandled INT / port I/O / `[chkstk] FAIL` / guest
 `run-time error` or `stack overflow`, and a 640x350 BMP with >= 8 colours and
 nonblack pixels.  Exit code 3 is the watchdog's intentional exit; clean guest
 DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
+
+## Virtual clock
+
+The suites that boot the game count time by guest work instead of the wall
+clock (`tools/test_clock.py`, `SIMEARTH_VCLOCK_NS` in
+[PERFORMANCE.md](PERFORMANCE.md#measuring)).  Every wait is skipped, so a 20 s
+script takes well under a second.  Scripted events also land at the same point of
+the game in every run: three full playtest runs gave 572 identical snapshots.  A
+busy PC only makes a run slower.
+
+- `SIMEARTH_WATCHDOG` follows the same clock.  Exit code 3, the message and the
+  files in `work/` are unchanged.
+- Guest code that stops polling stops virtual time.  A backstop ends such a run
+  after 5 s of real time with `[watchdog] stuck: no poll for 5000 ms`.
+- The date is fixed, so "random" planets are the same in every run.
+- Pass `--real-time` to any of these suites to use the wall clock again.
+
+Do that when changing the timer and watchdog threads, idle sleeps or host pacing:
+the virtual clock skips them.  These always use the wall clock: `smoke_test.py`,
+`crash_report_test.py`, `conformance.py`, Sound Modes `I` and `N` in
+`audio_test.py`, and all window tests.
+
+For a new test that boots the game, add `**test_clock.env()` to its environment
+before the settings of the single run.  `test_clock.REAL_TIME` puts one run back
+on the wall clock.
 
 ## Script holds
 

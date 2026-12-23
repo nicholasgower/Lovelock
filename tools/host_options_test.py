@@ -42,6 +42,8 @@ import sys
 import time
 from pathlib import Path
 
+import test_clock
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GAME = os.environ.get(
     "SIMEARTH_DIR",
@@ -69,6 +71,7 @@ def clean_env(extra: dict | None = None, game: str | None = None,
         env["SIMEARTH_TRACE"] = "1"
     if seconds is not None:
         env["SIMEARTH_WATCHDOG"] = str(seconds)
+        env.update(test_clock.env())
     if game is not None:
         env["SIMEARTH_DIR"] = game
     if prefs is not None:
@@ -1551,7 +1554,9 @@ def main() -> int:
     ap.add_argument("--window", action="store_true",
                     help="also run Windows interactive-window QOL checks")
     ap.add_argument("--verbose", action="store_true")
+    test_clock.add_argument(ap)
     args = ap.parse_args()
+    test_clock.configure(args)
     exe = Path(args.exe)
     if not exe.is_file():
         print(f"missing executable: {exe}")
