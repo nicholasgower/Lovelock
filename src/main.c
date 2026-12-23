@@ -4354,6 +4354,9 @@ static void ui_script_native_key(const char *name, int down)
     ev.state = down ? SDL_PRESSED : SDL_RELEASED;
     ev.keysym.sym = sym;
     ev.keysym.scancode = SDL_GetScancodeFromKey(sym);
+    /* Without a window SDL2 has no keymap yet; sdl2-compat always has one. */
+    if (ev.keysym.scancode == SDL_SCANCODE_UNKNOWN)
+        ev.keysym.scancode = SDL_GetScancodeFromName(SDL_GetKeyName(sym));
     ev.keysym.mod = mods;
     ev.repeat = down && held[ev.keysym.scancode];
     held[ev.keysym.scancode] = down ? 1 : 0;
