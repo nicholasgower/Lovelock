@@ -467,7 +467,7 @@ class BootSuite:
         # 6. Restart-required rows persist but do not apply live.
         body = "# c\nsound = auto\n"
         script = ("300:press:CTRL+F9;340:key:TAB;" + overlay_rows.downs("sound", 380) +
-                  "540:key:RIGHT;560:key:BACKTAB;590:key:BACKTAB;"
+                  "540:key:RIGHT;560:key:BACKTAB;580:key:BACKTAB;600:key:BACKTAB;"
                   "620:key:ENTER;680:key:ESC")
         r = self.run("restart_required", g, prefs_body=body, ui_script=script)
         text = r["text"]
@@ -1202,7 +1202,8 @@ class BootSuite:
     def display_case(self, name: str, opts: dict[str, str], size: tuple[int, int],
                      rect: tuple[int, int, int, int], *, env: dict,
                      args: list[str] | None = None, extra: str = "",
-                     body: str = "", needles: tuple[str, ...] = ()) -> tuple:
+                     body: str = "", needles: tuple[str, ...] = (),
+                     curve: int = 0) -> tuple:
         """Boot with display settings, snapshot the client area and click guest
         pixels through the backend's own mouse handler.  rect is where the
         640x350 game frame must be; everything else must be black."""
@@ -1211,6 +1212,15 @@ class BootSuite:
         points = [(3, 340), (636, 340), (636, 200), (3, 200), (320, 170)]
         at = [(x0 + int((gx + .5) * rw / 640), y0 + int((gy + .5) * rh / 350))
               for gx, gy in points]
+        if curve:       # where a curved screen shows them (docs/VIDEO.md)
+            for i, (gx, gy) in enumerate(points):
+                fu, fv = (gx + .5) / 320 - 1, (gy + .5) / 175 - 1
+                u, v = fu, fv
+                for _ in range(20):
+                    u = fu / (1 + curve / 1000 * v * v)
+                    v = fv / (1 + curve / 1000 * u * u)
+                at[i] = (x0 + int((u + 1) * rw / 2), y0 + int((v + 1) * rh / 2))
+            args = [*(args or []), f"--crt-curvature={curve}"]
         script = "500:snap:first;" + extra + "".join(
             f"{1500 + 40 * i}:click:{x}:{y};" for i, (x, y) in enumerate(at))
         # The border counts as the nearest edge pixel.
@@ -1286,17 +1296,34 @@ class BootSuite:
             ("crt_window", {"filter": "crt"}, "1280x700", (0, 0, 1280, 700), "scan"),
             ("crt_full", {"filter": "crt", "aspect": "4:3"}, "2560x1440:full",
              (320, 0, 1920, 1440), "scan"),
+            ("crt_curved", {"filter": "crt", "aspect": "4:3"}, "2560x1440:full",
+             (320, 0, 1920, 1440), "curved"),
+            ("crt_all_off", {"filter": "crt"}, "1280x700", (0, 0, 1280, 700), "exact"),
+            ("gamma", {}, "1280x700", (0, 0, 1280, 700), "gamma"),
         ]
+        off = [f"--crt-{k}=0" for k in ("scanlines", "mask", "softness")]
+        extra = {"crt_all_off": off, "gamma": ["--gamma=50"]}
         for name, opts, spec, rect, look in cases:
             w, h = (int(v) for v in spec.split(":")[0].split("x"))
             img, fails = self.display_case(name, opts, (w, h), rect,
-                                           env=headless(spec))
+                                           env=headless(spec), args=extra.get(name),
+                                           curve=100 if look == "curved" else 0)
             if img:
                 n = len(colors(img[2]))
                 if look == "exact":
                     fails += pure_guest(img, 2, rect)
                 elif look == "flat" and n > 17:
                     fails.append(f"nearest made {n} colors")
+                elif look == "gamma":
+                    # The same few colors, but light grey (170) is lighter now.
+                    levels = {v for c in colors(img[2]) for v in c}
+                    if n > 17 or 170 in levels or 195 not in levels:
+                        fails.append(f"{n} colors, levels {sorted(levels)}")
+                elif look == "curved":
+                    corners = [(x, y) for x in (rect[0], rect[0] + rect[2] - 1)
+                               for y in (0, h - 1)]
+                    if any(any(pixel(img, x, y)) for x, y in corners):
+                        fails.append("the corners are not black")
                 elif look == "blend" and n <= 17:
                     fails.append("no blended pixels")
                 elif look == "scan":
@@ -1323,27 +1350,22 @@ class BootSuite:
             (0, 0, 640, 480), env=env, args=["--scale", "1"],
             needles=("virtual UI 640x350 physical=1 client=640x480",))
         self.check("display_sdl_open", fails)
-        # Rows of the Display tab, in the order of the setting ids.
-        host = ROOT / "src" / "recomp" / "host"
-        ids = re.findall(r"^    (HOST_UI_SET_\w+)", (host / "host_settings.h")
-                         .read_text("utf-8"), re.M)
-        tabs = dict(re.findall(r"^    \[(HOST_UI_SET_\w+)\] = \{.*?\.tab = (\w+)",
-                               (host / "host_settings.c").read_text("utf-8"), re.S | re.M))
-        rows = [i for i in ids if tabs.get(i) == "HOST_TAB_DISPLAY"]
-        first = rows.index("HOST_UI_SET_DISPLAY_FILTER")
-        second = rows.index("HOST_UI_SET_DISPLAY_ASPECT")
-        keys = (["DOWN"] * first + ["RIGHT"] +     # Right = next value
-                (["DOWN"] if second > first else ["UP"]) * abs(second - first) +
-                ["RIGHT", "F9"])
+        # Right = next value; Shift+Tab goes from Display, the first tab, to
+        # Picture, the last.
+        down = overlay_rows.downs
+        keys = (["DOWN"] * down("display_aspect", 0).count("DOWN") + ["RIGHT", "BACKTAB"] +
+                ["DOWN"] * down("display_filter", 0).count("DOWN") + ["RIGHT"] +
+                ["DOWN"] * down("gamma", 0).count("DOWN") + ["RIGHT", "F9"])
         img, fails = self.display_case(
             "sdl_live", {}, (1280, 960), (0, 0, 1280, 960), env=env,
             args=["--scale", "2"], body="# mine\n",
             extra="670:press:CTRL+F9;" + "".join(f"{700 + 30 * i}:key:{k};" for i, k in enumerate(keys)),
             needles=("client=1280x700", "client=1280x960",
                      "[UI] set display_filter=sharp source=prefs mode=live",
-                     "[UI] set display_aspect=4:3 source=prefs mode=live"))
+                     "[UI] set display_aspect=4:3 source=prefs mode=live",
+                     "[UI] set gamma=10 source=prefs mode=live"))
         saved = (self.work / "display_sdl_live" / "prefs.ini").read_text("ascii")
-        if saved != "# mine\ndisplay_filter = sharp\ndisplay_aspect = 4:3\n":
+        if saved != "# mine\ndisplay_aspect = 4:3\ndisplay_filter = sharp\ngamma = 10\n":
             fails.append(f"prefs are {saved!r}")
         if img and len(colors(img[2])) <= 17:
             fails.append("sharp filter was not applied live")

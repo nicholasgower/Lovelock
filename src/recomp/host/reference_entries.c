@@ -242,11 +242,12 @@ static const HostReferenceEntry g_entries[] = {
       "zoom resize larger small display scale fit", NULL,
       "docs/QOL.md, Window scaling, virtual workspace and fullscreen" },
     { "picture", HOST_REF_PICTURE_SOUND, "Picture shape and filter",
-      "Three settings on the Display tab ({settings}) change how the picture "
-      "looks in the window or on the full screen.\n\n"
+      "Settings on the Picture and Display tabs ({settings}) change how the "
+      "picture looks in the window or on the full screen.\n\n"
       "Filter: Nearest shows exact pixels.  Sharp evens out pixels at odd sizes. "
       " CRT looks like an old monitor and needs a picture at least twice the "
-      "original size.\n\n"
+      "original size; its scanlines, colours and curve can be tuned.\n\n"
+      "Brightness and Gamma work with every filter.\n\n"
       "Aspect: Square keeps pixels square.  4:3 makes them taller, as on "
       "monitors of the time.  Stretch fills all the space.\n\n"
       "Scaling: Integer uses only whole multiples, and Fit the largest picture "
@@ -254,7 +255,7 @@ static const HostReferenceEntry g_entries[] = {
       "fullscreen.  Unlike Scale: Fit, Scaling: Fit never changes the size of "
       "the window.",
       "display filter aspect scaling crt scanlines sharp nearest 4:3 stretch "
-      "integer fit black bars", NULL,
+      "integer fit black bars brightness gamma curvature vignette mask dark", NULL,
       "docs/QOL.md, Filter, aspect and scaling" },
     { "screenshot", HOST_REF_PICTURE_SOUND, "Screenshots",
       "A screenshot saves the game's picture in Lovelock's work folder, with "
