@@ -529,6 +529,21 @@ static void test_device_volume(void)
     host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -1);
     CHECK(vol->i == 100 && g_ui.status_is_error && !g_ui.s[DV].text[0]);
 
+    /* More devices than fit: each can still be changed, and the oldest goes. */
+    open_ui("# x\n", 640, 350);
+    for (int i = 0; i < 40; i++) {
+        char id[80], want[80];
+        snprintf(id, sizeof id,
+                 "{0.0.0.00000000}.{00000000-0000-0000-0000-%012d} N", i);
+        snprintf(want, sizeof want, "%d {0.0.0.00000000}.{00000000-0000-0000-0000-%012d}\n",
+                 i & 1 ? 95 : 90, i);
+        host_ui_set_output_device(&g_ui, id);
+        host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, i & 1 ? -1 : -2);
+        CHECKF(!g_ui.status_is_error && strstr(get(), want), "device %d: %s", i,
+               g_ui.status);
+    }
+    CHECK(!strstr(get(), "-000000000000}") && strstr(get(), "-000000000030}"));
+
     /* Reset: all of them. */
     for (int here = 0; here < 2; here++) {
         open_ui("device_volumes = 80 {0.0.1}.{aaaa}\nvolume = 40\n", 640, 350);

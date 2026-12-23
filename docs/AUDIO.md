@@ -912,7 +912,7 @@ They are saved as one hidden prefs line, only when a volume is changed:
   calls the device `X (2)` now.  For a name without an entry, the only one that is equal
   without such a number counts.  `%`, `|` and control characters are written as `%XX`.
 - **Damaged entries** are ignored and go when the line is written again.  The line stays
-  below 960 bytes, about 15 devices on Windows; the one changed longest ago goes first.
+  below 880 bytes, about 14 devices on Windows; the one changed longest ago goes first.
 - **Reset** of the Audio tab or of everything also forgets these volumes.
 - **Safe mode** neither uses nor changes them.
 - **Mute is not kept per device.**  Unplugging muted headphones must not turn the

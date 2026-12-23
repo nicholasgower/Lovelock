@@ -16,8 +16,9 @@
 extern "C" {
 #endif
 
-/* Fits in a prefs line with its key.  The devices changed longest ago go first. */
-#define DEVICE_VOLUMES_MAX 960
+/* With its key it stays below the 900 bytes that host_prefs_update_file()
+ * accepts.  The devices changed longest ago go first. */
+#define DEVICE_VOLUMES_MAX 880
 
 /* 1 and the volume in percent if one is remembered.  For a name that is not
  * there, the only one that is equal without SDL's " (2)" counts. */
