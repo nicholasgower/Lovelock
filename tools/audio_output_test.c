@@ -335,6 +335,19 @@ static void test_unplug(void)
     wait_ms(2600);
     CHECK(playing() == DEV_A);
 
+    /* Nothing to play on: still only one look every 2 s. */
+    t.there[DEV_A] = 0;
+    t.broken[DEV_DEFAULT] = 1;
+    wait_ms(2600);
+    CHECK(playing() < 0);
+    int listed = t.listed;
+    wait_ms(60000);
+    CHECKF(t.listed - listed >= 28 && t.listed - listed <= 31, "%d looks in 60 s",
+           t.listed - listed);
+    t.there[DEV_A] = 1;
+    wait_ms(2600);
+    CHECK(playing() == DEV_A);
+
     /* The last device goes: silence, and then whatever comes first. */
     t.there[DEV_A] = 0;
     t.broken[DEV_DEFAULT] = 1;

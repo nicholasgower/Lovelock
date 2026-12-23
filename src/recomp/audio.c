@@ -2328,7 +2328,7 @@ static int out_adopt(BeStream s, int chosen)
     g_out.playing = chosen ? PLAY_CHOSEN : PLAY_DEFAULT;
     memcpy(g_out.play, g_out.found, sizeof g_out.play);
     g_out.size = g_out.latency;
-    g_out.opened = g_out.scanned = be_ms();
+    g_out.opened = be_ms();
     g_out.hold[chosen].wait = 0;
     g_out.changes++;
     g_audio_ready = 1;
@@ -2363,6 +2363,7 @@ static void out_close(void)
     g_audio_ready = 0;
     g_out.stopping = !be_stop(0);
     g_out.pumped = be_ms();
+    g_out.scanned = g_out.pumped - OUT_SCAN_MS;     /* look at once */
     g_out.changes++;
 }
 
@@ -2491,6 +2492,7 @@ void audio_output_service(void)
         if (!be_stop(0)) return;
         g_out.stopping = 0;
         g_out.pumped = now;
+        g_out.scanned = now - OUT_SCAN_MS;
     }
     if (g_audio_ready && be_lost()) {
         int c = g_out.playing == PLAY_CHOSEN;
@@ -2510,8 +2512,7 @@ void audio_output_service(void)
         fprintf(stderr, "note: sound device '%s' is back\n",
                 audio_output_text_name(g_out.device));
     }
-    if (g_out.device[0] && be_can_list() &&
-        (!g_audio_ready || now - g_out.scanned >= OUT_SCAN_MS)) {
+    if (g_out.device[0] && be_can_list() && now - g_out.scanned >= OUT_SCAN_MS) {
         int gone, present = out_present(&gone);
         if (gone) {
             trace_log("[AUDIO] output unplugged\n");
