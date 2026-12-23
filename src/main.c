@@ -144,7 +144,7 @@ static int g_host_fullscreen_start = 0;
 /* Host screenshot actions: F12, Ctrl+F12 and Shift+F12. */
 enum UiShotAction { UI_SHOT_NONE = 0, UI_SHOT_SAVE, UI_SHOT_COPY, UI_SHOT_REVEAL };
 static enum UiShotAction g_ui_screenshot_req = UI_SHOT_NONE;
-#define UI_ACTION_REFERENCE "reference"
+#define UI_ACTION_REFERENCE "reference"     /* as in g_ui_actions */
 static int g_ui_reference_req;          /* open the reference page */
 static ScreenshotFormat g_host_screenshot_format = SCREENSHOT_PNG;
 
@@ -2067,7 +2067,7 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_screenshot, NULL, &g_ui_shot_actions[1], 1 },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
       ui_action_screenshot, NULL, &g_ui_shot_actions[2], 1 },
-    { UI_ACTION_REFERENCE, "Open or close the reference", "Ctrl+F2",
+    { "reference", "Open or close the reference", "Ctrl+F2",
       ui_action_reference, NULL, NULL, 0 },
     { "pause", "Pause or resume", "Pause", ui_action_pause, NULL, NULL, 0 },
     { "speed_down", "Slower", "Ctrl+F6",
