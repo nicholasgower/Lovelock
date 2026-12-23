@@ -198,7 +198,8 @@ paths over 260 characters work for saves, loads chosen in the host dialog, and
 backups.  Text that is not valid UTF-8 is read in the system code page.  One path
 may be 4,095 bytes long; a longer one is refused, never cut.
 
-**Backups** (`src/recomp/host/save_backup.c`) are written the same way: a
+**Backups** (`src/recomp/host/save_backup.c`; browsing and restoring them:
+[SAVE_MANAGER.md](SAVE_MANAGER.md#backups)) are written the same way: a
 temporary name, a flush, then a rename that never replaces a file.  A crash can
 leave a `.lvtmp` file, which a backup made a day later removes, but not a short `.pla`.
 `save_backup_make()` also reports the full path a backup came from.  Nothing

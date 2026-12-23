@@ -8,6 +8,9 @@
   your planets, quick saves and backups with a small map, name, type and date.  Load,
   copy, rename or remove them there.  Removed files go to the trash if your system has
   one, and Lovelock always asks first.
+- **Restore a backup (`docs/SAVE_MANAGER.md`, #36):** the Backups tab of that page shows
+  which file each backup came from, and when and why it was made.  Restore puts it back
+  or saves it as a new file, and loads it.  The file it replaces is backed up first.
 
 ## 0.7.0 — 2026-12-22
 

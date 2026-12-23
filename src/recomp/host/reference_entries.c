@@ -148,7 +148,7 @@ static const HostReferenceEntry g_entries[] = {
       "saves and backups, each with a small map, its name, type and date.  Type "
       "to search, and press Enter to load.\n\n"
       "Tab moves to the buttons that copy, rename or remove a file, or show it "
-      "in its folder.  Nothing is ever replaced.  Removed files go to the trash if "
+      "in its folder.  Copying and renaming never replace a file.  Removed files go to the trash if "
       "your system has one.  Otherwise Lovelock asks again before it deletes "
       "one for good.\n\n"
       "Damaged files are marked, and the page says what is wrong with them.",
@@ -201,9 +201,12 @@ static const HostReferenceEntry g_entries[] = {
       "docs/SAVE_SERVICE.md; docs/QOL.md; save_ui.c" },
     { "backups", HOST_REF_SAVES, "Save backups",
       "When a save replaces a planet file, Lovelock first copies the old one to "
-      "the backups folder inside its work folder.  To go back, load the copy.  If "
+      "the backups folder inside its work folder.  If "
       "no copy can be made, an error page tells you, and the game still saves "
       "your planet.\n\n"
+      "To go back, open Saved planets in the Lovelock menu ({overlay}), go to "
+      "Backups and choose Restore.  You can put the backup back in its old place or "
+      "make a new file of it.  A file that it replaces is backed up first.\n\n"
       "You can turn this off in the settings ({settings}), on the Saves tab.",
       "undo restore copy safety", NULL,
       "docs/QOL.md; host_settings.c, save_backups; host_error.c, backup" },
