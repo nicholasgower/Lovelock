@@ -35,6 +35,15 @@ static HANDLE open_dir(const wchar_t *path)
 
 int export_dir_test_nt_names;
 
+/* The folder's identity.  Some network and virtual file systems report success
+ * and zeros, which would make all their folders look the same. */
+static int get_id(HANDLE h, FILE_ID_INFO *id)
+{
+    static const FILE_ID_128 none;
+    return GetFileInformationByHandleEx(h, FileIdInfo, id, sizeof *id) &&
+           memcmp(&id->FileId, &none, sizeof none) != 0;
+}
+
 /* The path with links, substituted drives and short names resolved, without a
  * trailing separator, and the folder's identity if the volume has one.  With nt
  * it goes through the volume's device name, which also exists for RAM and
@@ -50,7 +59,7 @@ static int resolve_dir(const char *path, int nt, wchar_t *out, FILE_ID_INFO *id,
     memcpy(out, global, k * sizeof *out);
     DWORD n = GetFinalPathNameByHandleW(h, out + k, (DWORD)(FINAL_MAX - k),
                                         nt ? VOLUME_NAME_NT : VOLUME_NAME_DOS);
-    *has_id = GetFileInformationByHandleEx(h, FileIdInfo, id, sizeof *id) != 0;
+    *has_id = get_id(h, id);
     CloseHandle(h);
     if (n == 0 || n >= FINAL_MAX - k) return -1;
     n += (DWORD)k;
@@ -76,8 +85,7 @@ int export_dir_is_inside(const char *dir, const char *root)
     while (r_id) {
         HANDLE h = open_dir(d);
         if (h != INVALID_HANDLE_VALUE) {
-            int same = GetFileInformationByHandleEx(h, FileIdInfo, &did, sizeof did) &&
-                       memcmp(&did, &rid, sizeof rid) == 0;
+            int same = get_id(h, &did) && memcmp(&did, &rid, sizeof rid) == 0;
             CloseHandle(h);
             if (same) return 1;
         }
