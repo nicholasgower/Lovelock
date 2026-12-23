@@ -12,7 +12,7 @@ work while closed.
 |---|---|
 | Up/Down, Home/End, or a click in the list | choose a layer |
 | Wheel over the map, `+` `-`, PgUp/PgDn on the map | zoom, up to 16 times |
-| Drag the map | move it |
+| Drag the map | move it; keys other than Esc and F9 wait until you let go |
 | Pointer over a cell, a click, or the arrow keys on the map | read out that cell |
 | `0`, Fit, or Home on the map | whole planet |
 | `G` or Grid | grid lines and their numbers on or off |

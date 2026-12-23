@@ -919,6 +919,7 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView v)
     (void)mods;
     if (key == HOST_UI_KEY_ESCAPE || key == HOST_UI_KEY_F9)
         return HOST_UI_EVENT_IGNORED;           /* closes the page */
+    if (m->dragging) return HOST_UI_EVENT_HANDLED;      /* one hand at a time */
     if (key == HOST_UI_KEY_TAB || key == HOST_UI_KEY_BACKTAB) {
         m->area = (m->area + (key == HOST_UI_KEY_TAB ? 1 : MAPVIEW_AREAS - 1)) %
                   MAPVIEW_AREAS;
@@ -949,7 +950,7 @@ static int page_char(void *user, uint32_t cp)
 {
     MapView *m = (MapView *)user;
     HwView v = host_pages_view(m->pages);
-    if (empty_reason(m)) return HOST_UI_EVENT_HANDLED;
+    if (m->dragging || empty_reason(m)) return HOST_UI_EVENT_HANDLED;
     if (cp == '+' || cp == '=') zoom_step(m, v, 1);
     if (cp == '-') zoom_step(m, v, -1);
     if (cp == '0') zoom_step(m, v, -MAPVIEW_ZOOM_MAX);

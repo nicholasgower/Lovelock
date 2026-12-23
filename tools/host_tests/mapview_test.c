@@ -394,6 +394,14 @@ static void test_page(int w, int h)
     mouse(HW_MOUSE_DOWN, x, y, 0);
     mouse(HW_MOUSE_UP, x, y, 0);
     CHECK(g_m.sel_x == 41 && g_m.sel_y == 21);
+    /* Keys wait until the drag is over, or the map would jump. */
+    mouse(HW_MOUSE_DOWN, tx, ty, 0);
+    mouse(HW_MOUSE_MOVE, tx + 9, ty, 0);
+    int zoomed = g_m.zoom;
+    host_pages_char(&g_pages, '-');
+    key(HOST_UI_KEY_PAGE_DOWN);
+    CHECK(g_m.zoom == zoomed && g_m.dragging);
+    mouse(HW_MOUSE_UP, tx + 9, ty, 0);
     /* A drag whose button-up got lost ends with the focus. */
     mouse(HW_MOUSE_DOWN, tx, ty, 0);
     mouse(HW_MOUSE_MOVE, tx + 9, ty, 0);
