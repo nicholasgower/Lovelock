@@ -22,6 +22,22 @@
 - **First planet checklist (`docs/GUIDE.md`, #22):** a small panel with five things to
   try on your first planet, ticked off as you do them.  It never stops the game or
   takes its keys.  Off by default; turn it on under **Guide** in the F9 menu.
+- **Autosaves (`docs/AUTOSAVE.md`, #30):** Lovelock can save your planet by itself:
+  every few minutes, after a number of years on the planet, and when you quit.  Turn
+  on **Autosave** on the Saves tab of the settings; it is off by default.  The newest
+  five for each planet name are kept in `work/autosaves`, apart from your own saves.
+  An autosave never interrupts you and waits while a menu or dialog is open.
+- **Saved planets (`docs/SAVE_MANAGER.md`, #34):** the F9 menu has a page that lists
+  your planets, quick saves and backups with a small map, name, type and date.  Load,
+  copy, rename or remove them there.  Removed files go to the trash if your system has
+  one, and Lovelock always asks first.
+- **Open planets directly (`docs/OPEN_FILES.md`, #37):** drop a `.pla` file on the
+  window, or start Lovelock with `--open` and the file.  If Lovelock is already running,
+  the planet opens there.  **Recent planets** in the F9 menu lists the last ten planets
+  you saved or loaded, and can make your desktop open `.pla` files with Lovelock.  That
+  is off until you turn it on, applies only to your user account, and can be undone.
+  Lovelock asks first if you would lose unsaved progress.  Dropped files and the list
+  can be turned off on the Saves tab of the settings.
 
 ### Changed
 

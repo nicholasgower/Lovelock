@@ -35,7 +35,8 @@ its own layout and some have tabs of their own.
 | Pause / Unpause the planet | the same as the Pause key; the menu stays open |
 | Save planet..., Save planet as... | the game's own Save Planet and Save As |
 | Load planet... | asks for a file, then loads it like a [quick-load](SAVE_SERVICE.md), with a question if progress is unsaved.  If the system has no file window, the game's own Load Planet opens after the same question.  After map edits only the game asks |
-| Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md), [Guide](GUIDE.md) | open that page above the menu |
+| Recent planets | opens a list of the planets saved or loaded last ([OPEN_FILES.md](OPEN_FILES.md)) |
+| [Saved planets](SAVE_MANAGER.md), Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md), [Guide](GUIDE.md) | open that page above the menu |
 | Restart game... | asks, then restarts Lovelock |
 | Quit... | leaves; asks first if there is unsaved progress ([SAVE_SERVICE.md](SAVE_SERVICE.md#leaving)) |
 
@@ -209,7 +210,14 @@ value came from:
 | Audio | `audio_device` | `--audio-device NAME` | CLI > env `SIMEARTH_AUDIO_DEVICE` > prefs > default (system default) | **Hot-swappable** | Opens the Output device page instead of a text field.  `audio_output_set_device()` reopens only the output stream ([AUDIO.md](AUDIO.md#9-output-device-and-latency)). |
 | Audio | `audio_latency` | `--audio-latency low\|normal\|high\|very-high` | CLI > env `SIMEARTH_AUDIO_LATENCY` > prefs > default (`normal`) | **Hot-swappable** | `audio_output_set_latency()` reopens the output stream with another block size. |
 | Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
+| Saves | `autosave` | `--autosave` / `--no-autosave` | CLI > env `SIMEARTH_AUTOSAVE` > prefs > default (`off`) | **Hot-swappable** | Starts or stops autosaves; the interval starts again ([AUTOSAVE.md](AUTOSAVE.md)). |
+| Saves | `autosave_minutes` | `--autosave-minutes 0..120` | CLI > env `SIMEARTH_AUTOSAVE_MINUTES` > prefs > default (`10`) | **Hot-swappable** | The running interval is compared with the new length.  Step 5. |
+| Saves | `autosave_years` | `--autosave-years off\|10\|...\|1b` | CLI > env `SIMEARTH_AUTOSAVE_YEARS` > prefs > default (`off`) | **Hot-swappable** | As above, in years on the planet. |
+| Saves | `autosave_quit` | `--autosave-quit` / `--no-autosave-quit` | CLI > env `SIMEARTH_AUTOSAVE_QUIT` > prefs > default (`on`) | **Hot-swappable** | Read when the game ends. |
+| Saves | `autosave_slots` | `--autosave-slots 1..50` | CLI > env `SIMEARTH_AUTOSAVE_SLOTS` > prefs > default (`5`) | **Hot-swappable** | The next autosave removes what is too many. |
 | Saves | `save_dir` | `--data-dir DIR` | CLI > env `RECOMPLAUNCHER_DATA`, `LOVELOCK_DATA` > prefs > default (current folder) | **Restart required** | For planets only (`save_dir_set_player()`); `--data-dir` and the variables move everything instead.  It must be writable and outside the game folder; existing files are not moved ([CLOUD_SAVES.md](CLOUD_SAVES.md)). |
+| Saves | `open_files` | `--open-files` / `--no-open-files` | CLI > env `SIMEARTH_OPEN_FILES` > prefs > default (`on`) | **Hot-swappable** | The next dropped file or file from another start is loaded or refused ([OPEN_FILES.md](OPEN_FILES.md)). |
+| Saves | `recent_files` | `--recent-files` / `--no-recent-files` | CLI > env `SIMEARTH_RECENT_FILES` > prefs > default (`on`) | **Hot-swappable** | Starts or stops adding planets; while off, the list reads as empty ([OPEN_FILES.md](OPEN_FILES.md)). |
 | Audio | `sound` | `--sound auto\|config\|adlib\|sb\|pc\|covox\|tandy\|none` | CLI > env `SIMEARTH_SOUND` > prefs > default (`auto`) | **Restart required** | The guest config sound policy and sound hardware/driver/timer ISR setup are chosen at boot (`sim_set_config_sound_policy`, audio init); changing live would leave partially initialized guest driver state. |
 | Audio | `gain_speaker` | `--gain-speaker 0..200` | CLI > env `SIMEARTH_GAIN_SPEAKER` > prefs > default (`100`) | **Hot-swappable** | Level of one synth in percent; step ±10.  `audio_set_source_gain()` fades to it over 10 ms ([AUDIO.md](AUDIO.md#7-mixer)). |
 | Audio | `gain_adlib` | `--gain-adlib 0..200` | CLI > env `SIMEARTH_GAIN_ADLIB` > prefs > default (`100`) | **Hot-swappable** | As above. |
@@ -645,6 +653,9 @@ every C test it finds:
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/events_test.c` | 2323 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
 | `tools/host_tests/guide_test.c` | 470 | the guide: saved progress, the game's windows, what ticks off each step, the panel at 6 sizes, the page by keyboard and mouse |
+| `tools/host_tests/save_catalog_test.c` | 92 | saved planets: listing, damaged files, previews equal to the map viewer; copy, rename, remove, trash; the game folder stays unchanged ([SAVE_MANAGER.md](SAVE_MANAGER.md)) |
+| `tools/host_tests/page_saves_test.c` | 1374 | the Saved planets page by keyboard and mouse at 6 client sizes, list and grid |
+| `tools/host_tests/open_files_test.c` | 312 | recent planets and their page, open requests, `--open`, handing a file to another process, the desktop association against made-up targets |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
 | `tools/host_tests/host_actions_test.c` | 813 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_hub_test.c` | 251 | the menu: entries, keys, mouse at 3 sizes, commands sent, refused and withdrawn, pause, messages, redraws |

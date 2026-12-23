@@ -21,6 +21,7 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+import test_settings  # noqa: F401  (keeps the player's settings out)
 
 ROOT = Path(__file__).resolve().parent.parent
 

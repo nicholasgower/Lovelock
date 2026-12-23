@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+import test_settings  # noqa: F401  (keeps the player's settings out)
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tools" / "golden" / "host_settings.json"
@@ -42,7 +43,8 @@ MISSING = ["--game-dir", "missing"]
 VALUE_OPTIONS = ["--game-dir", "--exe", "--scale", "--volume", "--sound",
                  "--display-filter", "--display-aspect", "--display-scaling",
                  "--screenshot-format", "--keymap", "--enhance",
-                 "--map-inspector", "--prefs", "--data-dir"]
+                 "--map-inspector", "--prefs", "--data-dir", "--autosave-minutes",
+                 "--autosave-years", "--autosave-slots"]
 FLAGS = ["--fullscreen", "--windowed", "--mute", "--no-mute", "--save-backups",
          "--no-save-backups", "--substitute-resources",
          "--no-substitute-resources", "--no-enhance"]

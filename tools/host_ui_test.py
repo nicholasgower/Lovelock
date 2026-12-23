@@ -51,6 +51,7 @@ if str(TOOLS) not in sys.path:
 import overlay_rows  # noqa: E402
 import symbol_metadata  # noqa: E402
 import test_clock  # noqa: E402
+import test_settings  # noqa: F401  (keeps the player's settings out)
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
 from mode_test import make_game_dir
@@ -850,11 +851,13 @@ class BootSuite:
         def click(t: int) -> str:
             return f"{t}:mouse:{x}:{y}:0:1;{t + 20}:mouse:{x}:{y}:0:0"
 
-        for name, last, want in (("double_click", 0, 0), ("slow_click", 2200, 1)):
+        opened = 1000 + 60 * len(entry("restart"))
+        for name, last, want in (("double_click", 0, 0),
+                                 ("slow_click", opened + 900, 1)):
             r = self.run("menu_restart_" + name, g, timeout=20, ui_script=script(
                 1000, *(f"key:{k}" for k in entry("restart"))) + ";" +
-                click(1000 + 60 * len(entry("restart"))) +
-                (";" + click(last) if last else ""), seconds=3)
+                click(opened) +
+                (";" + click(last) if last else ""), seconds=4)
             n = r["text"].count("[UI] restart_requested")
             self.check("menu_restart_" + name, [] if n == want and
                        "[UI] restart_confirm" in r["text"] else
