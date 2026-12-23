@@ -356,6 +356,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_EVENT_TOAST` | `1` shows each new event for a moment (default `0`); CLI `--event-toast` |
 | `SIMEARTH_CHECKLIST` | `1` shows a checklist for a first planet (default `0`; [docs/GUIDE.md](docs/GUIDE.md)); CLI `--checklist` |
 | `SIMEARTH_SCREEN_CARDS` | `1` explains each game window the first time it is opened (default `0`; [docs/GUIDE.md](docs/GUIDE.md)); CLI `--screen-cards` |
+| `SIMEARTH_GOALS` | `1` follows three goals on a Random World (default `0`; [docs/GUIDE.md](docs/GUIDE.md)); CLI `--goals` |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |

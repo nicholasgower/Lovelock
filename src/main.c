@@ -47,6 +47,7 @@
 #include "recomp/host/guest_windows.h"
 #include "recomp/host/guide_cards.h"
 #include "recomp/host/guide_checklist.h"
+#include "recomp/host/guide_goals.h"
 #include "recomp/host/guide_seen.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/window_place.h"
@@ -2333,6 +2334,16 @@ static void ui_guide_main_loop(CPU *cpu)
     int front = s.state.planet_loaded ? guest_windows_front(cpu->mem, MEM_SIZE) : -1;
     const char *card = guide_cards_watch(front, guest_windows_dialog(cpu->mem, MEM_SIZE));
     if (card && trace_enabled()) trace_log("[HOST] guide shows %s\n", card);
+    if (guide_goals_shown()) {
+        GoalSample gs;
+        guide_goals_read(cpu->mem, MEM_SIZE, &gs);
+        unsigned got = guide_goals_watch(&gs);
+        for (int i = 0; i < GUIDE_GOALS && trace_enabled(); i++)
+            if (got >> i & 1)
+                trace_log("[HOST] guide goal %s age=%u biomass=%d population=%d\n",
+                          guide_goals_id((GuideGoal)i), (unsigned)gs.state.time_age,
+                          (int)gs.biomass, (int)gs.population);
+    }
     if (!guide_checklist_shown()) return;
     unsigned did = guide_checklist_watch(&s);
     for (int i = 0; i < GUIDE_STEPS && trace_enabled(); i++)
@@ -2343,7 +2354,8 @@ static void ui_guide_main_loop(CPU *cpu)
 static void ui_guide_hook(void)
 {
     runtime_set_main_loop_hook(ui_guide_main_loop,
-                               guide_checklist_shown() || guide_cards_shown());
+                               guide_checklist_shown() || guide_cards_shown() ||
+                               guide_goals_shown());
 }
 
 static void ui_checklist_set(int on)
@@ -2355,6 +2367,12 @@ static void ui_checklist_set(int on)
 static void ui_cards_set(int on)
 {
     guide_cards_show(on);
+    ui_guide_hook();
+}
+
+static void ui_goals_set(int on)
+{
+    guide_goals_show(on);
     ui_guide_hook();
 }
 
@@ -2376,6 +2394,12 @@ static void ui_cards_wish(int on)
 {
     ui_guide_wish(HOST_UI_SET_SCREEN_CARDS, on);
     if (guide_cards_shown() != on) ui_cards_set(on);
+}
+
+static void ui_goals_wish(int on)
+{
+    ui_guide_wish(HOST_UI_SET_GOALS, on);
+    if (guide_goals_shown() != on) ui_goals_set(on);
 }
 
 static void ui_cards_replay(void) { host_pages_close_all(host_ui_pages(&g_host_ui)); }
@@ -2404,14 +2428,16 @@ static void ui_guide_poll(CPU *cpu)
     }
 }
 
-static void ui_guide_init(const char *seen, int checklist, int cards)
+static void ui_guide_init(const char *seen, int checklist, int cards, int goals)
 {
     guide_seen_load(seen);
     if (guide_panel_init(host_ui_pages(&g_host_ui)) != 0 ||
         guide_page_init(host_ui_pages(&g_host_ui)) != 0 ||
         guide_checklist_init(ui_checklist_wish) != 0 ||
+        guide_goals_init(ui_goals_wish) != 0 ||
         guide_cards_init(ui_cards_wish, ui_cards_replay) != 0) return;
     if (cards) ui_cards_set(1);
+    if (goals) ui_goals_set(1);
     if (checklist) ui_checklist_set(1);
 }
 
@@ -7260,6 +7286,13 @@ int host_apply_screen_cards(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+int host_apply_goals(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    ui_goals_set(v->i);
+    return 0;
+}
+
 int host_apply_guide_seen(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
@@ -9247,7 +9280,7 @@ int main(int argc, char **argv)
         map_undo_enable(val[HOST_UI_SET_MAP_UNDO].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
         ui_guide_init(val[HOST_UI_SET_GUIDE_SEEN].text, val[HOST_UI_SET_CHECKLIST].i,
-                      val[HOST_UI_SET_SCREEN_CARDS].i);
+                      val[HOST_UI_SET_SCREEN_CARDS].i, val[HOST_UI_SET_GOALS].i);
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);

@@ -53,7 +53,7 @@ static const HubEntry g_entries[] = {
       HUB_PAGE, "settings", 0, 0 },
     { "reference", "Reference", "Look up how Lovelock and SimEarth work.",
       "reference", HUB_PAGE, "reference", 0, 0 },
-    { "guide", "Guide", "Help for a first planet: things to try, and what each window is for.",
+    { "guide", "Guide", "Things to try, goals for a planet, and what each window is for.",
       NULL, HUB_PAGE, "guide", 0, 0 },
     { "mapview", "Map viewer", "Look at the planet's map layers in full window detail "
       "and save them as PNG.", NULL, HUB_PAGE, "mapview", 0, 0 },

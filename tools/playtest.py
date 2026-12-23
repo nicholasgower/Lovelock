@@ -4773,6 +4773,70 @@ def scenario_screen_cards(args, verbose):
     return c, first
 
 
+def scenario_goals(args, verbose):
+    """The guided goals, played through on a Random World by letting time run at
+    Uncapped speed: each is reached by the game's own values, and the planet is the
+    same, byte for byte, as in a run without them."""
+    name = "goals"
+    end = 98
+    keys = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+    keys += [(t, KEY_ENTER) for t in range(14500, 93000, 300)]     # closes notices
+    mouse = new_world_flow_mouse(pause_ms=None)
+    mouse.extend(slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["uncapped"]))
+    mouse.append("13900:600:340:0")
+    ui = snaps_script([(12000, "snap:start"), (92000, "press:PAUSE"),
+                       (94000, "press:Ctrl+1"), (97000, "snap:done")])
+
+    def go(tag, body):
+        return run_scenario(
+            f"{name}_{tag}", keys_script(keys), mouse_script(mouse), "", end, args.exe,
+            args.game_dir,
+            extra={"SIMEARTH_UI_SCRIPT": ui, "SIMEARTH_PREFS": "host.ini"},
+            prepare=lambda d: (d / "host.ini").write_text(body, encoding="utf-8"),
+            holds=NEW_WORLD_HOLDS)
+
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        run, off = pool.map(lambda a: go(*a), [("on", "goals = on\n"), ("off", "# nothing\n")])
+    c = Checker(name, verbose)
+    for r in (run, off):
+        common_boot_checks(c, r)
+    got = re.findall(r"^\[HOST\] guide goal (\S+) age=(\d+) biomass=(\d+) population=(\d+)\r?$",
+                     run.text, re.M)
+    for g in got:
+        c.note("%s at %s million years, BioMass %s, Population %s" % g)
+    c.need([g[0] for g in got] ==
+           ["goal.random.life", "goal.random.evolution", "goal.random.civilization"],
+           f"goals {got}")
+    # The game's own notices tell the same story.
+    ages = {text: int(age.replace(",", "")) for age, text in re.findall(
+        r'^\[HOST\] event .* date="([\d,]+),\d{3},\d{3}\.\d Years" text="(LIFE HAS FORMED|'
+        r'EVOLUTION TIME SCALE|CIVILIZATION TIME SCALE)"', run.text, re.M)}
+    if len(got) == 3:
+        c.need(int(got[0][1]) > ages.get("LIFE HAS FORMED", 9999), "BioMass before life")
+        c.need(abs(int(got[1][1]) - ages.get("EVOLUTION TIME SCALE", -999)) <= 30,
+               f"Evolution at {got[1][1]}, but the game says {ages}")
+        c.need(int(got[0][2]) >= 1000 and int(got[2][3]) >= 10 and
+               int(got[2][1]) >= ages.get("CIVILIZATION TIME SCALE", 9999),
+               f"goals {got} do not fit the game: {ages}")
+    prefs = (run.run_dir / "host.ini").read_text(encoding="utf-8")
+    c.need("guide_seen = goal.random.life,goal.random.evolution,goal.random.civilization"
+           in prefs, f"goals were not saved: {prefs!r}")
+
+    def data(r, file):
+        return (r.run_dir / "work" / file).read_bytes()
+    for file in ("dgroup.bin", "timeout.bmp"):
+        c.need(data(run, file) == data(off, file), f"the goals changed {file}")
+    saves = [quick_slot(r, 1) for r in (run, off)]
+    c.need(len(saves[0]) == 40987, "the planet was not saved")
+    c.need(saves[0] == saves[1], "the goals changed the save")
+    c.need("guide" not in off.text, "the goals left output while off")
+    c.need((off.run_dir / "host.ini").read_text(encoding="utf-8") == "# nothing\n",
+           "the goals wrote settings while off")
+    for tag in ("start", "done"):
+        c.need(data(run, f"ui_{tag}.ppm") != data(off, f"ui_{tag}.ppm"), f"no panel at {tag}")
+    return c, run
+
+
 def scenario_quick_slots(args, verbose):
     """Quick-save and quick-load: the state right after a load at each speed and
     paused, the unsaved-progress question, busy moments, the player's own save,
@@ -7840,6 +7904,7 @@ SCENARIOS = {
     "auto_pause": scenario_auto_pause,
     "first_planet": scenario_first_planet,
     "screen_cards": scenario_screen_cards,
+    "goals": scenario_goals,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,

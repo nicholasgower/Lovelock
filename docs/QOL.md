@@ -155,6 +155,8 @@ overlay use (default) nothing is drawn or logged.
 --screen-cards / --no-screen-cards
                         explain each game window the first time (default off;
                         env SIMEARTH_SCREEN_CARDS; see docs/GUIDE.md)
+--goals / --no-goals    follow three goals on a Random World (default off; env
+                        SIMEARTH_GOALS; see docs/GUIDE.md)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
@@ -196,7 +198,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_MAP_UNDO`,
    `SIMEARTH_EVENT_LOG`,
    `SIMEARTH_EVENT_TOAST`, `SIMEARTH_CHECKLIST`, `SIMEARTH_OPEN_FILES`,
-   `SIMEARTH_RECENT_FILES`, `SIMEARTH_START_WITH`, `SIMEARTH_SCREEN_CARDS`)
+   `SIMEARTH_RECENT_FILES`, `SIMEARTH_START_WITH`, `SIMEARTH_SCREEN_CARDS`,
+   `SIMEARTH_GOALS`)
 3. host prefs file
 4. built-in default
 
@@ -282,6 +285,7 @@ event_log = on         # list the game's notices (docs/EVENT_LOG.md)
 event_toast = off      # show new events for a moment
 checklist = off        # list of first things to try (docs/GUIDE.md)
 screen_cards = off     # explain each game window once (docs/GUIDE.md)
+goals = off            # goals for a Random World (docs/GUIDE.md)
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)

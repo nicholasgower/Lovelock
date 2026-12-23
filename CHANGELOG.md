@@ -63,6 +63,9 @@
   land in the Edit window, and Ctrl+Shift+Backspace redoes it.  Pause first: land
   that the planet has changed since is left alone.  Placing, moving and events
   cannot be undone.  Off by default.
+- **Guided goals (`docs/GUIDE.md`, #58):** three goals for a Random World, from first
+  life to a growing civilization, with your progress and hints in a small panel.  The
+  game itself does not change.  Off by default; under **Guide** in the F9 menu.
 
 ### Changed
 

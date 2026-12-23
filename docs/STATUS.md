@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 128 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 60 | `tools/playtest.py` |
+| Playtest scenarios | 53 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -194,13 +194,13 @@ link here from other documents.
   `tools/runtime_selftest.c` and the `event_log` playtest.  Not yet looked at on a
   real desktop.
 - **Guide (`docs/GUIDE.md`):** F9 > Guide and an optional panel with a checklist for a
-  first planet and cards that explain the game's windows.  Covered by
-  `tools/host_tests/guide_test.c` and the `first_planet` and `screen_cards` playtests.
-  Not yet looked at on a real desktop.
+  first planet, goals for a Random World and cards that explain the game's windows.
+  Covered by `tools/host_tests/guide_test.c` and the `first_planet`, `screen_cards`
+  and `goals` playtests.  Not yet looked at on a real desktop.
 - **Saved planets (`docs/SAVE_MANAGER.md`, #34):** F9 > Saved planets lists saves, quick
   saves and backups with map previews, and loads, copies, renames or removes them.
-  Covered by two C tests and the `save_manager` playtest.  Import and export are open
-  (#39).  Not yet looked at on a real desktop, and the Recycle Bin and macOS Trash calls
+  Covered by two C tests and the `save_manager` playtest.  Import and export are on
+  a page of their own (`docs/SAVE_BUNDLES.md`, #39).  Not yet looked at on a real desktop, and the Recycle Bin and macOS Trash calls
   have not been tried.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
