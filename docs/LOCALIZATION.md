@@ -29,6 +29,10 @@ keys of settings, the console, logs, and the labels in copied error details, so 
 report can be read by everyone.  Names of ready-made shortcut profiles do too, because
 they are saved in your file, and so do topics of extension packs.
 
+One exception: a log line can end with the reason that a page shows, for example
+`[SAVE] failed 'x.pla': ...`.  That reason is in the language of the page; the words
+before it stay English, so search logs for those.
+
 ## The catalog
 
 There is one UTF-8 file per language in `src/recomp/host/lang/`, for example `de.txt`:

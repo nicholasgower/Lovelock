@@ -7,7 +7,8 @@
  * literals.  Then run tools/host_text_catalog.py --update.
  *
  * Do not translate ids, keys of settings, paths, file names, logs, console output
- * or anything the game compares.  Main thread only.
+ * or anything the game compares.  A reason that a page shows and a log line repeats
+ * is translated in both.  Main thread only.
  */
 #ifndef LOVELOCK_HOST_TEXT_H
 #define LOVELOCK_HOST_TEXT_H
