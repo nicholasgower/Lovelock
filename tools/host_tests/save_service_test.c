@@ -15,6 +15,9 @@
  * host-test-sources: src/recomp/host/host_widgets.c
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_error.c
  */
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 700       /* putenv */
+#endif
 #include "host_test.h"
 #include "recomp/runtime16.h"
 #include "recomp/host/guest_command.h"

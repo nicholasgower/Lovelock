@@ -23,6 +23,15 @@ def ups_from_end(row: str) -> int:
     return len(rows) - 1 - rows.index(row)
 
 
+def menu_keys(entry: str) -> list[str]:
+    """Keys that open this F9 menu entry, from the game.  Needs every page to be
+    there, as in the real program."""
+    source = (SRC / "host" / "page_hub.c").read_text(encoding="utf-8")
+    table = source.split("g_entries[] = {", 1)[1].split("\n};", 1)[0]
+    ids = re.findall(r'^    \{ "(\w+)"', table, re.M)
+    return ["F9", *["DOWN"] * ids.index(entry), "ENTER"]
+
+
 def audio_rows() -> int:
     """Rows of the Audio tab: its settings, the two tones and the actions."""
     settings = (SRC / "host" / "host_settings.c").read_text(encoding="utf-8")

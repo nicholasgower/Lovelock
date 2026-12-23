@@ -3493,10 +3493,11 @@ def scenario_planet_dashboard(args, verbose):
     """The host dashboard charts the native graph history: it follows a running
     planet, stays still while paused, and its CSV equals the history in the
     planet saved next.  Then load that save and export again."""
+    import overlay_rows
+
     def open_page(t):
-        # F9, then up from Close overlay to the Planet dashboard row.
-        return [f"{t + 20 * i}:key:{k}" for i, k in
-                enumerate(["F9", "END", "UP", "UP", "UP", "UP", "ENTER"])]
+        return [f"{t + 15 * i}:key:{k}" for i, k in
+                enumerate(overlay_rows.menu_keys("dashboard"))]
 
     def show(t, *extra):
         # Open, show CO2 and Sea Temperature too, then focus Export CSV.
@@ -3618,10 +3619,8 @@ def scenario_map_viewer(args, verbose):
     from screenshot_test import read_png
 
     def open_page(t):
-        # F9, then up from Close overlay to the Map viewer row.
-        return [f"{t + 20 * i}:key:{k}" for i, k in
-                enumerate(["F9", "END", *["UP"] * overlay_rows.ups_from_end("MAPVIEW"),
-                           "ENTER"])]
+        return [f"{t + 15 * i}:key:{k}" for i, k in
+                enumerate(overlay_rows.menu_keys("mapview"))]
 
     def press(t, *names):
         return [f"{t + 20 * i}:key:{k}" for i, k in enumerate(names)]
@@ -5974,7 +5973,7 @@ def scenario_map_inspector(args, verbose):
     mouse.extend(click_events(32700, *SAVE_DIALOG_SAVE))
     snaps = [(14100, "on"), (14900, "off")]
 
-    def switch(ms, *steps):     # F9, Enhancements, Map inspector
+    def switch(ms, *steps):     # Ctrl+F9, Enhancements, Map inspector
         return [f"{ms + 40 * i}:key:{k}" for i, k in enumerate(
             ("F9", "TAB", "TAB", "TAB", "TAB", "DOWN", *steps, "ESC"))]
 

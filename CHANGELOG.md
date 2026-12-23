@@ -4,16 +4,24 @@
 
 ### Added
 
-- **In-game reference (`docs/OVERLAY.md`, #23):** Ctrl+F2 opens a searchable page
-  about Lovelock's shortcuts and settings, saving, display, sound and the main
-  ideas of SimEarth.  It shows the shortcuts you have set, and Ctrl+F2 or Esc
-  returns to the game.
+- **Lovelock menu (`docs/OVERLAY.md`, #25):** F9 now opens a menu with pause, save,
+  load, settings, the reference, the map viewer, the planet dashboard, restart and
+  quit.  Save and Quit run the game's own commands.  Esc goes back one step and F9
+  closes everything.  **Ctrl+F9** opens the settings directly.
+- **Pause while open (`docs/OVERLAY.md`, #25):** turn it on with the **Pause while
+  open** setting, `--pause-while-open`, `SIMEARTH_PAUSE_WHILE_OPEN` or prefs
+  `pause_while_open` to stop time while a Lovelock page is open.  Closing it brings
+  back the speed you had.  Off by default.
 - **Quick-save and quick-load (`docs/QOL.md`, #31):** Ctrl+1, 2 and 3 save the
   planet to one of three slots, and Ctrl+Shift+1, 2 and 3 load it again.  If the
   planet has changed since your last save or load, Lovelock asks before it loads
   another.  Slots are ordinary `.pla` files in `work/quick/`.  A damaged slot or
   a full disk gives a message and leaves the planet running.  All six shortcuts
   can be changed on the Keyboard shortcuts page.
+- **In-game reference (`docs/OVERLAY.md`, #23):** Ctrl+F2 opens a searchable page
+  about Lovelock's shortcuts and settings, saving, display, sound and the main
+  ideas of SimEarth.  It shows the shortcuts you have set, and Ctrl+F2 or Esc
+  returns to the game.
 - **Mute when minimized (`docs/AUDIO.md`, #69):** turn on **Mute minimized** on the
   Audio tab of the F9 settings, or use `--mute-minimized`,
   `SIMEARTH_MUTE_MINIMIZED` or prefs `mute_minimized`, to silence the game while its
