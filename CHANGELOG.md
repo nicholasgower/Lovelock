@@ -12,6 +12,12 @@
   pointer speed, stick deadzone and a switch are on the Input tab of the settings.
   This needs an SDL2 build, such as the Linux release; the Windows release does not
   have it yet.
+- **Menus read aloud (`docs/SPEECH.md`, #60):** Lovelock can read its menu, settings,
+  reference, guide, saved planets and messages aloud with your system's voice.  Turn on
+  **Read menus aloud** on the Audio tab or press Ctrl+F10; Ctrl+Shift+F10 reads the page
+  again.  The game's own picture cannot be read.  Off by default; works offline on
+  Windows and, with speech-dispatcher, on Linux.  Also `--speech` and `--speech-rate`,
+  `SIMEARTH_SPEECH` and `SIMEARTH_SPEECH_RATE`, or prefs `speech` and `speech_rate`.
 - **Pause when you look away (`docs/QOL.md`, #29):** turn on **Pause unfocused** or
   **Pause minimized** on the Enhancements tab to stop time while another window is
   active or while the game is minimized.  Coming back brings back the speed you had,

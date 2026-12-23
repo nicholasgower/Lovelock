@@ -51,6 +51,9 @@ overlay use (default) nothing is drawn or logged.
 --mute-minimized / --no-mute-minimized
                         silence while the window is minimized (default off; env
                         SIMEARTH_MUTE_MINIMIZED; see docs/AUDIO.md, "Mute sources")
+--speech / --no-speech  read Lovelock's menus, help and messages aloud
+                        (default off; env SIMEARTH_SPEECH; see docs/SPEECH.md)
+--speech-rate -10..10   how fast it reads (default 0; env SIMEARTH_SPEECH_RATE)
 --audio-device NAME     sound device by its full name (default: the system
                         default; env SIMEARTH_AUDIO_DEVICE; see docs/AUDIO.md,
                         section 9)
@@ -257,6 +260,8 @@ gamma = 0              # -50..100, any filter
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 mute_minimized = off   # silence while the window is minimized
+speech = off           # read Lovelock's menus aloud (docs/SPEECH.md)
+speech_rate = 0        # -10..10
 audio_device = default # saved by the Output device page
 audio_latency = normal # low | normal | high | very-high
 gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tandy
@@ -549,6 +554,8 @@ id=...` for translated printable keys.
 | Quick-load slot 1, 2, 3 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
 | Undo, redo a land edit ([off by default](MAP_UNDO.md)) | Ctrl+Backspace, Ctrl+Shift+Backspace |
 | Left and right mouse button, Cancel, Edit and Map window | on a [gamepad](GAMEPAD.md) only |
+| [Read menus aloud](SPEECH.md) on or off | Ctrl+F10 |
+| Read this page again | Ctrl+Shift+F10 |
 
 **Speed shortcuts** use the game's own Speed menu.  Slower and faster step through
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to

@@ -208,6 +208,8 @@ value came from:
 | Audio | `volume` | `--volume 0..100` | CLI > env `SIMEARTH_VOLUME` > prefs > default (`100`) | **Hot-swappable** | `audio_set_master_volume(v/100)` at the final mixed-PCM boundary (no guest/PIT change) and updates `SIMEARTH_VOLUME`.  While a chosen output device plays, its own volume is shown and saved ([AUDIO.md](AUDIO.md#10-volume-of-each-output-device)); step ±5. |
 | Audio | `mute` | `--mute` / `--no-mute` | CLI > env `SIMEARTH_MUTE` > prefs > default (`off`) | **Hot-swappable** | `audio_set_master_mute()` and updates `SIMEARTH_MUTE`. |
 | Audio | `mute_minimized` | `--mute-minimized` / `--no-mute-minimized` | CLI > env `SIMEARTH_MUTE_MINIMIZED` > prefs > default (`off`) | **Hot-swappable** | Sets or clears its own [mute source](AUDIO.md#mute-sources) at once, also when the window is already minimized. |
+| Audio | `speech` | `--speech` / `--no-speech` | CLI > env `SIMEARTH_SPEECH` > prefs > default (`off`) | **Hot-swappable** | `speech_out_set()` starts or silences the voice that reads the pages ([SPEECH.md](SPEECH.md)). |
+| Audio | `speech_rate` | `--speech-rate -10..10` | CLI > env `SIMEARTH_SPEECH_RATE` > prefs > default (`0`) | **Hot-swappable** | Used from the next text on. |
 | Audio | `audio_device` | `--audio-device NAME` | CLI > env `SIMEARTH_AUDIO_DEVICE` > prefs > default (system default) | **Hot-swappable** | Opens the Output device page instead of a text field.  `audio_output_set_device()` reopens only the output stream ([AUDIO.md](AUDIO.md#9-output-device-and-latency)). |
 | Audio | `audio_latency` | `--audio-latency low\|normal\|high\|very-high` | CLI > env `SIMEARTH_AUDIO_LATENCY` > prefs > default (`normal`) | **Hot-swappable** | `audio_output_set_latency()` reopens the output stream with another block size. |
 | Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
@@ -539,6 +541,10 @@ host_pages_open(host_ui_pages(&g_host_ui), "hello");
   BIOS fonts; accented Latin-1 letters it lacks fall back to the base letter;
   anything else shows a hollow box.  Convert guest strings with
   `hw_cp437_to_utf8()`.  There is no CJK font.
+
+- **Reading aloud.**  Pages made of these widgets are read aloud without extra code.
+  `render` then runs with `c->surface` NULL.  Each modal page needs a `SPEAKS()` check in
+  its test ([SPEECH.md](SPEECH.md#new-pages)).
 
 Every build picks up `src/recomp/host/*.c` automatically; see
 [ADDING_FEATURES.md](ADDING_FEATURES.md#5-new-source-files).

@@ -18,6 +18,7 @@ which tests to add.  The reference docs it links to hold the details.
 | Add an optional, off-by-default behavior | [4.7](#47-opt-in-enhancement) | `mute-focus` |
 | Change the F9 overlay itself | [OVERLAY.md](OVERLAY.md) | `src/recomp/host_ui.c` |
 | Add an overlay page or HUD | [OVERLAY.md](OVERLAY.md#building-an-overlay-page) | `src/recomp/host_ui.c` on `src/recomp/host/` |
+| Make a page or message readable aloud | [SPEECH.md](SPEECH.md#new-pages) | `hw_say()` in `src/recomp/host/page_dashboard.c` |
 | Change audio output | [AUDIO.md](AUDIO.md), or an `audio.pcm` hook ([4.7](#47-opt-in-enhancement)) | `audio_set_pcm_hook` users |
 | Change scaling, aspect or a screen filter | [VIDEO.md](VIDEO.md) section 6 | `src/recomp/host/host_present.c` |
 | Change video or a display mode | [VIDEO.md](VIDEO.md) | `src/recomp/video.c` |
