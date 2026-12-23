@@ -174,6 +174,8 @@ static void test_precedence(void)
           "display-aspect = 4:3", 2, 0, 1, 0 },
         { HOST_UI_SET_DISPLAY_SCALING, "--display-scaling=integer", "auto",
           "display_scaling: fit", 1, 0, 2, 0 },
+        { HOST_UI_SET_PALETTE, "--palette=tritan", "high-contrast",
+          "palette: deuteranopia", 3, 4, 2, 0 },
         { HOST_UI_SET_CRT_SCANLINES, "--crt-scanlines=70", "0",
           "crt-scanlines = 5", 70, 0, 5, 40 },
         { HOST_UI_SET_GAMMA, "--gamma=-50", "100", "gamma = 20", -50, 100, 20, 0 },

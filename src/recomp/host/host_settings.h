@@ -28,6 +28,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_DISPLAY_FILTER,
     HOST_UI_SET_DISPLAY_ASPECT,
     HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_PALETTE,
     HOST_UI_SET_CRT_SCANLINES,
     HOST_UI_SET_CRT_MASK,
     HOST_UI_SET_CRT_SOFTNESS,
@@ -205,6 +206,7 @@ struct HostSetting {
     X(host_apply_display_filter) \
     X(host_apply_display_aspect) \
     X(host_apply_display_scaling) \
+    X(host_apply_palette) \
     X(host_apply_crt_scanlines) \
     X(host_apply_crt_mask) \
     X(host_apply_crt_softness) \

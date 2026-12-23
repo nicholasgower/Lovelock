@@ -1,6 +1,7 @@
 /*
  * window_size_test.c - window sizes and moves between monitors (issue #73).
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/window_size.c src/recomp/host/host_dpi.c src/recomp/host/host_present.c
  */
 #include "host_test.h"

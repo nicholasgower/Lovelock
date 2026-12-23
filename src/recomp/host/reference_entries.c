@@ -327,6 +327,7 @@ static const HostReferenceEntry g_entries[] = {
       "Filter: Nearest shows exact pixels.  Sharp evens out pixels at odd sizes. "
       " CRT looks like an old monitor and needs a picture at least twice the "
       "original size; its scanlines, colours and curve can be tuned.\n\n"
+      "Colours has sets for colour blindness and one with more contrast.  "
       "Brightness and Gamma work with every filter.\n\n"
       "Aspect: Square keeps pixels square.  4:3 makes them taller, as on "
       "monitors of the time.  Stretch fills all the space.\n\n"
@@ -335,7 +336,8 @@ static const HostReferenceEntry g_entries[] = {
       "fullscreen.  Unlike Scale: Fit, Scaling: Fit never changes the size of "
       "the window.",
       "display filter aspect scaling crt scanlines sharp nearest 4:3 stretch "
-      "integer fit black bars brightness gamma curvature vignette mask dark", NULL,
+      "integer fit black bars palette colour color blind protanopia "
+      "deuteranopia tritanopia contrast brightness gamma curvature vignette mask dark", NULL,
       "docs/QOL.md, Filter, aspect and scaling" },
     { "screenshot", HOST_REF_PICTURE_SOUND, "Screenshots",
       "A screenshot saves the game's picture in Lovelock's work folder, with "

@@ -51,6 +51,7 @@ typedef struct HostPresentConfig {
     int scanlines, mask, softness, curvature, vignette;
     /* Every filter: percent above or below normal. */
     int brightness, gamma;
+    int palette;                /* HostPalette */
 } HostPresentConfig;
 
 typedef struct HostPresentView {
@@ -92,7 +93,8 @@ void host_present_auto_4_3(int native_w, int native_h, int work_w, int work_h,
 /* Buffers and lookup tables of the software filters.  Zero-initialize. */
 typedef struct HostPresent {
     uint8_t color[256];         /* brightness and gamma, for the two below */
-    int color_brightness, color_gamma;
+    int color_brightness, color_gamma, color_palette;
+    uint32_t ega[64];           /* what the 64 EGA colors become */
     HostPresentConfig cfg;      /* what the tables below were built for */
     int sw, sh, dw, dh;
     uint8_t *src;               /* last frame, to find changed rows */

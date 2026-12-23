@@ -41,6 +41,12 @@ static const HostChoice g_scale_choices[] = {
 static const HostChoice g_display_filter_choices[] = {
     { "nearest", NULL }, { "sharp", NULL }, { "crt", NULL }, { NULL, NULL }
 };
+/* In the order of HostPalette (host_palette.h). */
+static const HostChoice g_palette_choices[] = {
+    { "original", "none off" }, { "protanopia", "protan" },
+    { "deuteranopia", "deutan" }, { "tritanopia", "tritan" },
+    { "high-contrast", "contrast" }, { NULL, NULL }
+};
 static const HostChoice g_display_aspect_choices[] = {
     { "square", NULL }, { "4:3", "4x3" }, { "stretch", NULL }, { NULL, NULL }
 };
@@ -194,6 +200,25 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# display_scaling = auto # auto | integer | fit\n"
         "\n",
         .apply = host_apply_display_scaling,
+    },
+    [HOST_UI_SET_PALETTE] = {
+        .key = "palette", .label = "Colours",
+        .help = DISPLAY_HELP(
+                "Sets for colour blindness, or with more contrast.  Boxes: the "
+                "game's colours above, the set's below."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_ENUM,
+        .def = "original", .choices = g_palette_choices,
+        .env = "SIMEARTH_PALETTE",
+        .cli_value = "--palette", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --palette original|protanopia|deuteranopia|tritanopia|high-contrast\n"
+        "                          colours for colour blindness or more contrast\n"
+        "                          (default original; env SIMEARTH_PALETTE)\n",
+        .prefs_line =
+        "# palette = original     # original | protanopia | deuteranopia |\n"
+        "                         # tritanopia | high-contrast\n",
+        .apply = host_apply_palette,
     },
     [HOST_UI_SET_CRT_SCANLINES] = {
         .key = "crt_scanlines", .label = "Scanlines",
