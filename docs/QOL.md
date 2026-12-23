@@ -55,15 +55,22 @@ overlay use (default) nothing is drawn or logged.
                         resources from a private temp dir when the real file
                         is missing/empty; not authentic artwork/fonts; see
                         docs/VIDEO.md)
+--mouse-wheel / --no-mouse-wheel
+                        wheel scrolling and Edit map zoom in game windows
+                        (default on; env SIMEARTH_MOUSE_WHEEL; see "Mouse wheel")
 --keymap FILE           host real-key remap file (overrides SIMEARTH_KEYMAP
                         and prefs keymap; see "Keyboard layout and remapping")
 --enhance LIST          opt-in enhancements (see docs/ENHANCEMENTS.md):
                         guest-trace, mute-focus, menu-es, reference-audio,
                         or none; env SIMEARTH_ENHANCE
 --no-enhance            disable all enhancements (overrides env/prefs)
+--map-inspector off|pointer|pinned
+                        show the map cell under the pointer (default off;
+                        see docs/MAP_INSPECTOR.md)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
+--safe-mode             start with neutral settings (see "Safe mode and recovery")
 --help, -h              print usage and exit 0 (no game files needed)
 --version, -V           print version and exit 0 (no game files needed)
 F9                      open/close the Lovelock settings overlay (host-only;
@@ -83,7 +90,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
 2. existing environment variable (`SIMEARTH_VOLUME`, `SIMEARTH_MUTE`,
    `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SOUND`,
    `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
-   `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`)
+   `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MOUSE_WHEEL`,
+   `SIMEARTH_MAP_INSPECTOR`)
 3. host prefs file
 4. built-in default
 
@@ -141,9 +149,11 @@ save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
+map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
+mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map
 keymap = C:\path\to\keys.map     # optional host key remap file
 ```
 
@@ -157,6 +167,70 @@ fallback; the overlay (`docs/OVERLAY.md`) is the explicit opt-in writer of
 changed settings to this file (comments/unrelated keys preserved).  Apart from
 that, only the `window_state` line is written automatically (see
 [Remembered window](#remembered-window)); the last game folder is not.
+
+## Safe mode and recovery
+
+If Lovelock no longer starts, or starts with a picture you cannot use, add
+`--safe-mode`:
+
+```powershell
+Lovelock.exe --safe-mode --game-dir "C:\path\to\SimEarth"
+```
+
+1. The game opens in a 1x window (640x350) with every setting at its default.
+2. Press **F9** and choose **Reset this tab** (Display is the first tab) or
+   **Reset all settings**.
+3. Choose **Save reset**, then **Restart game...**.  The game starts normally
+   again.
+
+With a RecompLauncher or standalone build, use
+`Lovelock --play <data>/build --data=<data> --safe-mode`, where `<data>` is the
+Lovelock data folder.  On macOS, quit the game first, then run
+`open build/macos/Lovelock.app --args --safe-mode` with the path of your app.  On
+Wii U there is no way to pass the option: delete the prefs file from the SD card
+instead ([location](WIIU.md#writable-data-layout)).
+
+What safe mode does:
+
+- It ignores the host prefs file and the environment variables of all settings,
+  so a damaged, unreadable or out-of-date file cannot stop it.  The first problem
+  found in the file is printed.
+- `game_dir`, `exe` and `SIMEARTH_DIR` still count, because the game cannot start
+  without its files.  If one of them is wrong, pass `--game-dir` or `--exe`.
+- Other command line options still apply, so you can try one setting at a time:
+  `--safe-mode --scale 2`.  A wrong option still exits with code 2.
+- It never changes or creates the prefs file unless you choose **Save reset**.
+  Changes made on the F9 page last until the game closes, and settings that need
+  a restart cannot be changed.
+- [Host shortcuts](#host-shortcuts) have their default keys.  The shortcuts file is
+  neither read nor written, so changes to them also last until the game closes.
+- The [remembered window](#remembered-window) is neither used nor changed.  **Save
+  reset** for the Display tab or for everything also forgets it.
+- It does not touch `SIMEARTH.CFG`, the game folder or your saves.
+
+**Save reset** removes the saved values you asked to reset.  Lines that would
+still stop a normal start, such as an unknown key, a bad value or a missing keymap
+file, are kept as comments that begin with `# disabled by safe mode:`.  Everything
+else in the file stays.
+
+**Restart game** starts in safe mode again until a reset was saved, and normally
+afterwards.  If you reset only one tab, a bad value on another tab comes back; use
+**Reset all settings** then.
+
+If it still does not start:
+
+- *The reset could not be saved,* for example because the file is read-only: the
+  message gives the reason, and the game stays in safe mode.  Fix or delete
+  the prefs file by hand ([location](#host-prefs-file)), or use another one with
+  `--prefs FILE`.
+- *It works in safe mode but not after the reset:* check the `SIMEARTH_*`
+  environment variables.  Safe mode ignores them, but a normal start does not.
+- *The game reports a bad `Display Mode` or `Sound Mode`:* that is the game's own
+  configuration.  Set `Display Mode: E` and `Sound Mode: I` in `SIMEARTH.CFG`.
+  Lovelock never edits that file.
+
+`tools/safe_mode_test.py` (27 headless cases) covers all of this except how the
+window looks on a real desktop.
 
 ## Keyboard layout handling and host key remapping
 
@@ -189,8 +263,7 @@ Win32 and SDL2 use the same pure helper table in `src/recomp/keymap.h`:
 - common typographic quotes/dashes fold to ASCII; Latin-1 letters missing from
   CP437 fold to their base ASCII letter; other printable/combining or unknown
   code points map to `?` / are ignored;
-- F1-F10/F11/F12/Alt+Enter host shortcuts, fullscreen and screenshot handling
-  are unchanged; F11/F12/Alt+Enter are still swallowed before translation.
+- [host shortcuts](#host-shortcuts) are taken out before translation.
 
 ### Optional remap file
 
@@ -237,13 +310,84 @@ after a value are not stripped.
   valid (0 entries).  A relative path is resolved from the process cwd; the
   file is never written or resolved inside the game directory specially.
 - Remaps apply to real Win32/SDL2 input for both make and matching release;
-  host shortcuts (Alt+Enter, F11, F12) are still intercepted by physical key
+  [host shortcuts](#host-shortcuts) are still intercepted by physical key
   before the remap table.  Scripted input and headless tests ignore the map.
 
 Trace lines (with `SIMEARTH_TRACE=1`): `[HOST] keymap=<path|-> entries=N`
 (always printed with the host settings line), `[HOST] keymap host=NN ax=SSAA`
 when a real key hits a remap entry, and `[HOST] key pending scan=NN ascii=AA
 id=...` for translated printable keys.
+
+## Host shortcuts
+
+| Function | Default |
+|---|---|
+| Open or close settings | F9, and always Ctrl+Shift+F9 |
+| Toggle fullscreen | F11, Alt+Enter |
+| Save a screenshot | F12 |
+| Copy the last screenshot | Ctrl+F12 |
+| Show the last screenshot | Shift+F12 |
+
+To change them, open the settings, go to the **Input** tab and choose **Keyboard
+shortcuts...**.  Each function can have two shortcuts.
+
+| Key on that page | Does |
+|---|---|
+| Up/Down, Left/Right | choose a function and one of its two shortcuts |
+| Enter | change it: press the new keys, or Esc to keep the old ones |
+| Delete | clear it |
+| Backspace | reset the function to its default |
+| Esc, F9 | back to the settings |
+
+The mouse works too: click a shortcut to change it, or use the buttons.
+
+- **Conflicts.**  Lovelock asks before it takes a key from another function or from
+  the game.  It knows the game's own hotkeys (arrows, Home, End, PageUp, PageDown,
+  keypad 5, Insert, Delete, Space, F1, Ctrl+P, Ctrl+A, Ctrl+Z, keypad + and -) by
+  reading its hotkey table, and treats every key that types a character, plus
+  Enter, Tab, Backspace and the like, as used by the game.  With a `--keymap`, it
+  checks the key the game would receive.  Ctrl or Alt with a letter that is not on
+  this list gives no warning, although a game menu might use it.
+- **Not allowed:** Esc, Alt+Tab, Alt+F4, and modifier or lock keys on their own.
+- **Profiles** are named sets of shortcuts, eight at most.  Select the Profile row,
+  then Left/Right switches, Enter makes a copy under a new name, Delete deletes and
+  Backspace resets all shortcuts in it.
+- **Extra modifiers.**  F-keys and Enter also work with more modifiers held than
+  the shortcut has, so Shift+F11 is F11.  Other keys need an exact match.
+- **Keyboard layouts.**  A shortcut belongs to the physical key.  The page shows the
+  character your layout prints on it; the file uses the US name.
+
+**If you lock yourself out:** Ctrl+Shift+F9 opens the settings in every profile
+and cannot be given to anything else.  Deleting the shortcuts file also restores
+all defaults.
+
+**File.**  Changes are saved at once next to the prefs file: `host.ini` has
+`host.shortcuts.ini`.  The file does not exist until you change something, and it
+lists only what differs from the defaults.
+
+```ini
+version = 1
+profile = default
+
+[default]
+fullscreen = F5, Alt+Enter
+screenshot = none
+```
+
+A key Lovelock cannot use is reported at startup and skipped; if a line has no
+usable key, that function keeps its default.  Functions, keys and devices this
+version does not know, such as `Pad:Start` from a newer one, stay in the file until
+you reset the function.  If the whole file is
+damaged or from a newer version, the defaults apply and the file is left alone;
+the next change you make moves it to `host.shortcuts.ini.bad`.
+
+Shortcuts and `--keymap` are separate: a shortcut is taken first, and the keymap
+only changes keys on their way to the game.  Scripted game input (`SIMEARTH_KEYS`,
+`SIMEARTH_KEY_SCRIPT`) skips both.  With `SIMEARTH_TRACE=1` each use is logged as
+`[HOST] action id=<id>`.
+
+To add a function, see
+[ADDING_FEATURES.md](ADDING_FEATURES.md#49-host-shortcut).
 
 ## Top menu click behavior
 
@@ -396,18 +540,19 @@ Details:
   ignored and replaced on the next clean close.
 - To start over, use **Reset all** or the reset of the Display tab in F9.  After
   that, the window is remembered again once you move or resize it, or at the next
-  clean close of a later session.
+  clean close of a later session.  With **Don't save**, the saved state comes back
+  on the next start, and nothing from the current session replaces it.
 - The saved size is always that of the normal window, also when you close it
   minimized, maximized or fullscreen.
-- Nothing is saved after a crash or a watchdog exit, without a prefs file, or in
-  headless runs, which do not use the state either.
+- Nothing is saved after a crash or a watchdog exit, without a prefs file, in
+  safe mode, or in headless runs.  The last two do not use the state either.
 - Resizes made by Lovelock itself are not taken for yours.  This includes any
   change within one second of opening the window, a video mode change or a
   fullscreen switch.
 - The monitor's scale factor is not saved (issue #73).  On Wayland programs cannot
   place their windows, so only size and fullscreen can come back.
-- Code: decisions in `src/recomp/host/window_state.c` (no window-system calls, also
-  has a safe-mode input for issue #26), Win32 and SDL2 lookups in
+- Code: decisions in `src/recomp/host/window_state.c` (no window-system
+  calls), Win32 and SDL2 lookups in
   `src/recomp/host/window_place.c`.  A new feature that resizes the window calls
   `window_place_host_resized()`.
 
@@ -455,8 +600,9 @@ On Win32 `WM_KILLFOCUS`/`WM_ACTIVATE(WA_INACTIVE)` and SDL2
   so the guest observes the button-up edge even if Windows/SDL never delivers
   it after focus loss.  (SDL2 may also synthesize its own key-up during focus
   loss; the guest still receives a break exactly once.)
-- Host-only shortcuts (Alt+Enter/F11/F12) are never entered into the held-key
-  table, so they never produce guest edges.
+- Host shortcuts are never entered into the held-key table, so they never produce
+  guest edges.  A held one is released, and a shortcut being changed keeps its old
+  key.
 - Mute-on-focus-loss is available as the opt-in `mute-focus` enhancement
   (`--enhance mute-focus` / `SIMEARTH_ENHANCE=mute-focus` / prefs
   `enhance = mute-focus`).  It uses the same focus-lost/focus-gained events,
@@ -482,8 +628,8 @@ with `mute-focus` enabled, `[ENH] mute-focus focus=lost|gained ...`.
 | Ctrl+F12 | copy the last screenshot to the clipboard |
 | Shift+F12 | show the last screenshot in its folder |
 
-These keys are host-only and are never sent to the guest, whose INT 09 hotkey
-table does not use F11/F12.  F12 works during modal guest loops because the host
+These are the default [host shortcuts](#host-shortcuts) and are never sent to
+the guest, whose INT 09 hotkey table does not use F12.  F12 works during modal guest loops because the host
 message pump runs there.  It does nothing while the F9 overlay is open.
 
 - **Picture:** the guest frame from `video_render_rgb()`, the same source as
@@ -493,7 +639,8 @@ message pump runs there.  It does nothing while the F9 overlay is open.
 - **Name:** `work/screenshot_YYYYMMDD_HHMMSS.png` in local time.  Another
   screenshot in the same second gets `_02`, `_03` and so on.  Files are created
   exclusively, so an existing file is never overwritten.  With `--data-dir`,
-  `work/` is under the data directory.
+  `work/` is under the data directory.  If `work/` is inside the original game
+  folder, nothing is written and a message says so.
 - **Format:** PNG by default.  `--screenshot-format bmp`,
   `SIMEARTH_SCREENSHOT_FORMAT=bmp` or prefs `screenshot_format = bmp` selects
   24-bit BMP.  Precedence is CLI > environment > prefs > default.  An empty
@@ -550,32 +697,38 @@ Tests: `tools/host_title_test.py` (game-free; `--exe` also checks the icon
 resource), and the `speed_dates` and `save_load_attempts` playtests.  How the
 title and icon look on a real desktop has not been checked.
 
-## Mouse-wheel scrolling in Help windows
+## Mouse wheel
 
-The host delivers mouse-wheel input to the in-game **Help** window when the
-pointer is hovering over it: each wheel notch scrolls the Help text 3 lines
-(wheel down advances, wheel up rewinds), using the guest's own `fn_1ED68`
-scrollbar entry so the thumb and text pane stay in sync and clamp at the
-first/last page.  Only the topmost window under the pointer is considered:
-wheels over other windows, outside the Help window rect, or over a Help
-window hidden/covered behind another window are ignored, and the guest's
-`0xFFFF` unscrollable marker is never written.  Real input comes from
-`WM_MOUSEWHEEL` (Win32, mapped through screen-to-client coordinates and
-accumulated `WHEEL_DELTA`) or `SDL_MOUSEWHEEL` (SDL2, flipped-direction
-normalized); while the F9 settings overlay is open, the wheel scrolls
-the overlay and never reaches the guest.
-Headless tests use `SIMEARTH_WHEEL_SCRIPT="ms:x:y:delta;..."` (delta in
-notches, positive = wheel up) through the same `platform_next_wheel_event()`
-queue.  A queued wheel request is drained at the guest's INT 16h
-keyboard-poll safe boundary (the normal UI event loop point) rather than
-inside an arbitrary lifted function, so scrolling never reenters an
-in-progress guest text/graphics draw; the hosted `fn_1ED68` call restores the
-interrupted CPU state and clears DF.  Trace: `[INPUT] wheel x,y delta=N` and
-`[HOST] help wheel ... line A->B/M`.  Coverage: `test_help_mousewheel` in
-`tools/runtime_selftest.c` (INT 16h service, z-order/covered window, Help
-title fallback, non-Help rejection, scrolling/clamping, CPU preservation and
-guest stack arguments) and the `help_wheel` playtest scenario
-(outside/top/bottom/hidden no-ops, 3-line round trips and page clamps).
+The wheel acts on the topmost game window under the pointer:
+
+- **Help, Tutorial and the game's own Load and Save lists** scroll 3 lines per
+  notch, but only while no window in front covers part of the text or scrollbar.
+  Click one to bring it to the front.
+- **Edit window map:** wheel up zooms in and wheel down zooms out.  The game has
+  two map scales, and this is the same switch as Options -> Compress Edit Screen,
+  including its check mark and what Save Options & Windows stores.
+
+The wheel does nothing over other windows.  The Map and Globe have a single size.
+It is also ignored during a click or while a window is being moved, while a menu is
+open, and (except in Help) while a dialog in front blocks clicks.  While the F9 overlay is open, the
+wheel scrolls the overlay instead.
+
+To turn all of this off, use **Mouse wheel** on the Input tab of the F9 settings,
+`--no-mouse-wheel`, `SIMEARTH_MOUSE_WHEEL=0` or prefs `mouse_wheel = off`.  The F9
+setting takes effect at once.
+
+It works through the game's own scrollbar routine and menu command, never by
+changing a scroll position or scale directly.  The research notes and the full list
+of windows are in [GUEST_UI.md](GUEST_UI.md#mouse-wheel-and-map-zoom); the code is
+`src/recomp/host/guest_wheel.c`.  Input comes from `WM_MOUSEWHEEL` or
+`SDL_MOUSEWHEEL`, or from `SIMEARTH_WHEEL_SCRIPT="ms:x:y:delta;..."` in headless
+tests (delta in notches, positive = up).
+
+Trace: `[INPUT] wheel x,y delta=N`, then `[HOST] help wheel`, `[HOST] list wheel` or
+`[HOST] edit wheel` when something happens.  Tests: `test_help_mousewheel` and
+`test_guest_wheel_*` in `tools/runtime_selftest.c`, and the `help_wheel` and
+`wheel_windows` playtests.  `tools/host_options_test.py` and
+`tools/host_ui_test.py` cover the setting.  A real wheel in a real window has not been tested.
 
 ## Live window dragging
 
@@ -780,14 +933,15 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 `tools/settings_golden_test.py` compares every option's help, messages, exit
-codes and precedence with a recorded baseline (412 cases).
+codes and precedence with a recorded baseline (420 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 8,619 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 10,731 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-27 boot cases (43 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+35 boot cases (38 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
-persistence, CLI lock, restart-required rows, text edit, reset all, restart cancel,
+persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
+reset all, restart cancel,
 confirmed self-relaunch with `--data-dir`/logs/work/child prefs, and the
 composed window contents at 1x-3x and fullscreen sizes).  Real-window
 drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.

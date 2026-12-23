@@ -39,8 +39,8 @@ DEFAULT_GAME = os.environ.get("SIMEARTH_DIR", BUILTIN)
 MISSING = ["--game-dir", "missing"]
 
 VALUE_OPTIONS = ["--game-dir", "--exe", "--scale", "--volume", "--sound",
-                 "--screenshot-format", "--keymap", "--enhance", "--prefs",
-                 "--data-dir"]
+                 "--screenshot-format", "--keymap", "--enhance",
+                 "--map-inspector", "--prefs", "--data-dir"]
 FLAGS = ["--fullscreen", "--windowed", "--mute", "--no-mute", "--save-backups",
          "--no-save-backups", "--substitute-resources",
          "--no-substitute-resources", "--no-enhance"]
