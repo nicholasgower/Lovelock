@@ -1218,6 +1218,13 @@ class BootSuite:
              "window_state = at=2000,100 size=800x500 max=0 full=0 "
              "screen=1920,0,1200,700 mode=640x350 set=2,square/0 dpi=96 name=SIM2\n")
 
+        # As on macOS: the scaling is only known once the window is open, and
+        # is 100% now while the size was saved at 200%.
+        case("known_late", "0,0,1920,1080,-96", [], "",
+             ["window restore at=200,100 size=800x600", "dpi=96 client=400x300"],
+             "window_state = at=200,100 size=800x600 max=0 full=0 "
+             "screen=0,0,1920,1080 mode=640x350 set=auto,square/0 dpi=192 name=SIM1\n")
+
         # Dropped with its center just left of the edge, where the grown window
         # would have its center on the right again; then back.
         case("drop_near_edge", "2880,0,1920,1080,96;0,0,2880,1800,144",

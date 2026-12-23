@@ -3617,13 +3617,16 @@ void platform_ui_init(void)
     }
     /* macOS and Wayland tell the scaling only now. */
     int dpi = window_place_find_dpi(g_sdl_win, sdl_dpi_map().px_w);
-    if (dpi != window_place_dpi()) {
+    /* The size may be saved for another one, also if it is 100% now. */
+    if (dpi != window_place_dpi() ||
+        (plan->sized && plan->dpi > 0 && plan->dpi != dpi)) {
         int nw, nh;
         window_place_set_dpi(dpi);
         ui_area_update(g_sdl_win);
         ui_target_client_size(g_ui_native_w, g_ui_native_h, &nw, &nh);
         if (plan->sized) window_place_normal_size(&nw, &nh);
         if (nw != cw || nh != ch) SDL_SetWindowSize(g_sdl_win, nw, nh);
+        window_place_dpi_resized(nw, nh);
         if (trace_enabled()) trace_log("[HOST] dpi=%d client=%dx%d\n", dpi, nw, nh);
     }
 #ifdef _WIN32
