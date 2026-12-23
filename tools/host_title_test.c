@@ -271,8 +271,41 @@ static void test_icon(void)
     CHECK(opaque > APP_ICON_SIZE * APP_ICON_SIZE / 2);
 }
 
-int main(void)
+#ifdef _WIN32
+#include "platform/win_icon.h"
+
+static int icon_width(HICON icon)
 {
+    ICONINFO info;
+    BITMAP bm = { 0 };
+    if (!icon || !GetIconInfo(icon, &info)) return 0;
+    GetObjectA(info.hbmMask, sizeof bm, &bm);
+    if (info.hbmColor) DeleteObject(info.hbmColor);
+    DeleteObject(info.hbmMask);
+    return (int)bm.bmWidth;
+}
+
+/* The icons that win_set_icon() loads, from a program that is not started. */
+static int check_icons(const char *exe)
+{
+    HMODULE mod = LoadLibraryExA(exe, NULL, 0x22);  /* datafile | image resource */
+    int big = icon_width(win_load_icon(mod, SM_CXICON, SM_CYICON));
+    int small_icon = icon_width(win_load_icon(mod, SM_CXSMICON, SM_CYSMICON));
+    int ok = mod && big == GetSystemMetrics(SM_CXICON) &&
+             small_icon == GetSystemMetrics(SM_CXSMICON);
+    printf("%s %s: window icons %d and %d px\n", ok ? "PASS" : "FAIL", exe, big,
+           small_icon);
+    return ok ? 0 : 1;
+}
+#endif
+
+int main(int argc, char **argv)
+{
+#ifdef _WIN32
+    if (argc == 2) return check_icons(argv[1]);
+#endif
+    (void)argc;
+    (void)argv;
     g_mem = (uint8_t *)calloc(1, MEM_BYTES);
     if (!g_mem) return 2;
     test_snapshot();
