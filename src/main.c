@@ -29,6 +29,8 @@
 #include "recomp/host/save_txn.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/guest_speed.h"
+#include "recomp/host/pointer_aid.h"
+#include "recomp/host/pointer_motion.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
@@ -1147,6 +1149,7 @@ static HBITMAP g_win_memold;
 static int g_win_buf_w, g_win_buf_h;
 static void win32_free_backbuffer(void);
 static void win32_free_overlay(void);
+static void win32_free_pointer_aid(void);
 #endif
 
 /* ---- host display refresh / frame pacing --------------------------------
@@ -2366,7 +2369,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
 
 /* ---- scripted headless overlay input (tests) ----------------------------
  * SIMEARTH_UI_SCRIPT="ms:key:F9;ms:char:41;ms:str:text;ms:mouse:x:y:btn:down;
- *                     ms:move:x:y;ms:wheel:x:y:notches;ms:snap:name;
+ *                     ms:move:x:y;ms:motion:dx:dy;ms:wheel:x:y:notches;ms:snap:name;
  *                     ms:shot:save|copy|reveal;ms:clip:text;
  *                     ms:press|down|up:CTRL+V;
  *                     ms:window:focus|blur|minimize|restore;
@@ -2387,13 +2390,16 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  * start-unfocused makes the SDL2 start check find no focus, because SDL's dummy
  * driver always gives it.
  *
+ * ms:motion:dx:dy moves the mouse by that much client px, as a hand would, and
+ * sends the event to the backend.  Only without a window; it starts at the center.
+ *
  * ms:close acts like the window's close button and ms:quit like the system
  * ending the program. */
 #define UI_SCRIPT_MAX_EV 256
 enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
-    UI_SCRIPT_CLICK,
+    UI_SCRIPT_CLICK, UI_SCRIPT_MOTION,
     UI_SCRIPT_CLIP, UI_SCRIPT_WINDOW, UI_SCRIPT_STALL, UI_SCRIPT_DPI, UI_SCRIPT_WINPOS,
     UI_SCRIPT_CLOSE, UI_SCRIPT_QUIT
 };
@@ -2416,6 +2422,9 @@ static void ui_script_native_key(const char *name, int down);
 static void ui_script_close(int by_system);
 static void ui_script_window(enum UiWindowEvent event);
 static void ui_script_native_click(int x, int y);
+static void ui_script_native_motion(int x, int y);
+static void ui_script_motion(int dx, int dy);
+static void ui_script_click(int x, int y);
 
 static HostClipboardMemory g_script_clip;
 
@@ -2603,21 +2612,24 @@ static void ui_script_parse(void)
             }
         } else if ((segn > 5 && strncmp(seg, "move:", 5) == 0) ||
                    (segn > 6 && strncmp(seg, "click:", 6) == 0) ||
+                   (segn > 7 && strncmp(seg, "motion:", 7) == 0) ||
                    (segn > 6 && strncmp(seg, "wheel:", 6) == 0)) {
-            int wheel = seg[0] == 'w', click = seg[0] == 'c';
+            int wheel = seg[0] == 'w', click = seg[0] == 'c', motion = seg[2] == 't';
             char tmp[96];
             size_t n = segn < sizeof tmp ? segn : sizeof tmp - 1;
             memcpy(tmp, seg, n);
             tmp[n] = '\0';
             int x = 0, y = 0, d = 0;
             if (wheel ? sscanf(tmp, "wheel:%d:%d:%d", &x, &y, &d) != 3
-                      : sscanf(tmp, click ? "click:%d:%d" : "move:%d:%d",
+                      : sscanf(tmp, click ? "click:%d:%d" :
+                                   motion ? "motion:%d:%d" : "move:%d:%d",
                                &x, &y) != 2) continue;
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
             memset(e, 0, sizeof *e);
             e->ms = ms;
             e->kind = wheel ? UI_SCRIPT_WHEEL :
-                      click ? UI_SCRIPT_CLICK : UI_SCRIPT_MOVE;
+                      click ? UI_SCRIPT_CLICK :
+                      motion ? UI_SCRIPT_MOTION : UI_SCRIPT_MOVE;
             e->x = x; e->y = y; e->down = d;
         } else if (segn > 5 && strncmp(seg, "snap:", 5) == 0) {
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
@@ -2960,7 +2972,9 @@ static int host_ui_script_poll(void)
         else if (e->kind == UI_SCRIPT_WINDOW)
             ui_script_window((enum UiWindowEvent)e->key);
         else if (e->kind == UI_SCRIPT_CLICK)
-            ui_script_native_click(e->x, e->y);
+            ui_script_click(e->x, e->y);
+        else if (e->kind == UI_SCRIPT_MOTION)
+            ui_script_motion(e->x, e->y);
         else if (e->kind == UI_SCRIPT_DPI)
             window_place_force_dpi(e->key);
 #if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
@@ -3018,6 +3032,109 @@ static void ui_write_ppm(const char *name, const uint32_t *px, int w, int h)
         trace_log("[UI] snap %s %dx%d%s\n", path, w, h, ok ? "" : " failed");
 }
 
+/* The host window, as last reported by the backend.  Only ui_window_changed()
+ * writes it. */
+static struct { int focused, minimized; } g_window = { 1, 0 };
+
+/* ---- pointer speed, ring and size (docs/QOL.md, "Pointer speed and visibility")
+ * The backends give ui_pointer_scale() each mouse position before anyone uses it,
+ * and draw what ui_pointer_aid() returns between the game and the pages. */
+static PointerMotion g_pointer_motion = { .speed = 100 };
+static PointerAidConfig g_pointer_aid_cfg;
+#ifndef __WIIU__        /* draws its own pointer and has no mouse to scale */
+static PointerAid g_pointer_aid;
+/* Stands in for the system pointer in runs without a window. */
+static int g_pointer_sim_x, g_pointer_sim_y, g_pointer_sim_on;
+
+/* Where the system pointer is now, in the units of mouse events. */
+static int ui_pointer_get(int *x, int *y, int *w, int *h);
+static void ui_pointer_set(int x, int y);
+
+static void ui_pointer_scale(int *x, int *y)
+{
+    int w, h, sx = *x, sy = *y, nx, ny;
+    if (!pointer_motion_active(&g_pointer_motion)) return;
+    if (!g_window.focused || g_window.minimized || host_ui_is_open(&g_host_ui) ||
+        !ui_pointer_get(&sx, &sy, &w, &h)) {
+        pointer_motion_drop(&g_pointer_motion);
+        return;
+    }
+    if (pointer_motion_move(&g_pointer_motion, sx, sy, w, h, host_ms(), &nx, &ny)) {
+        int ax = nx, ay = ny;
+        ui_pointer_set(nx, ny);
+        if (ui_pointer_get(&ax, &ay, &w, &h) &&
+            pointer_motion_was_set(&g_pointer_motion, sx, sy, ax, ay))
+            host_log_line("pointer speed is not available: this system does not let "
+                          "Lovelock move the pointer\n");
+        if (!g_pointer_motion.synced) { nx = sx; ny = sy; }
+    }
+    *x = nx;
+    *y = ny;
+    if (trace_enabled())
+        trace_log("[HOST] pointer %d,%d -> %d,%d\n", sx, sy, nx, ny);
+}
+
+/* Returns the image to draw over the frame, or NULL. */
+static const PointerAid *ui_pointer_aid(const HostPresentView *view)
+{
+    static unsigned long seen_ms;
+    static GuestCursor last;
+    GuestCursor cur;
+    uint8_t palette[48];
+    if (!g_pointer_aid_cfg.halo && !g_pointer_aid_cfg.size) {
+        if (g_pointer_aid.img.px) pointer_aid_free(&g_pointer_aid);
+        return NULL;
+    }
+    if (!g_cpu || !g_cpu->mem || host_ui_is_open(&g_host_ui)) return NULL;
+    uint8_t mode = video_get_mode();
+    /* The game hides its pointer for a moment whenever it draws; do not flicker. */
+    if (guest_cursor_read(g_cpu->mem, MEM_SIZE, mode == 0x0D || mode == 0x0E ||
+                          mode == 0x10 || mode == 0x12, &cur)) {
+        last = cur;
+        seen_ms = host_ms();
+    } else if (!last.visible || host_ms() - seen_ms > 100) {
+        last.visible = 0;
+        return NULL;
+    }
+    video_get_palette16(palette);
+    return pointer_aid_update(&g_pointer_aid, &g_pointer_aid_cfg, &last, palette,
+                              &g_present_cfg, view) ? &g_pointer_aid : NULL;
+}
+
+static void ui_script_motion(int dx, int dy)
+{
+    int full = g_ui_headless_full;
+    if (g_ui_active) return;            /* never move a real pointer */
+    if (!g_pointer_sim_on) {
+        g_pointer_sim_on = 1;
+        g_pointer_sim_x = g_ui_headless_w / 2;
+        g_pointer_sim_y = g_ui_headless_h / 2;
+        ui_script_native_motion(g_pointer_sim_x, g_pointer_sim_y);
+    }
+    int x = g_pointer_sim_x + dx, y = g_pointer_sim_y + dy;
+    /* A screen edge stops the pointer; a window's edge does not. */
+    if (full && x >= g_ui_headless_w) x = g_ui_headless_w - 1;
+    if (full && y >= g_ui_headless_h) y = g_ui_headless_h - 1;
+    g_pointer_sim_x = full && x < 0 ? 0 : x;
+    g_pointer_sim_y = full && y < 0 ? 0 : y;
+    ui_script_native_motion(g_pointer_sim_x, g_pointer_sim_y);
+}
+
+static void ui_script_click(int x, int y)
+{
+    if (!g_ui_active) {
+        g_pointer_sim_on = 1;
+        g_pointer_sim_x = x;
+        g_pointer_sim_y = y;
+        pointer_motion_drop(&g_pointer_motion);
+    }
+    ui_script_native_click(x, y);
+}
+#else
+static void ui_script_motion(int dx, int dy) { (void)dx; (void)dy; }
+static void ui_script_click(int x, int y) { ui_script_native_click(x, y); }
+#endif
+
 #if defined(SIMEARTH_USE_SDL2) || !defined(_WIN32)
 /* Software stand-in for the window compositor when there is no window. */
 static void ui_soft_snapshot(const char *name)
@@ -3034,6 +3151,10 @@ static void ui_soft_snapshot(const char *name)
         HostPresentView v = ui_present_view(cw, ch, g_ui_headless_full);
         video_render_rgb(g_cpu, g_ui_rgb);
         host_present_compose(&g_present, &g_present_cfg, &v, g_ui_rgb, rgb);
+#ifndef __WIIU__
+        const PointerAid *aid = ui_pointer_aid(&v);
+        if (aid) pointer_aid_composite_rgb24(aid, rgb, cw, ch);
+#endif
         if (ui_overlay_update(cw, ch))
             hw_surface_composite_rgb24(&g_ovl_surface, rgb);
         for (size_t i = 0; i < n; i++)
@@ -3046,9 +3167,6 @@ static void ui_soft_snapshot(const char *name)
 }
 #endif
 
-/* The host window, as last reported by the backend.  Only ui_window_changed()
- * writes it. */
-static struct { int focused, minimized; } g_window = { 1, 0 };
 static int g_mute_minimized;        /* setting mute_minimized */
 
 /* Call when a source other than the user may have changed. */
@@ -3958,6 +4076,59 @@ void platform_ui_init(void)
 #endif
 }
 
+#ifndef __WIIU__
+static int ui_pointer_get(int *x, int *y, int *w, int *h)
+{
+    int wx, wy;
+    if (!g_sdl_win) {
+        *x = g_pointer_sim_x;
+        *y = g_pointer_sim_y;
+        *w = g_ui_headless_w;
+        *h = g_ui_headless_h;
+        return 1;
+    }
+    /* Not SDL_GetMouseState(): events still waiting are older than this. */
+    SDL_GetGlobalMouseState(x, y);
+    SDL_GetWindowPosition(g_sdl_win, &wx, &wy);
+    SDL_GetWindowSize(g_sdl_win, w, h);
+    *x -= wx;
+    *y -= wy;
+    return 1;
+}
+
+static void ui_pointer_set(int x, int y)
+{
+    if (g_sdl_win) SDL_WarpMouseInWindow(g_sdl_win, x, y);
+    else { g_pointer_sim_x = x; g_pointer_sim_y = y; }
+}
+
+static SDL_Texture *g_sdl_aid_tex;
+static unsigned long g_sdl_aid_frame;       /* PointerAid.frame uploaded */
+
+static void sdl_draw_pointer_aid(void)
+{
+    int w = 0, h = 0;
+    SDL_GetRendererOutputSize(g_sdl_ren, &w, &h);
+    HostPresentView v = ui_present_view(w, h, g_sdl_fullscreen);
+    const PointerAid *a = ui_pointer_aid(&v);
+    if (g_sdl_aid_tex && (a ? g_sdl_aid_frame != a->frame : !g_pointer_aid.img.px)) {
+        SDL_DestroyTexture(g_sdl_aid_tex);
+        g_sdl_aid_tex = NULL;
+    }
+    if (!a) return;
+    if (!g_sdl_aid_tex) {
+        g_sdl_aid_tex = SDL_CreateTexture(g_sdl_ren, SDL_PIXELFORMAT_ARGB8888,
+                                          SDL_TEXTUREACCESS_STATIC, a->img.w, a->img.h);
+        if (!g_sdl_aid_tex) return;
+        SDL_SetTextureBlendMode(g_sdl_aid_tex, SDL_BLENDMODE_BLEND);
+        SDL_UpdateTexture(g_sdl_aid_tex, NULL, a->img.px, a->img.w * 4);
+        g_sdl_aid_frame = a->frame;
+    }
+    SDL_Rect dst = { a->x, a->y, a->img.w, a->img.h };
+    SDL_RenderCopy(g_sdl_ren, g_sdl_aid_tex, NULL, &dst);
+}
+#endif
+
 static SDL_Texture *g_sdl_ovl_tex;
 static int g_sdl_ovl_w, g_sdl_ovl_h;
 static unsigned long g_sdl_ovl_frame;       /* HostPages.frame uploaded */
@@ -4152,6 +4323,7 @@ static void sdl_present(CPU *cpu)
     }
 #else
     sdl_draw_frame();
+    sdl_draw_pointer_aid();
 #endif
     sdl_draw_overlay();
     if (g_sdl_snap[0]) sdl_take_snapshot();
@@ -4297,14 +4469,29 @@ static void sdl_key_up(const SDL_KeyboardEvent *ev)
     ui_guest_key_break_id(id);
 }
 
+static void sdl_mouse_motion(int x, int y)
+{
+#ifndef __WIIU__
+    ui_pointer_scale(&x, &y);
+#endif
+    if (!sdl_overlay_mouse(HW_MOUSE_MOVE, x, y, 0, 0)) sdl_update_mouse(x, y, -1, 0);
+}
+
+/* SIMEARTH_UI_SCRIPT motion: the pointer has moved to here. */
+static void ui_script_native_motion(int x, int y) { sdl_mouse_motion(x, y); }
+
 static void sdl_mouse_button(const SDL_MouseButtonEvent *ev)
 {
+    int x = ev->x, y = ev->y;
+#ifndef __WIIU__
+    ui_pointer_scale(&x, &y);
+#endif
     int b = ev->button == SDL_BUTTON_LEFT ? 0 :
             ev->button == SDL_BUTTON_RIGHT ? 1 : -1;
     int down = ev->state == SDL_PRESSED;
     if (b >= 0 && !sdl_overlay_mouse(down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
-                                     ev->x, ev->y, b, 0))
-        sdl_update_mouse(ev->x, ev->y, b, down);
+                                     x, y, b, 0))
+        sdl_update_mouse(x, y, b, down);
 }
 
 /* SIMEARTH_UI_SCRIPT click: a left click as the event loop sees it. */
@@ -4522,6 +4709,8 @@ void platform_ui_poll(CPU *cpu)
 #ifndef __WIIU__
                 if (g_sdl_filter_tex) SDL_DestroyTexture(g_sdl_filter_tex);
                 g_sdl_filter_tex = NULL;
+                if (g_sdl_aid_tex) SDL_DestroyTexture(g_sdl_aid_tex);
+                g_sdl_aid_tex = NULL;
 #endif
                 break;
             case SDL_KEYDOWN:
@@ -4531,10 +4720,7 @@ void platform_ui_poll(CPU *cpu)
                 sdl_key_up(&ev.key);
                 break;
             case SDL_MOUSEMOTION:
-                if (sdl_overlay_mouse(HW_MOUSE_MOVE, ev.motion.x, ev.motion.y,
-                                      0, 0))
-                    break;
-                sdl_update_mouse(ev.motion.x, ev.motion.y, -1, 0);
+                sdl_mouse_motion(ev.motion.x, ev.motion.y);
                 break;
             case SDL_MOUSEBUTTONDOWN:
             case SDL_MOUSEBUTTONUP:
@@ -4594,6 +4780,9 @@ void platform_ui_poll(CPU *cpu)
                 if (!dy) break;
                 int mx = 0, my = 0, gx = 0, gy = 0;
                 SDL_GetMouseState(&mx, &my);
+#ifndef __WIIU__
+                ui_pointer_scale(&mx, &my);
+#endif
                 if (sdl_overlay_mouse(HW_MOUSE_WHEEL, mx, my, 0, dy)) break;
                 if (sdl_map_mouse(mx, my, &gx, &gy))
                     ui_queue_wheel(gx, gy, dy);
@@ -4739,6 +4928,13 @@ static int win32_map_mouse(HWND hwnd, LPARAM lp, int *gx_out, int *gy_out)
                                              : g_ui_headless_full);
     return host_present_map(&g_present_cfg, &v, (short)LOWORD(lp),
                             (short)HIWORD(lp), gx_out, gy_out);
+}
+
+static LPARAM win32_scale_pointer(LPARAM lp)
+{
+    int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+    ui_pointer_scale(&x, &y);
+    return MAKELPARAM(x, y);
 }
 
 static void ui_update_mouse(HWND hwnd, LPARAM lp, int set_button, int down)
@@ -5146,6 +5342,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             return DefWindowProcA(hwnd, msg, wp, lp);
         case WM_MOUSEMOVE:
+            lp = win32_scale_pointer(lp);
             if (win32_overlay_mouse(hwnd, HW_MOUSE_MOVE, (short)LOWORD(lp),
                                     (short)HIWORD(lp), 0, 0))
                 return 0;
@@ -5157,6 +5354,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_RBUTTONUP: {
             int b = (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) ? 0 : 1;
             int down = msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN;
+            lp = win32_scale_pointer(lp);
             int own = win32_overlay_mouse(hwnd, down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
                                           (short)LOWORD(lp), (short)HIWORD(lp), b, 0);
             /* Not while the other button still drags something. */
@@ -5187,7 +5385,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (win32_overlay_mouse(hwnd, HW_MOUSE_WHEEL, pt.x, pt.y, 0,
                                     notches))
                 return 0;
-            LPARAM clp = MAKELPARAM(pt.x, pt.y);
+            LPARAM clp = win32_scale_pointer(MAKELPARAM(pt.x, pt.y));
             if (!win32_map_mouse(hwnd, clp, &gx, &gy)) return 0;
             for (; notches > 0; notches--) ui_queue_wheel(gx, gy, 1);
             for (; notches < 0; notches++) ui_queue_wheel(gx, gy, -1);
@@ -5229,6 +5427,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case WM_DESTROY:
             win32_free_overlay();
+            win32_free_pointer_aid();
             win32_free_backbuffer();
             PostQuitMessage(0);
             return 0;
@@ -5251,6 +5450,12 @@ static void ui_script_window(enum UiWindowEvent event)
         ui_wndproc(g_ui_hwnd, WM_SIZE,
                    event == UI_WIN_MINIMIZE ? SIZE_MINIMIZED : SIZE_RESTORED, 0);
     }
+}
+
+/* SIMEARTH_UI_SCRIPT motion: the pointer has moved to here. */
+static void ui_script_native_motion(int x, int y)
+{
+    ui_wndproc(g_ui_hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
 }
 
 /* SIMEARTH_UI_SCRIPT click: a left click as ui_wndproc sees it. */
@@ -5343,6 +5548,80 @@ static int win32_ensure_backbuffer(HDC dc, int cw, int chh)
     g_win_buf_w = cw;
     g_win_buf_h = chh;
     return 1;
+}
+
+static int ui_pointer_get(int *x, int *y, int *w, int *h)
+{
+    POINT p;
+    RECT rc;
+    if (!g_ui_hwnd) {
+        *x = g_pointer_sim_x;
+        *y = g_pointer_sim_y;
+        *w = g_ui_headless_w;
+        *h = g_ui_headless_h;
+        return 1;
+    }
+    if (!GetCursorPos(&p) || !ScreenToClient(g_ui_hwnd, &p) ||
+        !GetClientRect(g_ui_hwnd, &rc)) return 0;
+    *x = p.x;
+    *y = p.y;
+    *w = rc.right;
+    *h = rc.bottom;
+    return 1;
+}
+
+static void ui_pointer_set(int x, int y)
+{
+    POINT p = { x, y };
+    if (!g_ui_hwnd) { g_pointer_sim_x = x; g_pointer_sim_y = y; }
+    else if (ClientToScreen(g_ui_hwnd, &p)) SetCursorPos(p.x, p.y);
+}
+
+static HDC g_win_aid_dc;
+static HBITMAP g_win_aid_bmp, g_win_aid_old;
+static unsigned long g_win_aid_frame;       /* PointerAid.frame copied */
+
+static void win32_free_pointer_aid(void)
+{
+    if (g_win_aid_bmp) {
+        SelectObject(g_win_aid_dc, g_win_aid_old);
+        DeleteObject(g_win_aid_bmp);
+    }
+    if (g_win_aid_dc) DeleteDC(g_win_aid_dc);
+    g_win_aid_dc = NULL;
+    g_win_aid_bmp = NULL;
+}
+
+static void win32_draw_pointer_aid(HDC dst, const HostPresentView *v)
+{
+    const PointerAid *a = ui_pointer_aid(v);
+    if (g_win_aid_bmp && (a ? g_win_aid_frame != a->frame : !g_pointer_aid.img.px))
+        win32_free_pointer_aid();
+    if (!a) return;
+    if (!g_win_aid_bmp) {
+        BITMAPINFO bi;
+        void *bits = NULL;
+        memset(&bi, 0, sizeof bi);
+        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bi.bmiHeader.biWidth = a->img.w;
+        bi.bmiHeader.biHeight = -a->img.h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB;
+        g_win_aid_dc = CreateCompatibleDC(dst);
+        if (g_win_aid_dc)
+            g_win_aid_bmp = CreateDIBSection(dst, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+        if (!g_win_aid_bmp) {
+            win32_free_pointer_aid();
+            return;
+        }
+        g_win_aid_old = (HBITMAP)SelectObject(g_win_aid_dc, g_win_aid_bmp);
+        hw_surface_premultiply(&a->img, (uint32_t *)bits);
+        g_win_aid_frame = a->frame;
+    }
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    GdiAlphaBlend(dst, a->x, a->y, a->img.w, a->img.h, g_win_aid_dc, 0, 0,
+                  a->img.w, a->img.h, bf);
 }
 
 static HDC g_win_ovl_dc;
@@ -5446,6 +5725,7 @@ static void win32_compose(int cw, int chh, int fullscreen)
         StretchDIBits(mdc, r.x, r.y, r.w, r.h, 0, 0, g_ui_w, g_ui_h, g_ui_bgr,
                       &bmi, DIB_RGB_COLORS, SRCCOPY);
     }
+    win32_draw_pointer_aid(mdc, &v);
     win32_draw_overlay(mdc, cw, chh);
 }
 
@@ -5714,6 +5994,16 @@ static void ui_script_window(enum UiWindowEvent event)
     else ui_set_minimized(event == UI_WIN_MINIMIZE);
 }
 static void ui_script_native_click(int x, int y) { (void)x; (void)y; }
+static void ui_script_native_motion(int x, int y) { ui_pointer_scale(&x, &y); }
+static int ui_pointer_get(int *x, int *y, int *w, int *h)
+{
+    *x = g_pointer_sim_x;
+    *y = g_pointer_sim_y;
+    *w = g_ui_headless_w;
+    *h = g_ui_headless_h;
+    return 1;
+}
+static void ui_pointer_set(int x, int y) { g_pointer_sim_x = x; g_pointer_sim_y = y; }
 void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
@@ -6280,6 +6570,34 @@ int host_apply_mouse_wheel(const HostSettingValue *v, char *err, size_t errsz)
     (void)err;
     (void)errsz;
     guest_wheel_set_enabled(v->i);
+    return 0;
+}
+
+int host_apply_pointer_speed(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    pointer_motion_configure(&g_pointer_motion, v->i, g_pointer_motion.accel);
+    return 0;
+}
+
+int host_apply_pointer_acceleration(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    pointer_motion_configure(&g_pointer_motion, g_pointer_motion.speed, v->i);
+    return 0;
+}
+
+int host_apply_pointer_halo(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    g_pointer_aid_cfg.halo = v->i;
+    return 0;
+}
+
+int host_apply_pointer_size(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    g_pointer_aid_cfg.size = v->i;
     return 0;
 }
 
@@ -7625,6 +7943,10 @@ int main(int argc, char **argv)
     g_present_cfg.fit = (HostFit)val[HOST_UI_SET_DISPLAY_SCALING].i;
 #endif
     guest_wheel_set_enabled(val[HOST_UI_SET_MOUSE_WHEEL].i);
+    pointer_motion_configure(&g_pointer_motion, val[HOST_UI_SET_POINTER_SPEED].i,
+                             val[HOST_UI_SET_POINTER_ACCELERATION].i);
+    g_pointer_aid_cfg.halo = val[HOST_UI_SET_POINTER_HALO].i;
+    g_pointer_aid_cfg.size = val[HOST_UI_SET_POINTER_SIZE].i;
     /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
      * Scripted SIMEARTH_KEYS/SIMEARTH_KEY_SCRIPT AX words bypass this map. */
     keymap_init(&g_host_keymap);
@@ -7688,6 +8010,10 @@ int main(int argc, char **argv)
         if (!guest_wheel_enabled())
             trace_log("[HOST] mouse_wheel=off source=%s\n",
                       host_ui_source_name(val[HOST_UI_SET_MOUSE_WHEEL].source));
+        for (int id = HOST_UI_SET_POINTER_SPEED; id <= HOST_UI_SET_POINTER_SIZE; id++)
+            if (val[id].source != HOST_UI_SRC_DEFAULT)
+                trace_log("[HOST] %s=%d source=%s\n", host_setting(id)->key,
+                          val[id].i, host_ui_source_name(val[id].source));
         trace_log("[HOST] keymap=%s entries=%d\n",
                   keymap_path ? keymap_path : "-", g_host_keymap.count);
     }

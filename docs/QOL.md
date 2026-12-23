@@ -81,6 +81,18 @@ overlay use (default) nothing is drawn or logged.
 --mouse-wheel / --no-mouse-wheel
                         wheel scrolling and Edit map zoom in game windows
                         (default on; env SIMEARTH_MOUSE_WHEEL; see "Mouse wheel")
+--pointer-speed 25..400 pointer speed in the game, in percent (default 100;
+                        env SIMEARTH_POINTER_SPEED; see "Pointer speed and
+                        visibility")
+--pointer-acceleration / --no-pointer-acceleration
+                        faster movements go further (default off; env
+                        SIMEARTH_POINTER_ACCELERATION)
+--pointer-halo / --no-pointer-halo
+                        ring around the game's pointer (default off; env
+                        SIMEARTH_POINTER_HALO)
+--pointer-size normal|large|huge
+                        size of the game's pointer (default normal; env
+                        SIMEARTH_POINTER_SIZE)
 --keymap FILE           host real-key remap file (overrides SIMEARTH_KEYMAP
                         and prefs keymap; see "Keyboard layout and remapping")
 --enhance LIST          opt-in enhancements (see docs/ENHANCEMENTS.md):
@@ -127,6 +139,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SOUND`,
    `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
    `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MOUSE_WHEEL`,
+   `SIMEARTH_POINTER_SPEED`, `SIMEARTH_POINTER_ACCELERATION`,
+   `SIMEARTH_POINTER_HALO`, `SIMEARTH_POINTER_SIZE`,
    `SIMEARTH_MAP_INSPECTOR`, `SIMEARTH_DISPLAY_FILTER`,
    `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
    `SIMEARTH_MUTE_MINIMIZED`, `SIMEARTH_AUDIO_DEVICE`,
@@ -208,6 +222,10 @@ game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
 save_dir = C:\path\to\saves       # folder for saves, screenshots and logs
 mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map
+pointer_speed = 100    # 25..400 percent of the system's speed
+pointer_acceleration = off # faster movements go further
+pointer_halo = off     # ring around the game's pointer
+pointer_size = normal  # normal | large | huge
 keymap = C:\path\to\keys.map     # optional host key remap file
 ```
 
@@ -942,6 +960,55 @@ Tests: `tools/host_title_test.py` (game-free; `--exe` also checks the icon
 resource), and the `speed_dates` and `save_load_attempts` playtests.  How the
 title and icon look on a real desktop has not been checked.
 
+## Pointer speed and visibility
+
+Four options on the Input tab of the settings (Ctrl+F9).  All work at once, and with
+their defaults Lovelock does not touch the pointer.
+
+| Setting | Effect |
+|---|---|
+| **Pointer speed** (`pointer_speed`) | 25 to 400 percent of your system's speed |
+| **Pointer accel.** (`pointer_acceleration`) | fast movements go up to twice as far; comes on top of your system's own acceleration |
+| **Pointer ring** (`pointer_halo`) | a white ring with black edges around the hot spot |
+| **Pointer size** (`pointer_size`) | `large` is twice and `huge` three times the game's own pointer |
+
+**Reset to defaults** in the settings resets them too.
+
+**Speed.**  The game's pointer always sits where the system pointer is.  Lovelock
+measures each movement of the system pointer inside the window, scales it, and puts
+the system pointer at the result.  So clicks land where you see the pointer, every
+edge can be reached and the pointer leaves the window as usual.  Fractions of a pixel
+are kept.  Nothing is scaled while Lovelock's own pages are open, without the focus
+or outside the window.  Where the system does not let a program move the pointer
+(expected on Wayland), Lovelock prints one line and the speed stays the system's own.
+
+**Ring and size.**  Lovelock reads the game's current pointer from its memory and
+draws the ring and the enlarged copy over the finished picture, so they follow every
+pointer shape, window size and filter.  They are not in the game's frame, F12
+screenshots or saves.  They disappear when the game hides its pointer and while a
+Lovelock page is open.  In video modes without 16 colours, and for a pointer that the game
+draws by another routine, only the ring is available.
+
+Code: `src/recomp/host/pointer_motion.c` (arithmetic) and `pointer_aid.c` (drawing),
+connected in `src/main.c` by `ui_pointer_scale()` and `ui_pointer_aid()`.  Where the
+game keeps its pointer is in [GUEST_UI.md](GUEST_UI.md#the-software-pointer).
+Trace: `[HOST] pointer x,y -> x,y` per scaled movement.  Tests:
+`pointer_motion_test.c`, `pointer_aid_test.c` and the `pointer_*` cases of
+`tools/host_ui_test.py`, which use a simulated system pointer.
+
+### Manual visual checklist
+
+Not done yet; needs a real desktop, once with Win32 GDI and once with SDL2:
+
+1. Turn on **Pointer ring**.  It is easy to see on ocean, ice, desert, black space, a
+   white dialog and a menu bar, and does not flicker while the planet runs.
+2. With **Pointer size** `large` and `huge`, the tip stays on the spot that a click
+   hits, also at the right and bottom edges, in fullscreen and after resizing.
+3. At speeds 25, 50, 200 and 400 the pointer moves smoothly, reaches all edges and
+   can leave the window.  Dragging a game window and drawing in the Edit window work.
+4. Alt+Tab away and back, and to a second monitor with another scaling: no jump.
+5. F12 shows neither the ring nor the larger pointer.
+
 ## Mouse wheel
 
 The wheel acts on the topmost game window under the pointer:
@@ -1187,10 +1254,10 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 `tools/settings_golden_test.py` compares every option's help, messages, exit
-codes and precedence with a recorded baseline (467 cases).
+codes and precedence with a recorded baseline (529 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 67,196 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 69,169 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
 65 boot cases (108 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot

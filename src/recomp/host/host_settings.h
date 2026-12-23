@@ -57,6 +57,10 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_GAME_DIR,
     HOST_UI_SET_EXE,
     HOST_UI_SET_MOUSE_WHEEL,
+    HOST_UI_SET_POINTER_SPEED,
+    HOST_UI_SET_POINTER_ACCELERATION,
+    HOST_UI_SET_POINTER_HALO,
+    HOST_UI_SET_POINTER_SIZE,
     HOST_UI_SET_KEYMAP,
     HOST_UI_SET_WINDOW_STATE,   /* hidden; last, so a reset clears it after
                                    the settings that resize the window */
@@ -189,6 +193,10 @@ struct HostSetting {
     X(host_apply_speaker_cutoff) \
     X(host_apply_screenshot_format) \
     X(host_apply_mouse_wheel) \
+    X(host_apply_pointer_speed) \
+    X(host_apply_pointer_acceleration) \
+    X(host_apply_pointer_halo) \
+    X(host_apply_pointer_size) \
     X(host_apply_map_inspector) \
     X(host_apply_device_volumes) \
     X(host_apply_pause_while_open) \

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Pointer speed and visibility (`docs/QOL.md`, #50):** the Input tab of the
+  settings has a pointer speed, an optional acceleration, a ring around the game's
+  pointer and a pointer two or three times as large.  The ring and the larger
+  pointer are not in screenshots.  All are off by default.
+
 ## 0.7.0 — 2026-12-22
 
 F9 now opens a Lovelock menu, and Lovelock asks before you lose unsaved progress.

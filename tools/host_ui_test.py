@@ -1361,6 +1361,79 @@ class BootSuite:
                    [f"missing {want!r}; have " + ", ".join(sorted(set(
                        re.findall(r"virtual UI .*", r["text"]))))])
 
+    def run_pointer_cases(self) -> None:
+        """Pointer speed, ring and size (issue #50), with a simulated system
+        pointer that the backend's own motion handler reads and sets."""
+        g = ["--game-dir", str(self.game)]
+        client = {"SIMEARTH_UI_CLIENT": "1280x700"}
+
+        def run(name: str, args: list[str], events: list[str], body: str = "# c\n"):
+            script = ";".join(f"{1500 + 60 * i}:{e}" for i, e in enumerate(events))
+            r = self.run(name, g + args, prefs_body=body, seconds=5,
+                         env_extra=client, ui_script=script)
+            moves = [tuple(map(int, m)) for m in re.findall(
+                r"\[HOST\] pointer (-?\d+),(-?\d+) -> (-?\d+),(-?\d+)", r["text"])]
+            return r, moves, [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+
+        # Fractions add up; without the focus or behind a page nothing is scaled.
+        _, moves, fails = run("pointer_speed", ["--pointer-speed", "50"], [
+            "motion:-101:0", "motion:-1:0", "motion:-10:40", "window:blur",
+            "motion:20:0", "window:focus", "motion:20:0", "motion:20:0",
+            "press:CTRL+F9", "motion:30:0", "key:F9", "motion:0:9", "motion:0:10"])
+        want = [(640, 350, 640, 350), (539, 350, 590, 350), (589, 350, 589, 350),
+                (579, 390, 584, 370), (624, 370, 624, 370), (644, 370, 634, 370),
+                (664, 379, 664, 379), (664, 389, 664, 384)]
+        if moves != want:
+            fails.append(f"moves {moves}, expected {want}")
+        self.check("pointer_speed", fails)
+
+        # The aids are drawn at the game's pointer, and only for the player.
+        events = ["motion:41:30", "motion:0:0", "motion:0:0", "motion:0:0",
+                  "snap:shot", "shot:save"]
+        img, shots = {}, {}
+        for name, args in (("off", []), ("ring", ["--pointer-halo"]),
+                           ("huge", ["--pointer-size", "huge"])):
+            r, moves, fails = run("pointer_" + name, args, events)
+            if moves:
+                fails.append("the default speed touched the system pointer")
+            png = list((r["dir"] / "work").glob("screenshot_*.png"))
+            try:
+                img[name] = read_ppm(r["dir"] / "work" / "ui_shot.ppm")
+                shots[name] = png[0].read_bytes()
+            except (OSError, ValueError, IndexError) as exc:
+                fails.append(f"no picture: {exc}")
+            if name != "off" and name in shots and "off" in shots:
+                if shots[name] != shots["off"]:
+                    fails.append("the screenshot differs")
+                a, b, w = img["off"][2], img[name][2], img["off"][0]
+                diff = [i // 3 for i in range(0, len(a), 3) if a[i:i + 3] != b[i:i + 3]]
+                box = (min(i % w for i in diff), diff[0] // w,
+                       max(i % w for i in diff), diff[-1] // w) if diff else None
+                # The game's pointer: client px / 2, and its 4 px margin.
+                x, y = 681 // 2 * 2, 380 // 2 * 2
+                near = box and (abs((box[0] + box[2]) / 2 - x) <= 8 and
+                                abs((box[1] + box[3]) / 2 - y) <= 8 and
+                                50 <= box[2] - box[0] <= 64
+                                if name == "ring" else
+                                abs(box[0] - x) <= 8 and abs(box[1] - y) <= 8 and
+                                60 <= box[2] - box[0] <= 96)
+                if not near:
+                    fails.append(f"drawn at {box}, pointer at {x},{y}")
+            self.check("pointer_" + name, fails)
+
+        # Switched on in the settings: works at once and is saved.
+        r, _, fails = run("pointer_live", [], [
+            "motion:41:30", "snap:before", "press:CTRL+F9", "key:TAB", "key:TAB",
+            *["key:DOWN"] * overlay_rows.downs("pointer_halo", 0).count(";"), "key:ENTER", "key:ESC",
+            "motion:0:0", "snap:after"])
+        pics = [r["dir"] / "work" / f"ui_{n}.ppm" for n in ("before", "after")]
+        if not all(p.is_file() for p in pics) or \
+                pics[0].read_bytes() == pics[1].read_bytes():
+            fails.append("no ring after switching it on")
+        if r["prefs"].read_text(encoding="ascii") != "# c\npointer_halo = true\n":
+            fails.append("prefs: " + repr(r["prefs"].read_text(encoding="ascii")))
+        self.check("pointer_live", fails)
+
     def run_client_cases(self) -> None:
         """The backend compositor at several client areas."""
         g = ["--game-dir", str(self.game)]
@@ -1678,6 +1751,7 @@ def main() -> int:
     suite.run_mute_cases()
     suite.run_output_cases()
     suite.run_client_cases()
+    suite.run_pointer_cases()
     suite.run_window_cases()
     suite.run_display_cases()
     suite.run_dpi_cases()
