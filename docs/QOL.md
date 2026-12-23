@@ -94,12 +94,21 @@ overlay use (default) nothing is drawn or logged.
                         stop the planet's time while a Lovelock page is open
                         (default off; env SIMEARTH_PAUSE_WHILE_OPEN; see
                         docs/OVERLAY.md, "Menu")
+--pause-unfocused / --no-pause-unfocused
+                        stop the planet's time while another window is active
+                        (default off; env SIMEARTH_PAUSE_UNFOCUSED)
+--pause-minimized / --no-pause-minimized
+                        stop the planet's time while the window is minimized
+                        (default off; env SIMEARTH_PAUSE_MINIMIZED)
 --event-log / --no-event-log
                         list the game's notices with their dates (default on;
                         env SIMEARTH_EVENT_LOG; see docs/EVENT_LOG.md)
 --event-toast / --no-event-toast
                         show new events for a moment (default off; env
                         SIMEARTH_EVENT_TOAST)
+--checklist / --no-checklist
+                        show a checklist for a first planet (default off; env
+                        SIMEARTH_CHECKLIST; see docs/GUIDE.md)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --ui-contrast auto|normal|high
@@ -109,7 +118,7 @@ overlay use (default) nothing is drawn or logged.
                         text of Lovelock's own menus (default auto; env
                         SIMEARTH_UI_TEXT_SIZE)
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
---data-dir DIR          folder for saves, screenshots and logs (overrides
+--data-dir DIR          folder for everything Lovelock writes (overrides
                         RECOMPLAUNCHER_DATA, LOVELOCK_DATA and prefs save_dir)
 --safe-mode             start with neutral settings (see "Safe mode and recovery")
 --help, -h              print usage and exit 0 (no game files needed)
@@ -137,11 +146,13 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
    `SIMEARTH_MUTE_MINIMIZED`, `SIMEARTH_AUDIO_DEVICE`,
    `SIMEARTH_AUDIO_LATENCY`,
-   `SIMEARTH_PAUSE_WHILE_OPEN`,
+   `SIMEARTH_PAUSE_WHILE_OPEN`, `SIMEARTH_PAUSE_UNFOCUSED`,
+   `SIMEARTH_PAUSE_MINIMIZED`,
    `SIMEARTH_EVENT_LOG`,
    `SIMEARTH_EVENT_TOAST`,
    `SIMEARTH_UI_CONTRAST`,
-   `SIMEARTH_UI_TEXT_SIZE`)
+   `SIMEARTH_UI_TEXT_SIZE`,
+   `SIMEARTH_CHECKLIST`)
 3. host prefs file
 4. built-in default
 
@@ -209,14 +220,17 @@ substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
 map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
 pause_while_open = off # stop time while a Lovelock page is open
+pause_unfocused = off  # stop time while another window is active
+pause_minimized = off  # stop time while the window is minimized
 event_log = on         # list the game's notices (docs/EVENT_LOG.md)
 event_toast = off      # show new events for a moment
+checklist = off        # list of first things to try (docs/GUIDE.md)
 screenshot_format = png # png | bmp (F12 files)
 ui_contrast = auto     # auto | normal | high (docs/OVERLAY.md, "Accessibility")
 ui_text_size = auto    # auto | normal | large
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
-save_dir = C:\path\to\saves       # folder for saves, screenshots and logs
+save_dir = C:\path\to\saves       # folder for planets only; may be synced
 mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map
 keymap = C:\path\to\keys.map     # optional host key remap file
 ```
@@ -234,12 +248,14 @@ that, only the `window_state` line is written automatically (see
 volume of a chosen output device writes `device_volumes` instead of `volume`
 ([AUDIO.md](AUDIO.md#10-volume-of-each-output-device)).
 
-`save_dir` moves saves, screenshots, logs and `work/`.  Unlike `--data-dir` it
-never changes which prefs file is used, because it is read from that file.  It
+`save_dir` moves your planets only, so it can be a
+[synced folder](CLOUD_SAVES.md).  Quick-saves, backups, screenshots, logs and the rest
+of `work/` go to `data` beside the prefs file.  `--data-dir` moves everything and
+turns `save_dir` off.  The folder
 must exist, be writable and be outside the game folder.  Otherwise Lovelock stops
 with exit code 2 and an [error page](CRASH.md#error-page-issue-27), where you can
 choose another folder or try again.  It never saves somewhere else by itself.
-Without `save_dir`, all of this goes to the current folder, unless that is the
+Without `save_dir`, everything goes to the current folder, unless that is the
 [game folder](#started-in-the-game-folder).
 
 ## First-run setup
@@ -286,7 +302,7 @@ choice as `save_dir`, so it asks once; Quit ends Lovelock with exit code 0.
 
 - Planets and quick-saves that are already in the game folder stay there.  The page
   says where they are, and **Copy old saves** can copy them.  Quick-saves in
-  `work/quick` are copied to the same slots of the new folder.
+  `work/quick` are copied to the same slots in the data folder.
 - If the prefs file is in the game folder too, it is not written, and the page
   comes up at every start.
 - With `--data-dir`, `RECOMPLAUNCHER_DATA` or `LOVELOCK_DATA` it never opens.
@@ -329,9 +345,9 @@ What safe mode does:
   without its files.  If one of them is wrong, pass `--game-dir` or `--exe`.
 - `save_dir` counts too, so your planets are where you expect them.  If that folder
   cannot be used, safe mode starts anyway.  A page over the game and the console
-  name the folder it uses until you close the game: the one Lovelock was started
-  in, or `data` beside the prefs file if that one is the game folder or cannot be
-  written.  The setting stays as it is.
+  name the folder it uses until you close the game: `data` beside the prefs file, or
+  the one Lovelock was started in if that cannot be written.  The setting stays as it
+  is.
 - Other command line options still apply, so you can try one setting at a time:
   `--safe-mode --scale 2`.  A wrong option still exits with code 2.
 - It never changes or creates the prefs file unless you choose **Save reset**.
@@ -864,6 +880,13 @@ On Win32 `WM_KILLFOCUS`/`WM_ACTIVATE(WA_INACTIVE)` and SDL2
   leaves the user's mute alone; the default off path is unchanged.  See
   [ENHANCEMENTS.md](ENHANCEMENTS.md).  `mute_minimized` does the same for a
   minimized window ([AUDIO.md](AUDIO.md#mute-sources)).
+- **Automatic pause.**  `pause_unfocused` and `pause_minimized`, both off by default,
+  stop the planet's time while another window is active or while the window is
+  minimized.  They use the game's own Pause, so sound goes on unless you mute it.
+  Time goes on at your speed when the last reason to pause ends; a pause of your own
+  stays, whether you made it before or meanwhile.  On some Linux desktops a
+  program is not told that it was minimized; use `pause_unfocused` there.  How
+  reasons are kept apart: [MENU_SPEED.md](MENU_SPEED.md#speed-control-from-the-host).
 
 Trace evidence (with `SIMEARTH_TRACE=1`): `[HOST] focus-lost release
 keys=N` (SDL2 may synthesize a key-up before `FOCUS_LOST`, so this host trace

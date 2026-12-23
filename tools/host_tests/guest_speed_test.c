@@ -725,6 +725,105 @@ static void test_owners(void)
     CHECK(game.mode == GUEST_SPEED_PAUSE);
 }
 
+/* Focus, minimize and overlay pauses (issue #29) meeting the player's own pause
+ * and a planet that comes or goes meanwhile. */
+static void test_window_pauses(void)
+{
+    static const GuestPauseOwner all[] = { GUEST_PAUSE_FOCUS, GUEST_PAUSE_MINIMIZE,
+                                           GUEST_PAUSE_OVERLAY };
+    /* Every set of reasons, released in both directions; the player pauses with
+     * the key or the menu while they hold, before some are gone or after. */
+    for (int set = 1; set < 8; set++)
+        for (int back = 0; back < 2; back++)
+            for (int user = 0; user < 3; user++) {
+                setup(GUEST_SPEED_MODERATE);
+                for (int i = 0; i < 3; i++)
+                    if (set >> i & 1) { guest_speed_pause(all[i], 1); loop(2); }
+                CHECK(game.mode == GUEST_SPEED_PAUSE && game.posts == 1);
+                CHECK(!guest_speed_pause_held(GUEST_PAUSE_USER));
+                if (user == 1) toggle();
+                if (user == 2) menu(GUEST_SPEED_PAUSE);
+                loop(3);
+                int left = set;
+                for (int k = 0; k < 3; k++) {
+                    int i = back ? 2 - k : k;
+                    CHECK(game.mode == GUEST_SPEED_PAUSE || !left);
+                    guest_speed_pause(all[i], 0);
+                    left &= ~(1 << i);
+                    loop(4);
+                }
+                CHECKF(game.mode == (user ? GUEST_SPEED_PAUSE : GUEST_SPEED_MODERATE),
+                       "set %d back %d user %d: mode %d", set, back, user, game.mode);
+                if (!user) continue;
+                toggle(); loop(4);
+                CHECK(game.mode == GUEST_SPEED_MODERATE);
+            }
+
+    for (int i = 0; i < 3; i++) {
+        /* Away and back before the game looks: it never notices. */
+        setup(GUEST_SPEED_FAST);
+        guest_speed_pause(all[i], 1);
+        guest_speed_pause(all[i], 0);
+        loop(5);
+        CHECK(game.posts == 0 && game.mode == GUEST_SPEED_FAST);
+
+        /* The player pauses, unpauses and leaves again: nothing is left over. */
+        setup(GUEST_SPEED_FAST);
+        guest_speed_pause(all[i], 1); loop(3);
+        toggle(); loop(3);
+        toggle(); loop(3);
+        CHECK(game.mode == GUEST_SPEED_PAUSE);
+        guest_speed_pause(all[i], 0); loop(4);
+        CHECK(game.mode == GUEST_SPEED_FAST);
+
+        for (int user = 0; user < 2; user++) {
+            uint16_t want = user ? GUEST_SPEED_PAUSE : GUEST_SPEED_SLOW;
+            /* Another planet replaces this one while it is held. */
+            setup(GUEST_SPEED_SLOW);
+            if (user) { toggle(); loop(3); }
+            guest_speed_pause(all[i], 1); loop(3);
+            guest_command_planet_changed();
+            loop(3);
+            CHECK(game.mode == GUEST_SPEED_PAUSE);
+            guest_speed_pause(all[i], 0); loop(4);
+            CHECK(game.mode == want);
+
+            /* The planet is gone when the hold ends; the next one runs as the
+             * player left it, not in the host's pause. */
+            setup(GUEST_SPEED_SLOW);
+            if (user) { toggle(); loop(3); }
+            guest_speed_pause(all[i], 1); loop(3);
+            game.planet = 0; loop(3);
+            guest_speed_pause(all[i], 0); loop(3);
+            int posts = game.posts;
+            loop(3);
+            CHECK(game.posts == posts);
+            game.planet = 1; loop(4);
+            CHECK(game.mode == want);
+
+            /* Held without a planet, which then arrives during the hold. */
+            setup(GUEST_SPEED_SLOW);
+            if (user) { toggle(); loop(3); }
+            game.planet = 0; loop(2);
+            guest_speed_pause(all[i], 1); loop(3);
+            game.planet = 1; loop(3);
+            CHECK(game.mode == GUEST_SPEED_PAUSE);
+            guest_speed_pause(all[i], 0); loop(4);
+            CHECK(game.mode == want);
+        }
+
+        /* A new planet that starts at a speed of its own is paused again, and
+         * keeps that speed afterwards. */
+        setup(GUEST_SPEED_SLOW);
+        guest_speed_pause(all[i], 1); loop(3);
+        game.mode = GUEST_SPEED_FAST;
+        loop(3);
+        CHECK(game.mode == GUEST_SPEED_PAUSE);
+        guest_speed_pause(all[i], 0); loop(4);
+        CHECK(game.mode == GUEST_SPEED_FAST);
+    }
+}
+
 static void test_unavailable(void)
 {
     setup(GUEST_SPEED_FAST);
@@ -774,6 +873,7 @@ int main(void)
     test_pause_and_steps();
     test_turbo();
     test_owners();
+    test_window_pauses();
     test_unavailable();
     return ht_finish("guest_speed_test");
 }

@@ -1645,7 +1645,18 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
     hw_list_row(&ui->list, 0, &row0);
     int total = (row0.w - 8) / HW_FONT_W;
     if (label_cols > 32) label_cols = 32;
-    if (label_cols > total * 6 / 10) label_cols = total * 6 / 10;
+    if (label_cols > total * 6 / 10) {      /* more only if the values are short */
+        int longest = 0;
+        for (int i = 0; i < n; i++) {
+            char val[1024];
+            if (rows[i] >= HOST_UI_SET_COUNT) continue;
+            host_ui_setting_value_text(ui, (HostUiSettingId)rows[i], val, sizeof val);
+            int cols = hw_text_cols(val);
+            if (cols > longest) longest = cols;
+        }
+        int room = total - 1 - longest, least = total * 6 / 10;
+        if (label_cols > room) label_cols = room > least ? room : least;
+    }
     int value_cols = total - label_cols - 1;
     HwFont font = hw_font_for_height(ui->list.row_h - 1);
 

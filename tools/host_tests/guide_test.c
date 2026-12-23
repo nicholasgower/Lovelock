@@ -1,0 +1,379 @@
+/*
+ * guide_test.c - the guide: saved progress, reading the game's windows, the
+ * panel's input and layout, the Guide page, and what ticks off each step.
+ *
+ * host-test-sources: src/recomp/host/guide_seen.c src/recomp/host/guide_panel.c
+ * host-test-sources: src/recomp/host/guide_checklist.c src/recomp/host/page_guide.c
+ * host-test-sources: src/recomp/host/guest_windows.c src/recomp/host/guest_state.c
+ * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_widgets.c
+ * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_clipboard.c
+ */
+#include "host_test.h"
+#include "layout_audit.h"
+#include "recomp/host/guest_windows.h"
+#include "recomp/host/guide_checklist.h"
+#include "recomp/host/guide_seen.h"
+
+#include "recomp_symbols.h"
+
+#define MEM 0x100000u
+
+static HostPages g_pages;
+static HwSurface g_s;
+static uint8_t *g_mem;
+
+static void w16(uint32_t at, unsigned v)
+{
+    g_mem[at] = (uint8_t)v;
+    g_mem[at + 1] = (uint8_t)(v >> 8);
+}
+
+/* ---- saved progress ------------------------------------------------------ */
+
+static void test_seen(void)
+{
+    guide_seen_load("a,step.b,,bad id,x\"y,a,later.one");
+    CHECK(!strcmp(guide_seen_text(), "a,step.b,later.one"));
+    CHECK(!guide_seen_take_change());
+    CHECK(guide_seen_has("step.b") && !guide_seen_has("step") && !guide_seen_has("b"));
+    guide_seen_set("step.b", 1);
+    CHECK(!guide_seen_take_change());
+    guide_seen_set("step.b", 0);
+    CHECK(!strcmp(guide_seen_text(), "a,later.one"));
+    CHECK(guide_seen_take_change() && !guide_seen_take_change());
+    guide_seen_set("later.one", 0);
+    CHECK(!strcmp(guide_seen_text(), "a"));
+    guide_seen_set("a", 0);
+    CHECK(!guide_seen_text()[0]);
+    guide_seen_load(NULL);
+    CHECK(!guide_seen_text()[0]);
+    /* Full: the rest is left out, whole ids only. */
+    for (int i = 0; i < 400; i++) {
+        char id[16];
+        snprintf(id, sizeof id, "id%04d", i);
+        guide_seen_set(id, 1);
+    }
+    size_t n = strlen(guide_seen_text());
+    CHECK(n < GUIDE_SEEN_TEXT && n % 7 == 6);
+    guide_seen_load("");
+}
+
+/* ---- the game's windows --------------------------------------------------- */
+
+#define FRAME_AT 0x60000u
+
+static void stack(int a, int b)
+{
+    uint32_t at = SIMEARTH_SYM_UI_WINDOW_STACK_LINEAR;
+    if (a >= 0) { w16(at, (unsigned)a); at += 2; }
+    if (b >= 0) { w16(at, (unsigned)b); at += 2; }
+    w16(at, 0x8000);
+    w16(at + 2, GUEST_WIN_GLOBE);               /* stale */
+}
+
+static void frame_flags(int window, unsigned flags)
+{
+    uint32_t rec = SIMEARTH_SYM_UI_WINDOW_TABLE_LINEAR + 0x1Du * (uint32_t)window;
+    w16(rec, 0);
+    w16(rec + 2, FRAME_AT >> 4);
+    w16(FRAME_AT, 1);
+    w16(FRAME_AT + 2, 0x10);
+    w16(FRAME_AT + 0x12, flags);
+}
+
+static void test_windows(void)
+{
+    memset(g_mem, 0, MEM);
+    CHECK(!guest_windows_open(NULL, MEM) && !guest_windows_open(g_mem, 100));
+    CHECK(!guest_windows_open(g_mem, MEM));     /* no terminator yet */
+    CHECK(guest_windows_front(g_mem, MEM) == -1);
+    w16(SIMEARTH_SYM_UI_OPEN_MENU_INDEX_LINEAR, 0xFFFF);
+    stack(-1, -1);
+    CHECK(!guest_windows_open(g_mem, MEM) && !guest_windows_dialog(g_mem, MEM));
+    stack(GUEST_WIN_REPORT, GUEST_WIN_MAP);
+    CHECK(guest_windows_open(g_mem, MEM) ==
+          ((1ull << GUEST_WIN_REPORT) | (1ull << GUEST_WIN_MAP)));
+    CHECK(guest_windows_front(g_mem, MEM) == GUEST_WIN_REPORT);
+    frame_flags(GUEST_WIN_REPORT, 0x0090);
+    CHECK(!guest_windows_dialog(g_mem, MEM));
+    frame_flags(GUEST_WIN_REPORT, 0x0190);
+    CHECK(guest_windows_dialog(g_mem, MEM));
+    frame_flags(GUEST_WIN_REPORT, 0);
+    w16(SIMEARTH_SYM_UI_OPEN_MENU_INDEX_LINEAR, 2);
+    CHECK(guest_windows_dialog(g_mem, MEM));
+    w16(SIMEARTH_SYM_UI_OPEN_MENU_INDEX_LINEAR, 0xFFFF);
+    stack(GUEST_WIN_QUESTION, GUEST_WIN_MAP);
+    CHECK(guest_windows_dialog(g_mem, MEM));
+}
+
+/* ---- set-up ---------------------------------------------------------------- */
+
+static int g_wish = -1;
+
+static void wish(int on)
+{
+    g_wish = on;
+    guide_checklist_show(on);
+}
+
+static void setup(int w, int h)
+{
+    guide_seen_load("");
+    host_pages_init(&g_pages, NULL);
+    host_pages_set_client(&g_pages, w, h);
+    CHECK(guide_panel_init(&g_pages) == 0 && guide_page_init(&g_pages) == 0);
+    CHECK(guide_checklist_init(wish) == 0);
+    guide_panel_set_covered(0);
+    g_wish = -1;
+}
+
+static GuideSample planet(void)
+{
+    GuideSample s;
+    memset(&s, 0, sizeof s);
+    s.state.planet_loaded = 1;
+    s.state.timescale = 1;
+    s.state.scenario_id = 4;
+    s.state.time_age = 100;
+    s.windows = 1ull << GUEST_WIN_MAP;
+    return s;
+}
+
+/* ---- what ticks off a step -------------------------------------------------- */
+
+#define DID(step) (1u << (step))
+
+static void test_steps(void)
+{
+    setup(640, 350);
+    GuideSample s, none;
+    memset(&none, 0, sizeof none);
+    guide_checklist_show(1);
+    CHECK(guide_checklist_watch(&none) == 0);
+    s = planet();
+    /* What is already so when the planet starts is not the player's doing. */
+    s.edited = 1;
+    s.saves = 3;
+    s.state.speed_mode = GUEST_SPEED_SLOW;
+    s.windows |= 1ull << GUEST_WIN_HISTORY;
+    CHECK(guide_checklist_watch(&s) == DID(GUIDE_STEP_PLANET));
+    CHECK(guide_checklist_watch(&s) == 0);
+
+    /* Lovelock's own pause is not the player's, and the speed comes back. */
+    s.state.paused = 1;
+    s.state.speed_mode = GUEST_SPEED_PAUSE;
+    CHECK(guide_checklist_watch(&s) == 0);
+    s.state.paused = 0;
+    s.state.speed_mode = GUEST_SPEED_SLOW;
+    CHECK(guide_checklist_watch(&s) == 0);
+    s.state.speed_mode = GUEST_SPEED_FAST;
+    CHECK(guide_checklist_watch(&s) == DID(GUIDE_STEP_SPEED));
+    guide_seen_set(guide_checklist_id(GUIDE_STEP_SPEED), 0);
+    s.state.paused = s.user_pause = 1;
+    CHECK(guide_checklist_watch(&s) == DID(GUIDE_STEP_SPEED));
+
+    s.edited = 0;                       /* saved, then edited again */
+    CHECK(guide_checklist_watch(&s) == 0);
+    s.edited = 1;
+    CHECK(guide_checklist_watch(&s) == DID(GUIDE_STEP_LAND));
+
+    s.windows |= 1ull << GUEST_WIN_GLOBE;       /* not a graph */
+    CHECK(guide_checklist_watch(&s) == 0);
+    s.saves++;
+    s.windows |= 1ull << GUEST_WIN_LIFE;
+    CHECK(guide_checklist_watch(&s) == (DID(GUIDE_STEP_GRAPH) | DID(GUIDE_STEP_SAVE)));
+
+    /* Another planet: nothing is carried over from the last one. */
+    guide_seen_load("step.planet");
+    s = planet();
+    s.state.time_age = 50;
+    CHECK(guide_checklist_watch(&s) == 0);
+    s.state.time_age = 5;
+    s.edited = 1;
+    s.saves = 9;
+    s.state.speed_mode = GUEST_SPEED_MODERATE;
+    s.windows |= 1ull << GUEST_WIN_REPORT;
+    CHECK(guide_checklist_watch(&s) == 0);
+
+    /* Nor from the time while the checklist was off. */
+    guide_checklist_show(0);
+    s.saves++;
+    guide_checklist_show(1);
+    CHECK(guide_checklist_watch(&s) == 0);
+
+    /* From memory. */
+    memset(g_mem, 0, MEM);
+    w16(SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_LINEAR, 1);
+    stack(GUEST_WIN_AIR_SAMPLE, -1);
+    g_mem[SIMEARTH_SYM_WORLD_DIRTY_FLAG_LINEAR] = 1;
+    guide_sample_read(g_mem, MEM, &s);
+    CHECK(s.state.planet_loaded && s.edited && s.windows == 1ull << GUEST_WIN_AIR_SAMPLE);
+    guide_sample_read(NULL, 0, &s);
+    CHECK(!s.state.planet_loaded && !s.edited && !s.windows);
+}
+
+/* ---- the panel ---------------------------------------------------------------- */
+
+static int mouse(HwMouseType type, int x, int y)
+{
+    return host_pages_mouse(&g_pages, type, x, y, 0, 0);
+}
+
+static int click(HwRect r)
+{
+    int x = r.x + r.w / 2, y = r.y + r.h / 2;
+    int down = mouse(HW_MOUSE_DOWN, x, y);
+    int up = mouse(HW_MOUSE_UP, x, y);
+    if (host_pages_visible(&g_pages))
+        CHECK((down != HOST_UI_EVENT_IGNORED) == (up != HOST_UI_EVENT_IGNORED));
+    return down != HOST_UI_EVENT_IGNORED;
+}
+
+/* Drawn pixels outside r. */
+static int drawn_outside(HwRect r)
+{
+    int n = 0;
+    if (!host_pages_render(&g_pages, &g_s)) return -1;
+    for (int y = 0; y < g_s.h; y++)
+        for (int x = 0; x < g_s.w; x++)
+            if (g_s.px[y * g_s.w + x] >> 24 && !hw_rect_contains(&r, x, y)) n++;
+    return n;
+}
+
+static void test_panel(void)
+{
+    static const int size[][2] = { { 320, 200 }, { 320, 150 }, { 640, 350 },
+                                   { 1280, 700 }, { 1920, 1080 }, { 3840, 2160 } };
+    HwRect r, b;
+    for (size_t i = 0; i < sizeof size / sizeof size[0]; i++) {
+        int w = size[i][0], h = size[i][1];
+        setup(w, h);
+        CHECK(!host_pages_visible(&g_pages) && !guide_panel_wanted());
+        CHECK(mouse(HW_MOUSE_DOWN, w / 2, h / 2) == HOST_UI_EVENT_IGNORED);
+        guide_checklist_show(1);
+        for (int corner = 0; corner < 4; corner++) {
+            CHECK(guide_panel_rect(&r));
+            CHECKF(r.x >= 0 && r.y >= 0 && r.x + r.w <= w && r.y + r.h <= h,
+                   "%dx%d corner %d: %d,%d %dx%d", w, h, corner, r.x, r.y, r.w, r.h);
+            CHECKF(drawn_outside(r) == 0, "%dx%d corner %d draws outside", w, h, corner);
+            CHECK(guide_panel_button_rect(0, &b) &&
+                  hw_rect_contains(&r, b.x, b.y) &&
+                  hw_rect_contains(&r, b.x + b.w - 1, b.y + b.h - 1));
+            CHECK(guide_panel_button_rect(GUIDE_PANEL_BUTTONS, &b));
+            click(b);
+        }
+        HwRect again;
+        CHECK(guide_panel_rect(&again) && again.w == r.w && again.h == r.h);
+        /* Never a page that pauses the game or takes its keys. */
+        CHECK(!host_pages_modal_open(&g_pages));
+        for (int k = HOST_UI_KEY_UP; k <= HOST_UI_KEY_X; k++)
+            CHECK(host_pages_key(&g_pages, (HostUiKey)k, 0) == HOST_UI_EVENT_IGNORED);
+        CHECK(host_pages_char(&g_pages, 'p') == HOST_UI_EVENT_IGNORED);
+        /* Clicks outside go to the game; the pointer always does. */
+        CHECK(mouse(HW_MOUSE_DOWN, w / 2, h - 1) == HOST_UI_EVENT_IGNORED ||
+              hw_rect_contains(&again, w / 2, h - 1));
+        CHECK(mouse(HW_MOUSE_MOVE, again.x + 3, again.y + 3) == HOST_UI_EVENT_IGNORED);
+        CHECK(drawn_outside(again) >= 0);
+        /* One on the panel does not reach what is below it. */
+        HwRect title = { again.x + 1, again.y + 1, 4, 4 };
+        CHECK(click(title) && g_wish == -1);
+        CHECK(guide_panel_button_rect(0, &b) && click(b));
+        CHECK(g_wish == 0 && !guide_checklist_shown());
+        /* The game pressed while the panel was away; the release is its own. */
+        guide_checklist_show(1);
+        CHECK(mouse(HW_MOUSE_UP, w / 2, h / 2) == HOST_UI_EVENT_IGNORED);
+        CHECK(guide_panel_button_rect(0, &b));
+        mouse(HW_MOUSE_DOWN, b.x + 2, b.y + 2);     /* closes; no release seen */
+        guide_checklist_show(1);
+        CHECK(mouse(HW_MOUSE_UP, w / 2, h / 2) == HOST_UI_EVENT_IGNORED);
+        guide_checklist_show(0);
+        CHECK(!host_pages_visible(&g_pages) && !guide_panel_rect(&r));
+        CHECK(mouse(HW_MOUSE_DOWN, b.x + 2, b.y + 2) == HOST_UI_EVENT_IGNORED);
+    }
+
+    setup(640, 350);
+    guide_checklist_show(1);
+    layout_check(&g_pages, "guide panel");
+    guide_seen_load("step.planet,step.speed,step.land,step.graph,step.save");
+    guide_panel_refresh();
+    layout_check(&g_pages, "guide panel, all done");
+    guide_seen_load("");
+    guide_panel_set_covered(1);         /* the game shows a dialog */
+    CHECK(!host_pages_visible(&g_pages) && guide_panel_wanted());
+    CHECK(mouse(HW_MOUSE_DOWN, 500, 100) == HOST_UI_EVENT_IGNORED);
+    guide_panel_refresh();
+    CHECK(!host_pages_visible(&g_pages));
+    guide_panel_set_covered(0);
+    CHECK(host_pages_visible(&g_pages));
+}
+
+/* ---- the Guide page ------------------------------------------------------------- */
+
+static int row_of(const char *label)
+{
+    for (int i = 0; i < guide_page_rows(); i++)
+        if (!strcmp(guide_page_label(i), label)) return i;
+    CHECKF(0, "no row %s", label);
+    return 0;
+}
+
+static void key(HostUiKey k) { host_pages_key(&g_pages, k, 0); }
+
+static void test_page(void)
+{
+    HwRect r;
+    setup(640, 350);
+    host_pages_open(&g_pages, HOST_PAGE_GUIDE);
+    CHECK(guide_page_selected() == 1);          /* not the title */
+    key(HOST_UI_KEY_UP);
+    CHECK(guide_page_selected() == guide_page_rows() - 1);
+    key(HOST_UI_KEY_HOME);
+    CHECK(guide_page_selected() == 1);
+    key(HOST_UI_KEY_ENTER);                     /* a step only explains itself */
+    CHECK(g_wish == -1);
+    int show = row_of("Show the checklist over the game");
+    while (guide_page_selected() != show) key(HOST_UI_KEY_DOWN);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_wish == 1 && guide_checklist_shown());
+    CHECK(row_of("Hide the checklist") == show);
+    key(HOST_UI_KEY_SPACE);
+    CHECK(g_wish == 0 && !guide_checklist_shown());
+    guide_seen_load("step.planet,other.thing");
+    int again = row_of("Start the checklist again");
+    CHECK(guide_page_row_rect(again, &r) && click(r));
+    CHECK(!strcmp(guide_seen_text(), "other.thing") && g_wish == 1);
+    CHECK(guide_page_row_rect(0, &r) && click(r) && guide_page_selected() == again);
+    key(HOST_UI_KEY_HOME);
+    for (int k = 1; k < guide_page_rows(); k++) {
+        layout_check(&g_pages, guide_page_label(guide_page_selected()));
+        key(HOST_UI_KEY_DOWN);
+    }
+    key(HOST_UI_KEY_ESCAPE);
+    CHECK(!host_pages_is_open(&g_pages, HOST_PAGE_GUIDE));
+
+    static const int size[][2] = { { 320, 200 }, { 640, 350 }, { 1920, 1080 } };
+    for (int i = 0; i < 3; i++) {
+        setup(size[i][0], size[i][1]);
+        host_pages_open(&g_pages, HOST_PAGE_GUIDE);
+        for (int k = 1; k < guide_page_rows(); k++) {
+            CHECKF(guide_page_selected() == k && guide_page_row_rect(k, &r) &&
+                   host_pages_render(&g_pages, &g_s),
+                   "%dx%d row %d is not visible", size[i][0], size[i][1], k);
+            key(HOST_UI_KEY_DOWN);
+        }
+    }
+}
+
+int main(void)
+{
+    g_mem = (uint8_t *)calloc(1, MEM);
+    if (!g_mem) return 1;
+    test_seen();
+    test_windows();
+    test_steps();
+    test_panel();
+    test_page();
+    hw_surface_free(&g_s);
+    free(g_mem);
+    return ht_finish("guide_test");
+}

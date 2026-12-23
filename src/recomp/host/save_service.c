@@ -98,6 +98,7 @@ static struct {
     HostStat opening_stat;
     char why[400];              /* SaveOutcome.why */
     const char *seen[2][16];    /* hooks that have fired, for the trace */
+    unsigned saves;             /* save_service_player_saves() */
 } g;
 
 /* ---- guest memory ------------------------------------------------------- */
@@ -175,6 +176,8 @@ static int run(void *user, CPU *cpu);
 static void finish(SaveResult result, unsigned file_errors, int planet_lost)
 {
     unsigned i = g.id % SAVE_HISTORY;
+    if (result == SAVE_OK && g.op == SAVE_OP_SAVE && !(g.flags & SAVE_KEEP_UNSAVED))
+        g.saves++;
     g.done[i].id = g.id;
     g.done[i].out.result = result;
     g.done[i].out.file_errors = file_errors;
@@ -564,6 +567,7 @@ static void remember_file(CPU *cpu, int loaded)
 }
 
 const char *save_service_current_file(void) { return g.file; }
+unsigned save_service_player_saves(void) { return g.saves; }
 
 SaveFileChange save_service_file_change(void)
 {
@@ -596,6 +600,7 @@ static void watch(CPU *cpu, const char *fn)
 {
     if (!strcmp(fn, "fn_1A821")) {
         if (stack_word(cpu, 1) == CS_SAVE_LOAD && is_saved_message(cpu)) {
+            g.saves++;
             g.player = g.any = progress_now(cpu);
             fired(1, fn);
             remember_file(cpu, 0);

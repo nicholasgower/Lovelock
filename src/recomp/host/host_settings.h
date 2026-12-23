@@ -51,8 +51,12 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_ENHANCE,
     HOST_UI_SET_MAP_INSPECTOR,
     HOST_UI_SET_PAUSE_WHILE_OPEN,
+    HOST_UI_SET_PAUSE_UNFOCUSED,
+    HOST_UI_SET_PAUSE_MINIMIZED,
     HOST_UI_SET_EVENT_LOG,
     HOST_UI_SET_EVENT_TOAST,
+    HOST_UI_SET_CHECKLIST,
+    HOST_UI_SET_GUIDE_SEEN,     /* hidden */
     HOST_UI_SET_SCREENSHOT_FORMAT,
     HOST_UI_SET_UI_CONTRAST,
     HOST_UI_SET_UI_TEXT_SIZE,
@@ -196,8 +200,12 @@ struct HostSetting {
     X(host_apply_map_inspector) \
     X(host_apply_device_volumes) \
     X(host_apply_pause_while_open) \
+    X(host_apply_pause_unfocused) \
+    X(host_apply_pause_minimized) \
     X(host_apply_event_log) \
     X(host_apply_event_toast) \
+    X(host_apply_checklist) \
+    X(host_apply_guide_seen) \
     X(host_apply_window_state)
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \
