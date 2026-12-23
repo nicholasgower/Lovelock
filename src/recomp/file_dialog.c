@@ -61,7 +61,7 @@
 
 #define FD_PATH_MAX HOST_PATH_MAX
 #define FD_MAX_MAPS 64
-#define FD_ERR_LEN (FD_PATH_MAX + 300)
+#define FD_ERR_LEN (HOST_PATH_MAX + 300)
 
 typedef struct DialogMap {
     int used;
@@ -825,7 +825,7 @@ static int fd_handle_picker(CPU *cpu)
             fd_set_error("dialog returned an empty path");
             res = FILE_DIALOG_RESULT_ERROR;
         } else {
-            char norm[FD_PATH_MAX], final_path[FD_PATH_MAX], why[200];
+            char norm[FD_PATH_MAX], final_path[FD_PATH_MAX], why[200] = "";
             int fits = host_path_abs(chosen, norm, sizeof norm);
             if (fits && is_save)
                 fd_append_pla_if_missing(norm, final_path, sizeof final_path);
@@ -835,7 +835,10 @@ static int fd_handle_picker(CPU *cpu)
                 fd_set_error("cannot use '%s': %s", chosen, strerror(errno));
                 res = FILE_DIALOG_RESULT_ERROR;
             } else if (!save_path_check(final_path, sim_runtime_game_dir(), why,
-                                        sizeof why)) {
+                                        sizeof why) && errno != EPERM) {
+                fd_set_error("cannot use '%s': %s", final_path, why);
+                res = FILE_DIALOG_RESULT_ERROR;
+            } else if (why[0]) {
                 fd_set_error("refusing to use original game directory: %s (%s)",
                              final_path, why);
                 fprintf(stderr, "[DIALOG] %s\n", g_last_error);

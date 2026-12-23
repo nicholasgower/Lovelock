@@ -269,12 +269,39 @@ class Suite:
             c.expect("status Missing there: SIM.OVL, SHARED.NDX" in c.text,
                      "missing files not named")
             c.expect(c.prefs() == "", "prefs changed")
+        elif what == "code_page_folder":
+            # Bytes that are text in the system code page and also valid UTF-8.
+            game = c.dir / b"\xcd\xa8".decode("mbcs" if os.name == "nt" else "utf-8",
+                                              "replace")
+            shutil.copytree(self.game, game)
+            c.run(["--game-dir", str(empty)], key,
+                  SIMEARTH_FILE_DIALOG_SCRIPT=f"folder:{game}")
+            c.page("game-exe-missing", 0, "choose_game_dir", boots=1)
+        elif what == "foreign_letters":
+            game = c.dir / "\u5730\u7403 \u0393"
+            shutil.copytree(self.game, game)
+            c.run(["--game-dir", str(empty)], key + ";key:ESC",
+                  SIMEARTH_FILE_DIALOG_SCRIPT=f"folder:{game}")
+            if os.name == "nt":     # the settings file cannot hold it
+                c.page("game-exe-missing", 1)
+                c.expect("status The folder name has characters" in c.text, "no reason")
+                c.expect(c.prefs() == "", "prefs changed")
+            else:
+                c.page("game-exe-missing", 0, "choose_game_dir", boots=1)
+        elif what == "prefs_unknown":
+            (c.dir / "file").write_text("x")
+            c.run(["--prefs", str(c.dir / "file" / "host.ini"), "--game-dir", str(empty)],
+                  key + ";key:ESC", **good)
+            c.page("game-exe-missing", 1)
+            c.expect("status Could not check the settings file's folder" in c.text,
+                     "wrong or no reason")
         elif what == "prefs_in_game_dir":
             game = c.game()
             (game / "host.ini").write_text("", encoding="ascii")
             c.run(["--prefs", str(game / "host.ini"), "--game-dir", str(empty)],
                   key + ";key:ESC", SIMEARTH_FILE_DIALOG_SCRIPT=f"folder:{game}")
             c.page("game-exe-missing", 1)
+            c.expect("status The settings file is in that folder" in c.text, "no reason")
             c.expect((game / "host.ini").read_text() == "", "wrote to the game folder")
 
     # -- while playing ---------------------------------------------------------
@@ -282,17 +309,40 @@ class Suite:
     def playing(self, c: Case, what: str) -> None:
         out = c.dir / "out"
         out.mkdir()
-        target = out / "mine.pla"
+        target = out / "\u5730\u7403.pla"       # no single code page has all names
+        keys = [(1200, saves.KEY_ENTER), (2400, saves.KEY_ENTER)]
+        mouse = saves.new_planet_mouse()
+        if what == "snapshot":
+            mouse += saves.drag_events(12800, 10, 8, 50, 97)    # File > Snapshot
+            mouse += saves.click_events(14400, 280, 166)        # one PCX file
+        else:
+            mouse += saves.drag_events(12800, 10, 8, *saves.FILE_SAVE)
+        if what == "linked":            # typed into the game's own file list
+            keys += [(16000, "1e61")]       # a
+            mouse += saves.click_events(15000, *saves.SAVE_DIALOG_NAME)
+            mouse += saves.click_events(17000, *saves.SAVE_DIALOG_SAVE)
         env = {"SIMEARTH_WATCHDOG": "20",
-               "SIMEARTH_KEY_SCRIPT": saves.keys_script(
-                   [(1200, saves.KEY_ENTER), (2400, saves.KEY_ENTER)]),
-               "SIMEARTH_MOUSE_SCRIPT": saves.mouse_script(
-                   saves.new_planet_mouse() +
-                   saves.drag_events(12800, 10, 8, *saves.FILE_SAVE)),
+               "SIMEARTH_KEY_SCRIPT": saves.keys_script(keys),
+               "SIMEARTH_MOUSE_SCRIPT": saves.mouse_script(mouse),
                "SIMEARTH_UI_SCRIPT":
                    "18000:snap:page;18200:press:CTRL+C;18500:key:ESCAPE"}
         code = {"save": "save", "headless": "", "game_dir": "dialog-game-folder",
-                "backup": "backup", "no_folder": "save"}[what]
+                "backup": "backup", "no_folder": "save", "linked": "save",
+                "backup_refused": "backup", "backup_disk_full": "backup",
+                "dialog_failed": "dialog", "dialog_name": "dialog", "snapshot": "snapshot"}[what]
+        # What the player reads, beyond the title that goes with the code.
+        cause = {"save": "\u5730\u7403.pla': short write",
+                 "game_dir": "is in your original game folder",
+                 "backup": "No backup of '\u5730\u7403.pla': cannot use",
+                 "no_folder": "Cannot write", "linked": "in your original game folder",
+                 "backup_refused": "in your original game folder",
+                 "backup_disk_full": "cannot write to",
+                 "dialog_failed": "scripted dialog error",
+                 "dialog_name": "cannot use 'xxx",
+                 "snapshot": "Cannot write 'snap1.pcx'"}.get(what, "")
+        game = self.game
+        if what in ("linked", "backup_refused"):
+            game = c.game()
         if what in ("save", "headless"):
             env["SIMEARTH_SAVE_FAULT"] = "full:4096"
         if what == "headless":
@@ -301,24 +351,48 @@ class Suite:
             target = self.game / "never.pla"
         if what == "no_folder":
             target = out / "missing" / "mine.pla"
-        if what == "backup":
+        if what.startswith("backup"):
             target.write_bytes(b"old")
+        if what == "backup_refused":
+            env["SIMEARTH_BACKUP_DIR"] = str(game / "backups")
+        if what == "backup_disk_full":
+            env["SIMEARTH_SAVE_FAULT"] = "backup"
+        if what == "linked":
+            # The game names only files in the current folder, so a link has to be
+            # the save itself.
+            (game / "old.pla").write_bytes(b"old")
+            try:
+                (c.dir / "a.pla").symlink_to(game / "old.pla")
+            except OSError:
+                print(f"SKIP {c.name}: Windows needs Developer Mode for file links")
+                return
+            target = game / "a.pla"
+        if what == "snapshot":
+            (c.dir / "snap1.pcx").mkdir()       # nothing can be written there
+        if what == "backup":
             (c.dir / "blocked").write_text("a file, not a folder")
             env["SIMEARTH_BACKUP_DIR"] = str(c.dir / "blocked")
-        env["SIMEARTH_FILE_DIALOG_SCRIPT"] = f"save:{target}"
+        env["SIMEARTH_FILE_DIALOG_SCRIPT"] = {
+            "linked": "guest", "dialog_failed": "error",
+            "dialog_name": "save:" + "x" * 4085}.get(what, f"save:{target}")
+        before = saves.dir_snapshot(game)
+        reached = "[DOS] create" if what == "snapshot" else "[DIALOG] save writer entry"
         for _ in range(2):
-            c.run(["--game-dir", str(self.game)], None, **env)
+            c.run(["--game-dir", str(game)], None, **env)
             # The clicks come at fixed times, so a busy machine can miss the menu.
-            if "[DIALOG] save writer entry" in c.text or c.rc != WATCHDOG:
+            if reached in c.text or c.rc != WATCHDOG:
                 break           # reached it, or stopped early: a real failure
             print(f"NOTE {c.name}: the script never reached File > Save")
         if code:
             c.page(code, WATCHDOG, boots=1)
             c.expect("action copy result=0" in c.text, "details not copied")
+            said = re.findall(r"\[ERROR\] cause (.*)", c.text)
+            c.expect(any(cause in s for s in said), f"said {said}, wanted {cause!r}")
         else:
             c.expect(c.rc == WATCHDOG and "[SAVE] failed" in c.text, f"exit {c.rc}")
             c.expect("page_open" not in c.text, "a page was shown")
-        if what == "backup":
+        c.expect(saves.dir_snapshot(game) == before, "the game folder changed")
+        if what.startswith("backup"):
             c.expect(target.stat().st_size == saves.SAVE_SIZE, "save did not go on")
         else:
             c.expect(not target.exists(), "a file was left behind")
@@ -357,19 +431,22 @@ CASES = {
     "action": ["copy_and_open", "safe_mode", "safe_mode_keymap", "reset_display",
                "reset_display_locked"],
     "choose": ["prefs", "cli", "env", "exe", "launcher", "cancel", "wrong_folder", "incomplete",
-               "prefs_in_game_dir"],
-    "playing": ["save", "headless", "game_dir", "backup", "no_folder"],
+               "prefs_in_game_dir", "prefs_unknown", "code_page_folder",
+               "foreign_letters"],
+    "playing": ["save", "headless", "game_dir", "backup", "no_folder", "linked",
+                "backup_refused", "backup_disk_full", "dialog_failed", "dialog_name", "snapshot"],
 }
 
 
 def main() -> int:
+    sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--exe", default=str(ROOT / "build" / (
         "Lovelock.exe" if os.name == "nt" else "Lovelock")))
     ap.add_argument("--game-dir", default=DEFAULT_GAME)
     ap.add_argument("--only", default="", help="run cases whose name contains this")
-    ap.add_argument("--jobs", type=int, default=6)
+    ap.add_argument("--jobs", type=int, default=4)
     args = ap.parse_args()
     exe, game = Path(args.exe).resolve(), Path(args.game_dir).resolve()
     if not exe.is_file() or not game.is_dir():
