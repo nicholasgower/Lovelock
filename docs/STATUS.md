@@ -1,4 +1,4 @@
-# Lovelock — status snapshot
+# Lovelock â€” status snapshot
 
 Date: 2026-12-18.  Supersedes the earlier post-merge investigation notes; the
 old BDA shift-flag / click investigation is historical (DOSBox comparison
@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 128 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 56 | `tools/playtest.py` |
+| Playtest scenarios | 62 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
