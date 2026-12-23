@@ -553,7 +553,7 @@ static void draw_map(MapView *m, HwCtx *c, const Layout *lo)
         m->pictures++;
     }
     blit(c, lo->map, &m->picture);
-    if (lo->roomy) draw_axes(c, lo->map, &key.p);
+    if (lo->roomy && m->show_grid) draw_axes(c, lo->map, &key.p);
     int x, y;
     if (m->sel_x >= 0)
         draw_marker(c, lo, &key.p, m->sel_x, m->sel_y,
@@ -695,7 +695,7 @@ uint8_t *mapview_image(const MapView *m, int *w, int *h)
     hw_text(&c, r.x, 10, HW_FONT_16, text, (v.w - r.x) / HW_FONT_W,
             hw_color(&c, HW_COL_TITLE));
     blit(&c, r, &map);
-    draw_axes(&c, r, &p);
+    if (m->show_grid) draw_axes(&c, r, &p);
     HwRect side = { r.x + r.w + 12, r.y, PNG_SIDE, 11 };
     for (int i = 0; i < rows; i++, side.y += 12) draw_legend_row(m, &c, side, &row[i]);
     hw_surface_composite_rgb24(&s, rgb);

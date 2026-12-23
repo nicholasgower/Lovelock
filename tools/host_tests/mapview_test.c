@@ -633,6 +633,17 @@ static void test_export(void)
     for (int i = 0; i < g_m.grid.classes; i++)
         CHECKF((legend[i] > 50) == g_m.grid.cls[i].listed, "legend class %d: %d px", i,
                legend[i]);
+    /* Grid off: no numbers above the map either. */
+    for (int grid = 0; grid < 2; grid++) {
+        int w2, h2, ink = 0;
+        g_m.show_grid = grid;
+        uint8_t *img = mapview_image(&g_m, &w2, &h2);
+        for (int y = MAPVIEW_PNG_Y - 18; img && y < MAPVIEW_PNG_Y; y++)
+            for (int x = 0; x < w2; x++)
+                ink += rgb_at(img, w2, x, y) != rgb_at(img, w2, 0, y);
+        CHECKF(img && (ink > 0) == grid, "grid %d: %d px of numbers", grid, ink);
+        free(img);
+    }
     free(rgb);
 
     /* Twice in a second: two files. */
