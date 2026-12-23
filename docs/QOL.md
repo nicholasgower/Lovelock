@@ -601,11 +601,15 @@ monitors with different scaling, such as 100% and 150%, on Win32 GDI and SDL2.
 1. Start with a new prefs file on each monitor: the size matches the table, the
    picture is sharp, and buttons react exactly where you click, in all four corners.
 2. Drag the window to the other monitor and back, slowly and also stopping halfway.
-   It changes size once, does not flicker between two sizes, and returns to the
-   old size.  Repeat with a window you resized, and with Win+Shift+Arrow.
-3. Repeat step 2 maximized and in fullscreen (F11), then leave fullscreen: the
+   It changes size once, does not flicker between two sizes, stays under the pointer,
+   and returns to the old size.  Repeat with a window you resized.
+3. Move it with Win+Shift+Arrow instead, there and back: windowed, maximized and in
+   fullscreen (F11).  Fullscreen covers the new monitor.  Then leave fullscreen: the
    window has its normal size for that monitor.
-4. Change the scaling in the system settings while the game runs.
+4. This needs only one monitor.  Change the scaling in the system settings while the
+   game runs, from 100 to 150% and back: the window gets the size in the table around
+   the same center, and the old one again.  Repeat with a window you resized, and in
+   fullscreen.  Close and reopen the game: the size is still the same.
 5. Close the window on one monitor, change that monitor's scaling, reopen: it looks
    as large as before.
 6. On each monitor open F9 and the map viewer, use the wheel, and try the CRT and
