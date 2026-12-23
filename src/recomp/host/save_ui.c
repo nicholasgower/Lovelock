@@ -45,6 +45,7 @@ static struct {
     Leaving leaving;
     SaveUiLeave leave_how;
     const CPU *cpu;             /* while leaving */
+    int save_first;             /* want_op came before the window was closed */
     SaveUiAskName ask_name;
     char path[HOST_PATH_MAX];
     char label[96];
@@ -265,7 +266,7 @@ static void report(const SaveOutcome *o, unsigned long now)
 static int unfinished(void)
 {
     /* The service may have an autosave waiting; it gives way. */
-    return g.ticket || g.asking || g.leaving;
+    return g.ticket || g.asking || (g.leaving && !g.save_first);
 }
 
 static int submit(SaveOp op, unsigned flags, unsigned long max_wait_ms)
@@ -371,7 +372,9 @@ void save_ui_set_ask_name(SaveUiAskName fn) { g.ask_name = fn; }
 int save_ui_may_leave(const CPU *cpu, SaveUiLeave how)
 {
     if (g.leaving) return 0;
-    if (!g.pages || !save_service_unsaved(cpu)) return 1;
+    g.save_first = g.want_op == SAVE_OP_SAVE;
+    int saving = g.save_first || (g.ticket && g.op == SAVE_OP_SAVE);
+    if (!g.pages || (!saving && !save_service_unsaved(cpu))) return 1;
     /* A confirmed load can wait forever.  One that is running finishes. */
     if (g.ticket && g.op == SAVE_OP_LOAD && save_service_cancel(g.ticket) == 0)
         drop(SAVE_OP_LOAD, g.label);
@@ -379,6 +382,13 @@ int save_ui_may_leave(const CPU *cpu, SaveUiLeave how)
     g.leave_how = how;
     g.leaving = LEAVE_ASK;
     return 0;
+}
+
+/* A quick-save asked for just before failed.  If nothing else keeps the game
+ * open, stay, so that the player can read why. */
+static void quick_save_failed(void)
+{
+    if (g.leaving == LEAVE_ASK && !save_service_unsaved(g.cpu)) g.leaving = STAY;
 }
 
 SaveUiLeave save_ui_leave_ready(void)
@@ -431,6 +441,8 @@ void save_ui_poll(unsigned long now)
     SaveOp op = g.want_op;
     g.want_op = (SaveOp)0;
     if (op) quick(op, g.want_slot, now);
+    if (g.save_first && !g.ticket) quick_save_failed();
+    g.save_first = 0;
     if (g.note_wanted || (g.note_again && !host_osd_text()[0])) {
         g.note_until = g.note_wanted ? now + HOST_OSD_BRIEF_MS : now;
         g.note_wanted = g.note_again = 0;
@@ -489,4 +501,6 @@ void save_ui_poll(unsigned long now)
     report(&o, now);
     if (g.leaving == LEAVE_SAVING)
         g.leaving = o.result == SAVE_OK ? LEAVE_READY : STAY;
+    else if (g.op == SAVE_OP_SAVE && o.result != SAVE_OK)
+        quick_save_failed();
 }

@@ -833,6 +833,29 @@ static void test_leave(void)
     CHECK(save_service_busy() && save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 0);
     passes();
     CHECK(!host_pages_modal_open(&g_pages) && save_ui_leave_ready() == SAVE_UI_CLOSE);
+
+    /* With nothing unsaved, a quick-save still finishes before the game ends,
+     * whether it has been handed over yet or not.  If it fails, the game stays. */
+    for (int i = 0; i < 4; i++) {
+        CHECK(!save_service_unsaved(&g_cpu));
+        remove("work/quick/slot_3.pla");
+        guest.busy = i >= 2;
+        save_ui_quick_save(3);
+        if (i & 1) save_ui_poll(g_now);
+        CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 0);
+        SaveUiLeave ready = (SaveUiLeave)0;
+        for (int k = 0; k < 20 && !ready; k++) {
+            pass();
+            ready = save_ui_leave_ready();
+        }
+        CHECK(!host_pages_modal_open(&g_pages) && !save_service_busy());
+        CHECKF(ready == (i < 2 ? SAVE_UI_CLOSE : 0) &&
+               (file_size("work/quick/slot_3.pla") == PLA_FILE_SIZE) == (i < 2),
+               "case %d: %d, %s", i, (int)ready, osd());
+        CHECK(i < 2 || strstr(osd(), "menu or dialog"));
+    }
+    guest.busy = 0;
+    CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 1);
 }
 
 int main(void)

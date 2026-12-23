@@ -44,8 +44,9 @@ typedef enum SaveUiLeave { SAVE_UI_CLOSE = 1, SAVE_UI_RESTART } SaveUiLeave;
 typedef int (*SaveUiAskName)(char *out, size_t n);
 void save_ui_set_ask_name(SaveUiAskName fn);
 
-/* Returns 1 to leave now, because nothing would be lost.  Otherwise asks and
- * returns 0; does nothing if that question is already being dealt with. */
+/* Returns 1 to leave now, because nothing would be lost.  Otherwise returns 0,
+ * lets a requested quick-save finish and then asks if progress is still unsaved;
+ * does nothing if leaving is already being dealt with. */
 int save_ui_may_leave(const struct CPU *cpu, SaveUiLeave how);
 
 /* After save_ui_poll(): how to leave, once the player decided to and any save
