@@ -97,7 +97,7 @@ Latest results:
 | Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only; includes chunk 63..83 mirror-transform, sea-level formula/displayed-copy/range relation checks, grid/layout contract drift selftest and `--fields` verified chunk roles/relations/contracts) |
 | Semantic symbol check (`tools/check_symbols.py`) | after lift: all catalog entries validated against `src/recomp/gen` and the lift report; save-format/layout contract and docs references cross-checked; `--selftest` 24/24 drift cases pass |
 | Mode tests | default `tools/mode_test.py`: E/V render clean, e/M/m/H blank with known missing-resource warnings (x7 for M/m/H), T/2 abort at font loader with exit 0, invalid C/L exit 1; `tools/mode_test.py --substitute` (runtime `--substitute-resources` private-temp fallback): E/V/e/M/m/H/T/2 all render nonblank frames (Tandy mode 09h 16 colours at 320x200, mode 13h 20 colours/nonblank linear at 320x200) with 0 unhandled ports and 0 dispatch misses, no font/tile aborts and no placeholder files left in temp game dirs |
-| Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
+| Error/config tests (`tools/error_config_test.py`) | 74 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
 | Atomic saves (`tools/save_atomic_test.py`) | 8 game-free C/Python validator parity cases (`--selftest-only`), then 9 lifted-writer cases: successful overwrite, short write, disk full, failed rename, new save on a full disk, host-dialog destination, kill mid-write, temp cleanup on the next start, and game dir unchanged |
 | Architecture fixture (`tools/arch_fixture_test.py`, issue #72) | 11 game-free digests of CPU helpers, video, PNG and audio match the recorded x64 values with GCC, MSVC and on ARM64 |
@@ -314,7 +314,7 @@ truncated required files instead of booting into zero code or a hang:
   `[PORT]` noise.
 - `tools/error_config_test.py`: added 6 host `[CFG]` rejection cases, the
   short trailing-key boot case, and the guest-initiated delete isolation case
-  (72 cases total).
+  (74 cases total).
 - `tools/playtest.py`: added `save_as_edges` (Cancel after typing; existing
   `alt.pla` OVERWRITE No keeps sentinel; Yes replaces with complete 40,987-byte
   save then Saved correctly/Continue returns to simulation) and

@@ -3,7 +3,9 @@
  *
  * A backup is "<stem>_<YYYYMMDD-HHMMSS-mmm>-<seq>.pla" in local time.  It is
  * written under a temporary name and renamed when it is safely on disk, so a
- * file with a backup's name is always complete.
+ * file with a backup's name is always complete.  On the Wii U it is renamed too,
+ * but nothing there guarantees that the bytes have reached the disk by then, and
+ * leftover temporary files are not removed.
  */
 #ifndef LOVELOCK_SAVE_BACKUP_H
 #define LOVELOCK_SAVE_BACKUP_H

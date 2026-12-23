@@ -16,6 +16,12 @@ int export_dir_check(const char *dir, const char *game_dir,
  * below it, 0 if not, -1 if unknown. */
 int export_dir_is_inside(const char *dir, const char *root);
 
+/* Remember what ROOT is, while it is there.  export_dir_was_inside() answers the
+ * same question from that when ROOT has gone, such as a pulled USB stick: 1 if
+ * DIR is or was in it, 0 if not, -1 if unknown. */
+void export_root_remember(const char *root);
+int export_dir_was_inside(const char *dir, const char *root);
+
 /* Like export_dir_check(), but creates a missing DIR first, once its parent has passed. */
 int export_dir_prepare(const char *dir, const char *game_dir,
                        char *err, size_t err_sz);

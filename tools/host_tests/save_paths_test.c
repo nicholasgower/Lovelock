@@ -283,8 +283,6 @@ static void test_where(void)
         CHECK(save_path_check(c[i].path, "", g_err, sizeof g_err));
         CHECK(save_path_check(c[i].path, NULL, g_err, sizeof g_err));
     }
-    /* Not knowing means no. */
-    CHECK(!save_path_check("saves/a.pla", "no_such_game", g_err, sizeof g_err));
 #ifndef _WIN32
     /* The file itself is a link; Windows needs a privilege to make one. */
     CHECK(write_file("game/orig.pla", "x", 1));
@@ -380,6 +378,52 @@ static void test_name_rules(void)
           save_temp_name_pid("a.12-.lvtmp") == 0 && save_temp_name_pid(".1-2.lvtmp") == 0);
     CHECK(save_temp_name(name, out, sizeof out) && strlen(out) < 240 &&
           save_temp_name_pid(out) == save_current_pid());
+}
+
+/* The game folder is on a stick that is pulled out, or on a lost network drive. */
+static void test_game_folder_gone(void)
+{
+    static SaveBackupRecord rec;
+    CHECK(host_mkdir("gone") && host_mkdir("gone/sub") && host_mkdir("safe"));
+    CHECK(write_file("safe/w.pla", "world", 5));
+    export_root_remember("gone");
+    CHECK(save_path_check("safe/w.pla", "gone", g_err, sizeof g_err));
+    CHECK(!save_path_check("gone/w.pla", "gone", g_err, sizeof g_err));
+
+    CHECK(host_replace("gone", "moved"));
+#ifdef _WIN32
+    /* It has another name now, but it is the same folder. */
+    CHECK(!save_path_check("moved/w.pla", "gone", g_err, sizeof g_err));
+    CHECK(!save_path_check("moved/sub/w.pla", "gone", g_err, sizeof g_err));
+    CHECK(!save_dir_prepare("moved/new", "gone", g_err, sizeof g_err));
+#endif
+    for (int there = 1; there >= 0; there--) {
+        if (!there) CHECK(rmdir("moved/sub") == 0 && rmdir("moved") == 0);
+        /* Saves and backups elsewhere go on. */
+        CHECK(save_path_check("safe/w.pla", "gone", g_err, sizeof g_err));
+        CHECK(save_path_check("w.pla", "gone", g_err, sizeof g_err));
+        CHECK(save_dir_prepare("safe/a/b", "gone", g_err, sizeof g_err));
+        CHECK(rmdir("safe/a/b") == 0 && rmdir("safe/a") == 0);
+        set_env("SIMEARTH_BACKUP_DIR", "safe/kept");
+        CHECKF(save_backup_make("safe/w.pla", "gone", &rec, g_err, sizeof g_err),
+               "%.200s", g_err);
+        CHECK(same_file(rec.path, "world", 5) && host_remove(rec.path));
+        CHECK(rmdir("safe/kept") == 0);
+        SaveTxn *t = save_txn_begin("safe/w.pla", "gone", 1, NULL);
+        CHECK(t != NULL);
+        if (t) save_txn_end(t);
+        /* Nothing is put where it was. */
+        CHECK(!save_path_check("gone/w.pla", "gone", g_err, sizeof g_err));
+        CHECK(!save_path_check("safe/../gone/w.pla", "gone", g_err, sizeof g_err));
+        CHECK(!save_dir_prepare("gone/new", "gone", g_err, sizeof g_err));
+        CHECK(host_path_kind("gone") == HOST_PATH_ABSENT);
+        /* Exports can wait, so they stay strict. */
+        CHECK(export_dir_check("safe", "gone", g_err, sizeof g_err) != 0);
+    }
+    /* Never seen at all, so there is nothing to compare with. */
+    CHECK(save_path_check("safe/w.pla", "no_such_game", g_err, sizeof g_err));
+    set_env("SIMEARTH_BACKUP_DIR", NULL);
+    CHECK(host_remove("safe/w.pla") && rmdir("safe") == 0);
 }
 
 /* ---- saves and backups -------------------------------------------------- */
@@ -539,6 +583,7 @@ int main(int argc, char **argv)
     test_unicode_and_long();
     test_where();
     test_name_rules();
+    test_game_folder_gone();
     test_saves();
     test_backups(self);
     unlink_dir("link");         /* before anyone empties this folder */

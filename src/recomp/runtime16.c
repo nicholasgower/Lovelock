@@ -15,6 +15,7 @@
 #include "recomp_symbols.h"
 #include "enhancements.h"
 #include "file_dialog.h"
+#include "host/export_file.h"
 #include "host/guest_command.h"
 #include "host/guest_speed.h"
 #include "host/guest_state.h"
@@ -1379,7 +1380,9 @@ unsigned long sim_int_calls(int vec) { return g_int_calls[vec & 0xFF]; }
 void sim_runtime_set_game_dir(const char *dir)
 {
     save_service_init(backup_if_enabled);
-    if (dir) snprintf(g_game_dir, sizeof g_game_dir, "%s", dir);
+    if (!dir) return;
+    snprintf(g_game_dir, sizeof g_game_dir, "%s", dir);
+    export_root_remember(g_game_dir);
 }
 
 const char *sim_runtime_game_dir(void)

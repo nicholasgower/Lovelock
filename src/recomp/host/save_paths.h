@@ -14,8 +14,12 @@
 /* Refuse the original game folder.  Returns 1 if the file PATH may be written,
  * or 0 with a message.  Links in the path, and PATH itself if it is one, are
  * followed.  The folder need not exist yet: its nearest existing parent decides.
- * When that cannot be determined the answer is no.  An empty GAME_DIR allows
- * all.
+ * An empty GAME_DIR allows all.
+ *
+ * If the game folder cannot be found any more, such as on a USB stick that was
+ * pulled out, what export_root_remember() saw decides.  If that does not show
+ * that PATH is in it either, the answer is yes, with a line in the log: losing
+ * the player's progress would be worse.
  *
  * One exception: when the current folder is itself in the game folder, relative
  * paths are allowed.  The player started Lovelock there, and its plain names

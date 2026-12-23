@@ -232,7 +232,7 @@ the page shows the neutral values in use:
 - Every write of the file, including the first default one, goes to
   `<prefs>.<pid>-<n>.lvtmp` in the same folder and then replaces the original, so
   a full disk or a crash cannot lose it.  The temporary file is removed on
-  failure, or at the next start after a crash.  The file is written in place, without
+  failure, or after a crash by a start at least a day later.  The file is written in place, without
   that protection, if it has hard links or is a link to a missing file, if the
   folder takes no new files, and on Wii U.  Symbolic links are followed and stay
   links.  A read-only file is never replaced.  `SIMEARTH_PREFS_FAULT=temp|write|publish`
