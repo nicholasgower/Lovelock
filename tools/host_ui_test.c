@@ -120,6 +120,8 @@ static void test_classification(void)
         { "volume", HOST_TAB_AUDIO, 0 },
         { "mute", HOST_TAB_AUDIO, 0 },
         { "mute_minimized", HOST_TAB_AUDIO, 0 },
+        { "audio_device", HOST_TAB_AUDIO, 0 },
+        { "audio_latency", HOST_TAB_AUDIO, 0 },
         { "save_backups", HOST_TAB_SAVES, 0 },
         { "sound", HOST_TAB_AUDIO, 1 },
         { "gain_speaker", HOST_TAB_AUDIO, 0 },

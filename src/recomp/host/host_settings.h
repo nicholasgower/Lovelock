@@ -31,6 +31,8 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_VOLUME,
     HOST_UI_SET_MUTE,
     HOST_UI_SET_MUTE_MINIMIZED,
+    HOST_UI_SET_AUDIO_DEVICE,
+    HOST_UI_SET_AUDIO_LATENCY,
     HOST_UI_SET_SAVE_BACKUPS,
     HOST_UI_SET_SOUND,
     HOST_UI_SET_GAIN_SPEAKER,
@@ -78,7 +80,7 @@ typedef enum HostSettingType {
     HOST_TYPE_ENUM,
     HOST_TYPE_INT,
     HOST_TYPE_LIST,     /* comma-separated names; empty is saved as empty_text */
-    HOST_TYPE_PATH      /* file or folder; empty removes the prefs key */
+    HOST_TYPE_PATH      /* file, folder or device; empty removes the prefs key */
 } HostSettingType;
 
 /* How the environment variable is read. */
@@ -168,6 +170,8 @@ struct HostSetting {
     X(host_apply_volume) \
     X(host_apply_mute) \
     X(host_apply_mute_minimized) \
+    X(host_apply_audio_device) \
+    X(host_apply_audio_latency) \
     X(host_apply_gain_speaker) \
     X(host_apply_gain_adlib) \
     X(host_apply_gain_covox) \

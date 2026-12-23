@@ -45,6 +45,12 @@ overlay use (default) nothing is drawn or logged.
 --mute-minimized / --no-mute-minimized
                         silence while the window is minimized (default off; env
                         SIMEARTH_MUTE_MINIMIZED; see docs/AUDIO.md, "Mute sources")
+--audio-device NAME     sound device by its full name (default: the system
+                        default; env SIMEARTH_AUDIO_DEVICE; see docs/AUDIO.md,
+                        section 9)
+--audio-latency low|normal|high|very-high
+                        sound prepared ahead; raise it if the sound crackles
+                        (default normal; env SIMEARTH_AUDIO_LATENCY)
 --gain-speaker, --gain-adlib, --gain-covox, --gain-tandy 0..200
                         level of each synth in percent; export
                         SIMEARTH_GAIN_SPEAKER/_ADLIB/_COVOX/_TANDY
@@ -109,7 +115,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MOUSE_WHEEL`,
    `SIMEARTH_MAP_INSPECTOR`, `SIMEARTH_DISPLAY_FILTER`,
    `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
-   `SIMEARTH_MUTE_MINIMIZED`)
+   `SIMEARTH_MUTE_MINIMIZED`, `SIMEARTH_AUDIO_DEVICE`,
+   `SIMEARTH_AUDIO_LATENCY`)
 3. host prefs file
 4. built-in default
 
@@ -163,6 +170,8 @@ display_scaling = auto # auto | integer | fit
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 mute_minimized = off   # silence while the window is minimized
+audio_device = default # saved by the Output device page
+audio_latency = normal # low | normal | high | very-high
 gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tandy
 balance = 0            # -100 left .. 100 right
 mono = off             # same sound on both sides
@@ -1000,9 +1009,9 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (462 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 51,653 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 52,251 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-56 boot cases (84 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+58 boot cases (86 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
 reset all, restart cancel,

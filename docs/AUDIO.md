@@ -801,3 +801,75 @@ measured by `audio_mixer_test.py`.  Only `authentic` is what the original played
    cutoff during music: no clicks, and each step is audible.
 3. Choose Play speaker tone with each tone, in PC speaker and in AdLib mode.
 4. Judge whether 2000 Hz is a good default cutoff.
+
+## 9. Output device and latency
+
+`src/recomp/audio_output.h` has the functions, at the end of `audio.c`.  They only
+close and open the output stream.  The synthesizers, mixer, volume and mute are left
+alone, so a held note goes on after a switch.  `audio_init()` resets all of those;
+never call it to change the device.
+
+| Control | Values (default) | Command line | Environment | Prefs |
+|---|---|---|---|---|
+| Output device | a device (system default) | `--audio-device NAME` | `SIMEARTH_AUDIO_DEVICE` | `audio_device` |
+| Latency | `low`, `normal`, `high`, `very-high` (`normal`) | `--audio-latency` | `SIMEARTH_AUDIO_LATENCY` | `audio_latency` |
+
+**Output device** on the Audio tab opens a page with the devices, what plays now
+(backend, driver, rate and buffer), a test tone and **Look again**.  The same facts go
+to the log as `[AUDIO] output ...` whenever they change.
+
+| Latency | Block | Windows (4 blocks) |
+|---|---:|---:|
+| `low` | 256 frames | 23 ms |
+| `normal` | 512 | 46 ms |
+| `high` | 1024 | 93 ms |
+| `very-high` | 2048 | 186 ms |
+
+The system adds its own delay.  With SDL the block is a request, and the driver
+decides how many it queues.
+
+- **Sample rate:** there is no setting.  The synths, fades and filters work at 44,100
+  Hz, and Windows and SDL convert that to what the device uses.  Another rate would
+  add a resampler and no quality.
+- **Backends:** Windows plays through waveOut in both window builds, other systems
+  through SDL2.
+- **Saved text:** Windows saves the endpoint id and the name, and only the id counts,
+  so two equal devices stay apart.  A reinstalled driver can change the id; choose the
+  device again then.  SDL has names only.  A name typed by hand must be complete.
+  Windows cuts names after 31 characters.
+- **Missing device:** the choice is kept, a warning is logged, and the system default
+  plays.  While a device is chosen, Lovelock looks every 2 s whether it is there.
+  One that cannot be opened, or fails right away, is tried again every 10 s.
+- **Lost stream:** four failed blocks in a row on Windows, 2 s without progress, or
+  SDL reporting the device as stopped.  This also covers the system default.
+- **No stream:** after a loss, `audio_output_service()` renders and discards the sound
+  on the main thread, so registers stay current and no events are lost.  If the
+  default cannot be opened at the start, Lovelock stays silent until you choose a
+  device or latency, as before.
+- **Headless runs** open and list no device, unless `SIMEARTH_AUDIO` is set.
+
+Only one reader may render at a time: the running stream, or the service while there
+is none.  If an old Windows audio thread does not end within 1 s, nothing new starts
+until it has.
+
+### Tests
+
+`audio_mixer_test.py` also runs `audio_output_test.c`: choosing, equal names, missing,
+unplugged, broken and returning devices, drivers that play one stream at a time, a
+hanging thread, and a switch in the middle of notes that must match an uninterrupted
+render sample by sample.  The winmm variant pulls a fake device while it plays; the
+SDL variant switches on the `dummy` driver.  `page_audio_test.c` covers the page.
+
+**Manual checks, not done yet.**  These need real devices on Windows and Linux:
+
+1. Choose each device during music: it moves there without a restart, the music goes
+   on, and Play test tone comes from the new device.
+2. Unplug the chosen USB or Bluetooth device: the default takes over within about
+   3 s.  Plug it in again: it is used again within about 3 s.
+3. The same with the page open: the list and "Now playing on" follow.
+4. With System default chosen, change the default in the system's sound settings: the
+   sound follows as it did before.
+5. Try each latency during music: `low` is clean on an idle PC, `very-high` is clean
+   on a busy one.
+6. Start with the chosen device unplugged, then plug it in.
+7. Let the PC sleep and wake up: the sound returns.

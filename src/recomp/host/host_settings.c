@@ -58,6 +58,11 @@ static const HostChoice g_speaker_tone_choices[] = {
     { "authentic", NULL }, { "softened", NULL }, { "low-pass", NULL },
     { NULL, NULL }
 };
+/* In AudioLatency order (audio_output.h). */
+static const HostChoice g_latency_choices[] = {
+    { "low", NULL }, { "normal", NULL }, { "high", NULL },
+    { "very-high", NULL }, { NULL, NULL }
+};
 static const HostChoice g_screenshot_choices[] = {
     { "png", NULL }, { "bmp", NULL }, { NULL, NULL }
 };
@@ -212,6 +217,41 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line =
         "# mute_minimized = off   # silence while the window is minimized\n",
         .apply = host_apply_mute_minimized,
+    },
+    [HOST_UI_SET_AUDIO_DEVICE] = {
+        .key = "audio_device", .label = "Output device",
+        .help = "Where Lovelock plays its sound.  If the device is missing, the "
+                "system default takes over until it is back.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_PATH, .def = "",
+        .empty_text = "system default",
+        .env = "SIMEARTH_AUDIO_DEVICE",
+        .cli_value = "--audio-device", .cli_needs = "a device name",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --audio-device NAME     sound device by its full name, as listed in the\n"
+        "                          F9 settings (default: the system default; env\n"
+        "                          SIMEARTH_AUDIO_DEVICE)\n",
+        .prefs_line =
+        "# audio_device = default\n",
+        .apply = host_apply_audio_device,
+    },
+    [HOST_UI_SET_AUDIO_LATENCY] = {
+        .key = "audio_latency", .label = "Latency",
+        .help = "How much sound is prepared ahead.  Low reacts sooner; choose "
+                "high or very-high if the sound crackles.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_ENUM,
+        .def = "normal", .choices = g_latency_choices,
+        .env = "SIMEARTH_AUDIO_LATENCY",
+        .cli_value = "--audio-latency", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --audio-latency low|normal|high|very-high\n"
+        "                          sound prepared ahead; raise it if the sound\n"
+        "                          crackles (default normal; env\n"
+        "                          SIMEARTH_AUDIO_LATENCY)\n",
+        .prefs_line =
+        "# audio_latency = normal # low | normal | high | very-high\n",
+        .apply = host_apply_audio_latency,
     },
     [HOST_UI_SET_SAVE_BACKUPS] = {
         .key = "save_backups", .label = "Save backups",

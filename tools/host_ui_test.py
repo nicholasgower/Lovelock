@@ -421,7 +421,7 @@ class BootSuite:
         # A forced sound system is traced as a Sound Mode letter; its row must
         # still show it and be locked.
         script = ("300:key:F9;340:key:TAB;460:key:LEFT;500:key:ENTER;"
-                  "530:key:DOWN;550:key:DOWN;570:key:DOWN;590:key:RIGHT;640:key:ESC")
+                  + overlay_rows.downs("sound", 530) + "590:key:RIGHT;640:key:ESC")
         r = self.run("cli_locked", g + ["--volume", "42", "--sound", "pc"],
                      prefs_body=body, ui_script=script)
         text = r["text"]
@@ -443,7 +443,7 @@ class BootSuite:
 
         # 6. Restart-required rows persist but do not apply live.
         body = "# c\nsound = auto\n"
-        script = ("300:key:F9;340:key:TAB;380:key:DOWN;410:key:DOWN;440:key:DOWN;"
+        script = ("300:key:F9;340:key:TAB;" + overlay_rows.downs("sound", 380) +
                   "540:key:RIGHT;560:key:BACKTAB;590:key:BACKTAB;"
                   "620:key:ENTER;680:key:ESC")
         r = self.run("restart_required", g, prefs_body=body, ui_script=script)
@@ -515,7 +515,7 @@ class BootSuite:
         dd_name = "data_root"
         d = self.new_dir("restart_apply")
         args = ["--game-dir", str(self.game), "--data-dir", dd_name]
-        script = ("300:key:F9;340:key:TAB;370:key:DOWN;400:key:DOWN;430:key:DOWN;"
+        script = ("300:key:F9;340:key:TAB;" + overlay_rows.downs("sound", 370) +
                   "530:key:RIGHT;580:key:END;620:key:UP;660:key:ENTER;"
                   "700:key:RIGHT;740:key:ENTER")
         env = self.env({"SIMEARTH_UI_SCRIPT": script}, seconds=2)
@@ -1035,6 +1035,37 @@ class BootSuite:
             fails.append("prefs do not hold mute_minimized = true")
         self.check("mute_minimized_live", fails)
 
+    def run_output_cases(self) -> None:
+        """Output device and latency.  Headless runs open no device, so choosing
+        among real ones is left to audio_mixer_test.py."""
+        g = ["--game-dir", str(self.game)]
+        script = ("900:key:F9;950:key:TAB;" + overlay_rows.downs("audio_device", 1000) +
+                  "1150:snap:row;1200:key:ENTER;1250:snap:page;1300:key:ENTER;"
+                  "1350:key:ESC;1400:key:DOWN;1450:key:ENTER;1500:snap:latency;"
+                  "1550:key:F9")
+        r = self.run("output_page", g, prefs_body="# c\n", seconds=3, ui_script=script)
+        fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+        text = r["text"]
+        if "[UI] apply id=audio_latency value=high" not in text:
+            fails.append("latency was not applied")
+        if "id=audio_device" in text:
+            fails.append("the unchanged device was saved, or its text field opened")
+        if "[AUDIO] output" in text:
+            fails.append("a headless run used an output device")
+        if r["prefs"].read_text(encoding="ascii") != "# c\naudio_latency = high\n":
+            fails.append("prefs do not hold just audio_latency = high")
+        img = [r["dir"] / "work" / f"ui_{n}.ppm" for n in ("row", "page", "latency")]
+        if not all(p.is_file() for p in img) or \
+                len({p.read_bytes() for p in img}) != len(img):
+            fails.append("the page or the new value was not drawn")
+        self.check("output_page", fails)
+
+        r = self.run("output_args", g + ["--audio-device", "No such device"],
+                     prefs_body="audio_device = {1.2}.{3} Headphones\n"
+                                "audio_latency = low\n", seconds=1)
+        self.check("output_missing_device_boots",
+                   [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"])
+
     def display_case(self, name: str, opts: dict[str, str], size: tuple[int, int],
                      rect: tuple[int, int, int, int], *, env: dict,
                      args: list[str] | None = None, extra: str = "",
@@ -1421,6 +1452,7 @@ def main() -> int:
     suite.run_boot_cases()
     suite.run_shortcut_cases()
     suite.run_mute_cases()
+    suite.run_output_cases()
     suite.run_client_cases()
     suite.run_window_cases()
     suite.run_display_cases()

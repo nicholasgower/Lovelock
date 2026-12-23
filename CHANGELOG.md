@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Output device and latency (`docs/AUDIO.md` section 9, #66):** choose the sound
+  device under **Output device** on the Audio tab of the F9 settings, or with
+  `--audio-device`, `SIMEARTH_AUDIO_DEVICE` or prefs `audio_device`.  Changes apply
+  at once and notes keep playing.  If the device is unplugged, the system default
+  takes over until it is back.  **Latency** (`--audio-latency low|normal|high|very-high`)
+  sets how much sound is prepared ahead.  The defaults are as before.
 - **Mute when minimized (`docs/AUDIO.md`, #69):** turn on **Mute minimized** on the
   Audio tab of the F9 settings, or use `--mute-minimized`,
   `SIMEARTH_MUTE_MINIMIZED` or prefs `mute_minimized`, to silence the game while its

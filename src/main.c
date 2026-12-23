@@ -18,8 +18,10 @@
 #include "recomp/host_ui.h"
 #include "recomp/host/host_actions.h"
 #include "recomp/audio_mixer.h"
+#include "recomp/audio_output.h"
 #include "recomp/host/host_clipboard.h"
 #include "recomp/host/page_shortcuts.h"
+#include "recomp/host/page_audio.h"
 #include "recomp/host/screenshot.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/guest_speed.h"
@@ -2574,6 +2576,23 @@ static void ui_mapview_active(void *user, int on)
     runtime_set_main_loop_hook(ui_mapview_main_loop, on);
 }
 
+/* Runs very often; the service itself waits between its checks. */
+static void ui_audio_poll(void)
+{
+    static unsigned seen;
+    audio_output_service();
+    if (audio_output_changes() == seen) return;
+    seen = audio_output_changes();
+    AudioOutputStatus st;
+    audio_output_status(&st);
+    char line[400];
+    snprintf(line, sizeof line, "[AUDIO] output backend=%s open=%d device=%s "
+             "fallback=%d frames=%u", st.backend, st.open,
+             st.device[0] ? st.device : "default", st.fallback, st.frames);
+    ui_host_ui_log(NULL, line);
+    host_audio_page_refresh();
+}
+
 static void ui_views_init(void)
 {
     DashboardHost dash = { NULL, "work", sim_runtime_game_dir(),
@@ -4088,6 +4107,7 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     ui_speed_poll(cpu);
+    ui_audio_poll();
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
@@ -5096,6 +5116,7 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     ui_speed_poll(cpu);
+    ui_audio_poll();
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
@@ -5164,6 +5185,7 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     ui_speed_poll(cpu);
+    ui_audio_poll();
     ui_title_poll_headless(cpu);
 }
 #endif
@@ -5552,6 +5574,22 @@ int host_apply_mute_minimized(const HostSettingValue *v, char *err, size_t errsz
     (void)errsz;
     g_mute_minimized = v->i;
     ui_mute_minimized_update();
+    return 0;
+}
+
+int host_apply_audio_device(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    audio_output_set_device(v->text);
+    return 0;
+}
+
+int host_apply_audio_latency(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    audio_output_set_latency(v->i);
     return 0;
 }
 
@@ -6525,6 +6563,14 @@ int main(int argc, char **argv)
         host_log_line("Lovelock %s could not open a window\n", SIMEARTH_VERSION);
         return error_finish(1);
     }
+    if (val[HOST_UI_SET_AUDIO_DEVICE].source > HOST_UI_SRC_PREFS) {
+        /* Windows passes it in its own encoding. */
+        static char name[AUDIO_DEVICE_ID_MAX];
+        host_error_to_utf8(val[HOST_UI_SET_AUDIO_DEVICE].text, name, sizeof name);
+        hs->value[HOST_UI_SET_AUDIO_DEVICE].text = name;
+    }
+    audio_output_set_device(val[HOST_UI_SET_AUDIO_DEVICE].text);
+    audio_output_set_latency(val[HOST_UI_SET_AUDIO_LATENCY].i);
     audio_init();
     enhancements_dispatch_audio_init(&cpu);
 
@@ -6556,6 +6602,7 @@ int main(int argc, char **argv)
                                 val[id].source);
         }
         ui_views_init();
+        (void)host_audio_page_register(&g_host_ui);
         error_page_init();
         host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();
