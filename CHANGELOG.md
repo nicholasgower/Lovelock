@@ -85,6 +85,9 @@
   energy you spend straight back.  Both are off unless you turn them on.  The menu and
   the window title show when one is on.  They end when you start or load a planet or
   close Lovelock, and saves stay ordinary planet files.
+- **Colour sets (`docs/QOL.md`, #61):** **Colours** on the Picture tab changes the
+  game's 16 colours for protanopia, deuteranopia or tritanopia, or for more contrast.
+  Saves and screenshots keep the game's own colours.
 
 ### Changed
 

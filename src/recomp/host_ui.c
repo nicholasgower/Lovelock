@@ -5,6 +5,7 @@
  */
 #include "host_ui.h"
 #include "audio_output.h"
+#include "host/host_palette.h"
 #include "host/device_volumes.h"
 #include "host/page_hub.h"
 #include "host/host_clipboard.h"
@@ -1607,6 +1608,22 @@ static void ui_draw_meter(const HostUi *ui, HwCtx *c, int row, HwRect r)
     }
 }
 
+/* The game's 16 colors above those of the chosen set. */
+static void ui_draw_palette(const HostUi *ui, HwCtx *c, HwRect r)
+{
+    const uint32_t *was = host_palette_colors(HOST_PALETTE_ORIGINAL);
+    const uint32_t *now = host_palette_colors(ui->s[HOST_UI_SET_PALETTE].i);
+    int w = r.w / 16 < 10 ? r.w / 16 : 10, h = r.h / 2;
+    if (w < 3 || h < 2) return;
+    for (int i = 0; i < 16; i++) {
+        HwRect box = { r.x + r.w - (16 - i) * w, r.y, w, h };
+        hw_fill(c, box, 0xFF000000u | was[i]);
+        box.y += h;
+        box.h = r.h - h;
+        hw_fill(c, box, 0xFF000000u | now[i]);
+    }
+}
+
 static void ui_render_list(HostUi *ui, HwCtx *c)
 {
     struct UiListLayout lo;
@@ -1698,6 +1715,12 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         if (cols > 0)
             hw_text(c, r.x + r.w - 4 - cols * HW_FONT_W, ty, font, val,
                     value_cols, hw_color(c, vc));
+        if (row == HOST_UI_SET_PALETTE) {
+            int left = r.x + 4 + (hw_text_cols(labels[i]) + 1) * HW_FONT_W;
+            HwRect bar = { left, r.y + 2,       /* clear of "high-contrast" */
+                           r.x + r.w - 4 - 14 * HW_FONT_W - left, r.h - 4 };
+            ui_draw_palette(ui, c, bar);
+        }
         if (ui->host.meters && !action) {
             int left = r.x + 4 + (label_cols + 1) * HW_FONT_W;
             int right = r.x + r.w - 4 - 6 * HW_FONT_W;  /* clear of "false" */

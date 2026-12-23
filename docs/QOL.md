@@ -41,6 +41,9 @@ overlay use (default) nothing is drawn or logged.
                         pixel shape (default square)
 --display-scaling auto|integer|fit
                         picture size in the window (default auto)
+--palette original|protanopia|deuteranopia|tritanopia|high-contrast
+                        colours for colour blindness or more contrast
+                        (default original); see "Colour sets"
 --crt-scanlines, --crt-mask, --crt-softness, --crt-curvature, --crt-vignette 0..100
                         parts of the crt filter (defaults 40, 20, 100, 0, 0);
                         see "Tuning the picture"
@@ -204,7 +207,7 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_POINTER_HALO`, `SIMEARTH_POINTER_SIZE`,
    `SIMEARTH_MAP_INSPECTOR`, `SIMEARTH_DISPLAY_FILTER`,
    `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
-   `SIMEARTH_CRT_SCANLINES`, `SIMEARTH_CRT_MASK`, `SIMEARTH_CRT_SOFTNESS`,
+   `SIMEARTH_PALETTE`, `SIMEARTH_CRT_SCANLINES`, `SIMEARTH_CRT_MASK`, `SIMEARTH_CRT_SOFTNESS`,
    `SIMEARTH_CRT_CURVATURE`, `SIMEARTH_CRT_VIGNETTE`,
    `SIMEARTH_BRIGHTNESS`, `SIMEARTH_GAMMA`,
    `SIMEARTH_MUTE_MINIMIZED`, `SIMEARTH_AUDIO_DEVICE`,
@@ -266,6 +269,8 @@ remember_window = on   # reopen the window where it was closed
 display_filter = nearest # nearest | sharp | crt
 display_aspect = square # square | 4:3 | stretch
 display_scaling = auto # auto | integer | fit
+palette = original     # original | protanopia | deuteranopia | tritanopia |
+                       # high-contrast
 crt_scanlines = 40     # these five: 0..100, crt filter only
 crt_mask = 20
 crt_softness = 100
@@ -699,6 +704,22 @@ before they existed, and none of them changes saves, screenshots or snapshots.
 
 Unused space is black.  How it works, what it costs and a visual checklist are in
 [VIDEO.md](VIDEO.md) section 6.
+
+### Colour sets
+
+**Colours** (`palette`) on the Picture tab replaces the game's 16 colours on screen:
+
+- `protanopia`, `deuteranopia` and `tritanopia` make colours easier to tell apart for
+  people with that kind of colour blindness.  Protanopia and deuteranopia are the two
+  red-green kinds; if you do not know yours, try both.
+- `high-contrast` makes text stand out more from its background.
+- `original` brings back the exact colours of the game.
+
+The row shows the game's colours above those of the set, and the game behind it
+changes at once.  Saves, screenshots and snapshots keep the game's colours.  The map
+viewer and history charts work without colours: every kind of land and every line also
+has its own pattern and name.  [VIDEO.md](VIDEO.md#color-sets) says how the
+sets were made and checked.
 
 ### Tuning the picture
 
@@ -1393,7 +1414,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 `tools/settings_golden_test.py` compares every option's help, messages, exit
-codes and precedence with a recorded baseline (529 cases).
+codes and precedence with a recorded baseline (589 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
 `tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 69,169 game-free C checks
