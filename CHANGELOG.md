@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Open planets directly (`docs/OPEN_FILES.md`, #37):** drop a `.pla` file on the
+  window, or start Lovelock with `--open` and the file.  If Lovelock is already running,
+  the planet opens there.  **Recent planets** in the F9 menu lists the last ten planets
+  you saved or loaded, and can make your desktop open `.pla` files with Lovelock.  That
+  is off until you turn it on, applies only to your user account, and can be undone.
+  Lovelock asks first if you would lose unsaved progress.  Dropped files and the list
+  can be turned off on the Saves tab of the settings.
+
 ## 0.7.0 — 2026-12-22
 
 F9 now opens a Lovelock menu, and Lovelock asks before you lose unsaved progress.

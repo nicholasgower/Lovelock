@@ -186,7 +186,8 @@ asking.  Quit always asks while a planet is running.
 at the first New Planet.  A load straight from the title screen meets it at 0.
 Seen: returning AX=1 from `fn_1676C` for a host load works.  The title screen
 closed and the planet ran.  `7C0C` stayed 0, so the player's first own New Planet
-or Load still asks.
+or Load still asks.  Files opened from outside ([OPEN_FILES.md](OPEN_FILES.md)) set
+`SAVE_ASK_PROTECTION`, which leaves the question to the player.
 
 ## 7. Timing
 
