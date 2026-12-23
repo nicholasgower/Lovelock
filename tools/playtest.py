@@ -4607,6 +4607,64 @@ def scenario_first_planet(args, verbose):
     return c, run
 
 
+def scenario_save_manager(args, verbose):
+    """F9 > Saved planets: files the game wrote itself are listed with what is in
+    them, copied, renamed, deleted and loaded through the game's own reader, with
+    the question about unsaved progress.  A damaged file cannot be loaded."""
+    import overlay_rows
+    c = Checker("save_manager", verbose)
+
+    def page(t, *extra):
+        keys = [*overlay_rows.menu_keys("saves"), *extra]
+        return [(t + 50 * i, k if ":" in k else f"key:{k}") for i, k in enumerate(keys)]
+
+    # 1. Two quick saves, so that the first one becomes a backup.  Copy the slot to
+    # the planets, rename the copy, load the backup, then delete the copy.
+    ui = [
+        (13000, "press:Ctrl+1"), (14000, "press:Ctrl+1"), (15000, "press:PAUSE"),
+        *page(16500, "RIGHT", "snap:quick", *["TAB"] * 6, "ENTER", "snap:copied",
+              "TAB", "ENTER", "str:My world", "snap:name", "ENTER", "snap:renamed"),
+        (18000, "key:F9"),
+        *page(18500, "RIGHT", "RIGHT", "RIGHT", "snap:backup", "ENTER"),
+        (20500, "snap:ask"), (20600, "key:TAB"), (20700, "key:ENTER"),
+        *page(22500, "DELETE", "snap:trash", "TAB", "ENTER", "snap:delete", "TAB",
+              "ENTER", "snap:deleted", "BACKTAB", *["TAB"] * 5, "ENTER", "snap:grid"),
+        (24000, "key:F9"),
+    ]
+    run = quick_run("save_manager", 26, ui, args)
+    common_boot_checks(c, run)
+    did = re.findall(r"\[UI\] saves_(\w+) '([^'\n]*)'", run.text)
+    backups = sorted((run.run_dir / "work" / "backups").glob("*.pla"))
+    c.need(len(backups) == 1, f"backups {backups}")
+    want = [("copied", "Random World.pla"), ("renamed", "My world.pla"),
+            ("load", f"work/backups/{backups[0].name if backups else ''}"),
+            ("deleted", "My world.pla")]
+    c.need(did == want, f"actions {did}, want {want}")
+    loads = [r for op, r in service_results(run) if op == "load"]
+    c.need(loads == [4, 0], f"load results {loads}")        # 4: unsaved progress
+    answers = re.findall(r"\[HOST\] load question: (\w+)", run.text)
+    c.need(answers == ["open", "load"], f"question {answers}")
+    c.need(len(quick_slot(run, 1)) == 40987, "the quick save changed")
+    c.need(not list(run.run_dir.glob("*.pla")), "the deleted copy is still there")
+    if not backups:
+        return c, run
+    good = backups[0].read_bytes()
+
+    # 2. From the title screen: a damaged file, then a good one.
+    def seed(d):
+        (d / "broken.pla").write_bytes(good[:30000])
+        os.utime(d / "broken.pla", (1.8e9, 1.8e9))
+        (d / "fine.pla").write_bytes(good)
+    ui = [*page(3000, "ENTER", "snap:broken"), *page(5000, "str:fine", "ENTER", "ENTER")]
+    ui.insert(-len(page(0, "", "", "")), (4500, "key:F9"))
+    run2 = quick_run("save_manager_title", 9, ui, args, prepare=seed, planet=False)
+    common_boot_checks(c, run2)
+    c.need(service_results(run2) == [("load", 0)], f"loads {service_results(run2)}")
+    c.need(osd_texts(run2) == ["Loaded: fine.pla (Random World)"], f"{osd_texts(run2)}")
+    c.need((run2.run_dir / "fine.pla").read_bytes() == good, "loading changed the file")
+    return c, run
+
+
 def scenario_quick_slots(args, verbose):
     """Quick-save and quick-load: the state right after a load at each speed and
     paused, the unsaved-progress question, busy moments, the player's own save,
@@ -7168,6 +7226,7 @@ SCENARIOS = {
     "speed_hotkeys": scenario_speed_hotkeys,
     "quick_slots": scenario_quick_slots,
     "autosaves": scenario_autosaves,
+    "save_manager": scenario_save_manager,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
     "auto_pause": scenario_auto_pause,

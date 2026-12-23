@@ -19,8 +19,8 @@ static const HostReferenceEntry g_entries[] = {
       "help glossary search manual", "reference", "page_reference.c" },
     { "menu", HOST_REF_LOVELOCK, "The Lovelock menu",
       "This menu brings together what Lovelock adds and what you often need: "
-      "pause, save, load, settings, this reference, the map viewer, the "
-      "dashboard, the event log, the guide for a first planet, restart and quit.  Saving uses the game's own commands.  "
+      "pause, save, load, your saved planets, settings, this reference, the map "
+      "viewer, the dashboard, the event log, the guide for a first planet, restart and quit.  Saving uses the game's own commands.  "
       "Restart and Quit ask first if you would lose unsaved progress.\n\n"
       "Esc goes back one step, and the shortcut closes everything.  "
       "Ctrl+Shift+F9 always works too, even if you change the shortcut.\n\n"
@@ -144,6 +144,18 @@ static const HostReferenceEntry g_entries[] = {
       "load open pla file continue resume damaged", NULL,
       "docs/QOL.md, Native file dialogs; docs/PLAYTEST.md, load scenario; "
       "runtime16.c, check_planet_load" },
+    { "saved_planets", HOST_REF_SAVES, "Saved planets page",
+      "Saved planets in the Lovelock menu ({overlay}) lists your planets, quick "
+      "saves and backups, each with a small map, its name, type and date.  Type "
+      "to search, and press Enter to load.\n\n"
+      "Tab moves to the buttons that copy, rename or remove a file, or show it "
+      "in its folder.  Nothing is ever replaced.  Removed files go to the trash if "
+      "your system has one.  Otherwise Lovelock asks again before it deletes "
+      "one for good.\n\n"
+      "Damaged files are marked, and the page says what is wrong with them.",
+      "save manager browser preview thumbnail duplicate rename delete trash "
+      "organize", NULL,
+      "docs/SAVE_MANAGER.md; page_saves.c" },
     { "save_folder", HOST_REF_SAVES, "Save folder",
       "Save folder in the settings ({settings}), on the Saves tab, is where "
       "Lovelock keeps your planets.  It can be a folder that a sync program "

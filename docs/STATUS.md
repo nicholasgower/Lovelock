@@ -191,6 +191,11 @@ link here from other documents.
 - **Guide (`docs/GUIDE.md`):** F9 > Guide and an optional panel with a checklist for a
   first planet.  Covered by `tools/host_tests/guide_test.c` and the `first_planet`
   playtest.  Not yet looked at on a real desktop.
+- **Saved planets (`docs/SAVE_MANAGER.md`, #34):** F9 > Saved planets lists saves, quick
+  saves and backups with map previews, and loads, copies, renames or removes them.
+  Covered by two C tests and the `save_manager` playtest.  Import and export are open
+  (#39).  Not yet looked at on a real desktop, and the Recycle Bin and macOS Trash calls
+  have not been tried.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by

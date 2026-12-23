@@ -19,6 +19,10 @@
   on **Autosave** on the Saves tab of the settings; it is off by default.  The newest
   five for each planet name are kept in `work/autosaves`, apart from your own saves.
   An autosave never interrupts you and waits while a menu or dialog is open.
+- **Saved planets (`docs/SAVE_MANAGER.md`, #34):** the F9 menu has a page that lists
+  your planets, quick saves and backups with a small map, name, type and date.  Load,
+  copy, rename or remove them there.  Removed files go to the trash if your system has
+  one, and Lovelock always asks first.
 
 ### Changed
 
