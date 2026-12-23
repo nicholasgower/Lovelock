@@ -234,6 +234,23 @@ int host_stat(const char *path, HostStat *st)
     return 1;
 }
 
+/* The opened path with every link followed.  A RAM or virtual drive may have no
+ * drive letter that Windows can report; its volume or device name works too. */
+static DWORD final_path(HANDLE h, wchar_t *out)
+{
+    static const wchar_t global[] = L"\\\\?\\GLOBALROOT";
+    const DWORD k = sizeof global / sizeof global[0] - 1;
+    DWORD len = GetFinalPathNameByHandleW(h, out, HOST_PATH_MAX, VOLUME_NAME_DOS);
+    if (len == 0)
+        len = GetFinalPathNameByHandleW(h, out, HOST_PATH_MAX, VOLUME_NAME_GUID);
+    if (len == 0) {
+        memcpy(out, global, k * sizeof *out);
+        len = GetFinalPathNameByHandleW(h, out + k, HOST_PATH_MAX - k, VOLUME_NAME_NT);
+        if (len) len += k;
+    }
+    return len;
+}
+
 int host_path_resolve(const char *path, char *out, size_t n)
 {
     wchar_t w[HOST_PATH_MAX];
@@ -242,9 +259,10 @@ int host_path_resolve(const char *path, char *out, size_t n)
                            FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                            FILE_FLAG_BACKUP_SEMANTICS, NULL);
     if (h == INVALID_HANDLE_VALUE) return set_errno_from_win();
-    DWORD len = GetFinalPathNameByHandleW(h, w, HOST_PATH_MAX, VOLUME_NAME_DOS);
+    DWORD len = final_path(h, w);
+    int ok = len != 0 || set_errno_from_win();      /* before CloseHandle() */
     CloseHandle(h);
-    if (len == 0) return set_errno_from_win();
+    if (!ok) return 0;
     if (len >= HOST_PATH_MAX) { errno = ENAMETOOLONG; return 0; }
     return host_text_utf8(w, out, n);
 }
