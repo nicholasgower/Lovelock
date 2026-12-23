@@ -293,6 +293,8 @@ int host_path_resolve(const char *path, char *out, size_t n)
     return host_text_utf8(w, out, n);
 }
 
+void host_path_match_case(char *path) { (void)path; }
+
 int host_remove(const char *path)
 {
     wchar_t w[HOST_PATH_MAX];
@@ -475,6 +477,36 @@ int host_path_resolve(const char *path, char *out, size_t n)
     free(real);
     return ok;
 #endif
+}
+
+static int same_letters(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        int x = *a >= 'A' && *a <= 'Z' ? *a + 32 : *a;
+        int y = *b >= 'A' && *b <= 'Z' ? *b + 32 : *b;
+        if (x != y) return 0;
+    }
+    return *a == *b;
+}
+
+void host_path_match_case(char *path)
+{
+    char dir[HOST_PATH_MAX], best[256] = "";
+    struct stat s;
+    char *base = path + (host_path_base(path) - path);      /* writable */
+    if (!*base || lstat(path, &s) == 0 || errno != ENOENT ||
+        !host_path_dir(path, dir, sizeof dir)) return;
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        /* With several, always the same one. */
+        if (same_letters(de->d_name, base) && strlen(de->d_name) < sizeof best &&
+            (!best[0] || strcmp(de->d_name, best) < 0))
+            strcpy(best, de->d_name);
+    }
+    closedir(d);
+    if (best[0]) memcpy(base, best, strlen(best));      /* the same length */
 }
 
 int host_remove(const char *path)
