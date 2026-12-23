@@ -994,7 +994,8 @@ connected in `src/main.c` by `ui_pointer_scale()` and `ui_pointer_aid()`.  Where
 game keeps its pointer is in [GUEST_UI.md](GUEST_UI.md#the-software-pointer).
 Trace: `[HOST] pointer x,y -> x,y` per scaled movement.  Tests:
 `pointer_motion_test.c`, `pointer_aid_test.c` and the `pointer_*` cases of
-`tools/host_ui_test.py`, which use a simulated system pointer.
+`tools/host_ui_test.py`, which use a simulated system pointer.  Speed 200 was also
+checked once with real X11 pointer movement under Xvfb: every step was exactly doubled.
 
 ### Manual visual checklist
 
@@ -1259,7 +1260,7 @@ codes and precedence with a recorded baseline (529 cases).
 The F9 settings overlay and Restart game are covered headlessly by
 `tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 69,169 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-65 boot cases (108 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+70 boot cases (113 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
 reset all, restart cancel,

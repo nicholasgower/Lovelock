@@ -2422,7 +2422,9 @@ static void ui_script_native_key(const char *name, int down);
 static void ui_script_close(int by_system);
 static void ui_script_window(enum UiWindowEvent event);
 static void ui_script_native_click(int x, int y);
+#ifndef __WIIU__
 static void ui_script_native_motion(int x, int y);
+#endif
 static void ui_script_motion(int dx, int dy);
 static void ui_script_click(int x, int y);
 
@@ -4477,8 +4479,10 @@ static void sdl_mouse_motion(int x, int y)
     if (!sdl_overlay_mouse(HW_MOUSE_MOVE, x, y, 0, 0)) sdl_update_mouse(x, y, -1, 0);
 }
 
+#ifndef __WIIU__
 /* SIMEARTH_UI_SCRIPT motion: the pointer has moved to here. */
 static void ui_script_native_motion(int x, int y) { sdl_mouse_motion(x, y); }
+#endif
 
 static void sdl_mouse_button(const SDL_MouseButtonEvent *ev)
 {
