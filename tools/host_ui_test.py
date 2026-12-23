@@ -724,9 +724,17 @@ class BootSuite:
         self.check("held_keys_activate_once", fails)
 
     @staticmethod
-    def audio_row_h(view_h: int) -> int:
-        """16 rows share what the title, tabs, description and footer leave."""
-        return min(18, (view_h - 20 - 144) // 16)
+    def audio_rows() -> int:
+        """Rows of the Audio tab: its settings, the test tone and the actions."""
+        src = ROOT / "src" / "recomp"
+        settings = (src / "host" / "host_settings.c").read_text(encoding="utf-8")
+        actions = re.search(r"HOST_UI_ROW_COUNT\s+\(HOST_UI_SET_COUNT \+ (\d+)\)",
+                            (src / "host_ui.h").read_text(encoding="utf-8"))
+        return len(re.findall(r"\.tab = HOST_TAB_AUDIO\b", settings)) + int(actions[1])
+
+    def audio_row_h(self, view_h: int) -> int:
+        """The rows share what the title, tabs, description and footer leave."""
+        return min(18, (view_h - 20 - 144) // self.audio_rows())
 
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
         """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
@@ -738,7 +746,7 @@ class BootSuite:
         tab_y = (top + 22 + 9) * scale
         row0 = top + 44
         mute = (row0 + 1 * row_h + row_h // 2) * scale
-        restart = (row0 + 14 * row_h + row_h // 2) * scale
+        restart = (row0 + (self.audio_rows() - 2) * row_h + row_h // 2) * scale
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
