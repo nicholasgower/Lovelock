@@ -2070,7 +2070,8 @@ static int hc_call(void *user, CPU *cpu)
 {
     g_hc_calls++;
     g_hc_ok = cpu == &g_cpu && cpu->ds == HC_DGROUP && !(cpu->flags & FLAG_DF) &&
-              cpu->sp == 0x1000;
+              cpu->sp == 0x1000 && mem_read16(cpu, HC_DGROUP, 0x10D4) == 1 &&
+              !guest_ui_idle(cpu->mem, MEM_SIZE);
     /* The event loop as a dialog would run it: no other item may start. */
     GuestCmdTicket inner = guest_command_submit_call(hc_call, user, 0, 0);
     recomp_enter("fn_04CA4");
@@ -2130,6 +2131,7 @@ static void test_host_commands(void)
 
     hc_enter(0x0D85);
     CHECK(g_hc_calls == 1 && g_hc_ok && !guest_command_busy());
+    CHECK(guest_ui_idle(g_cpu.mem, MEM_SIZE));
     CHECK(g_cpu.ax == 0xAAAA && g_cpu.bp == 0x3333 && g_cpu.ds == HC_DGROUP &&
           g_cpu.sp == 0x1000 && g_cpu.flags == 0x0602);
 

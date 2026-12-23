@@ -4229,6 +4229,7 @@ static void mouse_wheel_poll(CPU *cpu)
 /* ---- menu commands and speed control from the host ----------------------
  * See host/guest_command.h, host/guest_speed.h and docs/GUEST_UI.md. */
 #define UI_DGROUP            SIMEARTH_SYM_UI_WINDOW_STACK_SEGMENT
+#define UI_LOOP_ACTIVE       0x10D4u    /* word: fn_04CA4 is running */
 
 /* ui_event_post(0xFD00 | number, 0, 0, 0, 0), as the menu code does it. */
 static uint8_t host_command_post(CPU *cpu, unsigned command)
@@ -4262,9 +4263,13 @@ static int host_command_call(CPU *cpu, GuestCmdCall fn, void *user)
     CPU saved = *cpu;
     if (trace_enabled()) trace_log("[HOST] call begin\n");
     cpu->flags &= ~FLAG_DF;
+    /* As when the event loop itself runs a File command: it is 0 here, and a
+     * nested fn_04CA4 returns at once while it is set. */
+    mem_write16(cpu, UI_DGROUP, UI_LOOP_ACTIVE, 1);
     g_host_call = 1;
     int rc = fn(user, cpu);
     g_host_call = 0;
+    mem_write16(cpu, UI_DGROUP, UI_LOOP_ACTIVE, 0);
     int halted = cpu->halted;
     *cpu = saved;
     cpu->halted = halted;

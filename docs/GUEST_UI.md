@@ -238,7 +238,8 @@ does, and translates Speed commands to the host's shifted numbering
 pending, delivered, finished or rejected, and why.
 
 `guest_command_submit_call()` queues a host function in the same line, for calling
-guest routines directly.  The header lists what such a function may rely on.
+guest routines directly.  `10D4` is 1 while it runs.  The header lists what such a
+function may rely on.
 
 One item starts per pass of the main loop, at the entry of `fn_04CA4`, when:
 

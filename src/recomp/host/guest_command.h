@@ -99,7 +99,11 @@ GuestCmdTicket guest_command_submit(unsigned command, unsigned flags,
  *  - DS = DGROUP, DF clear, and SS:SP a guest stack it can push arguments on;
  *  - a planet being loaded, if GUEST_CMD_NEEDS_PLANET was given;
  *  - every earlier item being FINISHED or REJECTED, its effects included;
- *  - no interrupt handler, input poll or other queued call being active.
+ *  - no interrupt handler, input poll or other queued call being active;
+ *  - DGROUP:10D4 being 1, as while the game runs a File command itself, so a
+ *    dialog cannot re-enter the event loop and guest_ui_idle() is 0.  It is
+ *    cleared afterwards.  DGROUP:1396 stays 0; a call that stands in for a File
+ *    command and needs its number there sets and clears it.
  *
  * It may call guest routines, dialogs included, and take as long as they do;
  * input, timer and window keep running through the usual polls.  Guest registers
