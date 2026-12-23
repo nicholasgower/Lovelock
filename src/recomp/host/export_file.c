@@ -67,19 +67,13 @@ static int resolve_dir(const char *path, int nt, wchar_t *out, FILE_ID_INFO *id,
     return 0;
 }
 
-int export_dir_is_inside(const char *dir, const char *root)
+/* Compare resolved folders, given as resolve_dir() gives them.  Changes d. */
+static int is_below(wchar_t *d, FILE_ID_INFO did, int d_id,
+                    const wchar_t *r, FILE_ID_INFO rid, int r_id)
 {
-    static wchar_t d[FINAL_MAX], r[FINAL_MAX];
-    FILE_ID_INFO did, rid;
-    int d_id, r_id;
-    /* Both names must be of one kind to be comparable. */
-    int nt = export_dir_test_nt_names;
-    while (resolve_dir(dir, nt, d, &did, &d_id) != 0 ||
-           resolve_dir(root, nt, r, &rid, &r_id) != 0)
-        if (nt++) return -1;
     if (d_id && r_id && memcmp(&did, &rid, sizeof rid) == 0) return 1;
     size_t n = wcslen(r);
-    if (_wcsnicmp(d, r, n) == 0 && (!d[n] || d[n] == L'\\')) return 1;
+    if (n && _wcsnicmp(d, r, n) == 0 && (!d[n] || d[n] == L'\\')) return 1;
     /* The same folder can still have two names, such as a drive and a share of
      * it, so compare identities all the way up. */
     while (r_id) {
@@ -96,6 +90,59 @@ int export_dir_is_inside(const char *dir, const char *root)
         slash[1] = 0;                           /* "C:" alone is the device */
     }
     return 0;
+}
+
+int export_dir_is_inside(const char *dir, const char *root)
+{
+    static wchar_t d[FINAL_MAX], r[FINAL_MAX];
+    FILE_ID_INFO did, rid;
+    int d_id, r_id;
+    /* Both names must be of one kind to be comparable. */
+    int nt = export_dir_test_nt_names;
+    while (resolve_dir(dir, nt, d, &did, &d_id) != 0 ||
+           resolve_dir(root, nt, r, &rid, &r_id) != 0)
+        if (nt++) return -1;
+    return is_below(d, did, d_id, r, rid, r_id);
+}
+
+static struct {
+    char root[HOST_PATH_MAX];
+    wchar_t name[2][FINAL_MAX];     /* DOS and NT, or "" */
+    FILE_ID_INFO id;
+    int has_id;
+} g_root;
+
+void export_root_remember(const char *root)
+{
+    memset(&g_root, 0, sizeof g_root);
+    snprintf(g_root.root, sizeof g_root.root, "%s", root);
+    for (int nt = 0; nt < 2; nt++) {
+        FILE_ID_INFO id;
+        int has_id;
+        if (resolve_dir(root, nt, g_root.name[nt], &id, &has_id) != 0) {
+            g_root.name[nt][0] = 0;
+        } else if (has_id) {
+            g_root.id = id;
+            g_root.has_id = 1;
+        }
+    }
+}
+
+int export_dir_was_inside(const char *dir, const char *root)
+{
+    static wchar_t d[FINAL_MAX];
+    int known = -1;
+    if (strcmp(root, g_root.root) != 0) return -1;
+    for (int nt = 0; nt < 2; nt++) {
+        FILE_ID_INFO id;
+        int has_id;
+        if (!g_root.name[nt][0] || resolve_dir(dir, nt, d, &id, &has_id) != 0)
+            continue;
+        known = 0;
+        if (is_below(d, id, has_id, g_root.name[nt], g_root.id, g_root.has_id))
+            return 1;
+    }
+    return known;
 }
 #elif defined(__WIIU__)
 /* No links here, and paths ignore case.  "fs:/vol" and "/vol" are the same. */
@@ -120,6 +167,11 @@ int export_dir_is_inside(const char *dir, const char *root)
     while (r[i] && tolower((unsigned char)d[i]) == tolower((unsigned char)r[i])) i++;
     return !r[i] && (!d[i] || d[i] == '/');
 }
+
+/* The answer above needs no disk, so there is nothing to remember. */
+void export_root_remember(const char *root) { (void)root; }
+int export_dir_was_inside(const char *dir, const char *root)
+{ (void)dir; (void)root; return -1; }
 #else
 int export_dir_is_inside(const char *dir, const char *root)
 {
@@ -139,6 +191,26 @@ int export_dir_is_inside(const char *dir, const char *root)
         if (up.st_dev == s.st_dev && up.st_ino == s.st_ino) return 0;
         s = up;
     }
+}
+
+static char g_root[HOST_PATH_MAX], g_root_real[HOST_PATH_MAX];
+
+void export_root_remember(const char *root)
+{
+    snprintf(g_root, sizeof g_root, "%s", root);
+    if (!host_path_resolve(root, g_root_real, sizeof g_root_real))
+        g_root_real[0] = 0;
+}
+
+/* By path only: the next drive to be plugged in can get the same device number,
+ * and on FAT the same inode numbers. */
+int export_dir_was_inside(const char *dir, const char *root)
+{
+    char d[HOST_PATH_MAX];
+    size_t n = strlen(g_root_real);
+    if (!n || strcmp(root, g_root) != 0 || !host_path_resolve(dir, d, sizeof d))
+        return -1;
+    return strncmp(d, g_root_real, n) == 0 && (!d[n] || d[n] == '/' || n == 1);
 }
 #endif
 

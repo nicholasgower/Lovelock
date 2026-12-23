@@ -27,9 +27,34 @@ static int refuse(char *err, size_t n, const char *text)
     return 0;
 }
 
+/* Is dir below the game folder, going by the text of the paths alone? */
+static int named_inside(const char *dir, const char *game_dir)
+{
+    char d[HOST_PATH_MAX], g[HOST_PATH_MAX];
+    if (!host_path_abs(dir, d, sizeof d) || !host_path_abs(game_dir, g, sizeof g))
+        return 0;
+    size_t i = 0, n = strlen(g);
+    while (n > 1 && (g[n - 1] == '/' || g[n - 1] == '\\')) n--;
+#ifdef _WIN32
+    while (i < n && tolower((unsigned char)d[i]) == tolower((unsigned char)g[i])) i++;
+#else
+    while (i < n && d[i] == g[i]) i++;
+#endif
+    return i == n && (!d[n] || d[n] == '/' || d[n] == '\\' || n == 1);
+}
+
+/* 1 or 0, or -1 if neither the disk nor what was remembered can tell. */
+static int is_inside(const char *dir, const char *game_dir)
+{
+    int in = export_dir_is_inside(dir, game_dir);
+    return in >= 0 ? in : export_dir_was_inside(dir, game_dir);
+}
+
 /* Check the nearest folder that exists, from dir upwards.  Changes dir. */
 static int check_folder(char *dir, const char *game_dir, char *err, size_t n)
 {
+    static int logged;
+    int named = named_inside(dir, game_dir);
     while (host_path_kind(dir) != HOST_PATH_DIR) {
         size_t before = strlen(dir);
         if (!host_path_dir(dir, dir, HOST_PATH_MAX) || strlen(dir) >= before)
@@ -37,18 +62,21 @@ static int check_folder(char *dir, const char *game_dir, char *err, size_t n)
     }
     int in = export_dir_is_inside(dir, game_dir);
     if (in == 0) return 1;
-    return refuse(err, n, in > 0
-        ? host_text("save.in_game_dir",
-                    "This is in the original game folder. Choose another folder.")
-        : host_text("save.dir_unknown",
-                    "Could not check this folder. Choose another one."));
+    if (in < 0) in = named || export_dir_was_inside(dir, game_dir) > 0;
+    if (in)
+        return refuse(err, n, host_text("save.in_game_dir",
+            "This is in the original game folder. Choose another folder."));
+    if (!logged++)
+        fprintf(stderr, "[SAVE] cannot check '%s' against the game folder '%s'; "
+                "saving anyway\n", dir, game_dir);
+    return 1;
 }
 
 static int allowed_by_cwd(const char *path, const char *game_dir)
 {
     return !game_dir || !*game_dir ||
            (!host_path_is_rooted(path) &&
-            export_dir_is_inside(".", game_dir) > 0);
+            is_inside(".", game_dir) > 0);
 }
 
 int save_path_check(const char *path, const char *game_dir,
@@ -58,8 +86,9 @@ int save_path_check(const char *path, const char *game_dir,
     HostStat st;
     if (allowed_by_cwd(path, game_dir)) return 1;
     int ok = snprintf(file, sizeof file, "%s", path) < (int)sizeof file;
-    if (ok && host_stat(path, &st) && st.is_link)
-        ok = host_path_resolve(path, file, sizeof file);
+    if (ok && host_stat(path, &st) && st.is_link &&
+        !host_path_resolve(path, file, sizeof file))
+        snprintf(file, sizeof file, "%s", path);    /* its own folder decides */
     if (!ok || !host_path_dir(file, dir, sizeof dir))
         return refuse(err, err_n, host_text("save.path_unusable",
                                             "This file name cannot be used."));
@@ -75,6 +104,8 @@ int save_dir_prepare(const char *dir, const char *game_dir,
     if (len <= 0 || (size_t)len >= sizeof path)
         return refuse(err, err_n, host_text("save.path_unusable",
                                             "This file name cannot be used."));
+    memcpy(check, path, (size_t)len + 1);
+    if (!free_choice && !check_folder(check, game_dir, err, err_n)) return 0;
     /* Before each step, check the folder it would be created in. */
     for (int i = 1; i <= len; i++) {
         char c = path[i];

@@ -166,8 +166,13 @@ checked.  Files whose process is still running here are kept.  The guest file li
 **Where a save may go.**  Every save, backup and dialog choice passes
 `save_path_check()` or `save_dir_prepare()` in `src/recomp/host/save_paths.c`.
 They refuse the original game folder, also through a link, a junction, a short
-name or another letter case, and refuse when they cannot tell.  A refused plain
-name fails the DOS call and logs `[SAVE] refused '<path>': <reason>`.  If
+name or another letter case.  `save_txn_begin()` makes the check itself, so no save
+can skip it.  A refused plain name fails the DOS call and logs
+`[SAVE] refused '<path>': <reason>`.  The game folder can disappear while playing,
+as on a pulled USB stick.  Then its path and, on Windows, its file ID from the
+start decide.  If they do not match either, the save goes on and the log says
+`[SAVE] cannot check ...; saving anyway`.  Exports and screenshots are refused
+instead.  If
 Lovelock was started inside the game folder, its plain names and the default
 backup folder are still allowed, because they have no other place to go.
 
