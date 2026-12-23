@@ -9,6 +9,7 @@
 #define LOVELOCK_WINDOW_SIZE_H
 
 #include "host_present.h"
+#include "window_state.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -51,6 +52,38 @@ void window_size_default(const WindowSizing *s, int *cw, int *ch);
  * the same part of the game. */
 void window_size_rescaled(const WindowSizing *now, const WindowSizing *next,
                           int last_w, int last_h, int last_dpi, int *cw, int *ch);
+
+/* ---- Win32: another scaling ----------------------------------------------
+ * Windows sends WM_DPICHANGED with a rectangle for the window.  During a drag it
+ * asks for the size first (WM_GETDPISCALEDSIZE); at other times, such as a new
+ * scaling in the system settings or Win+Shift+Arrow, it only stretches the whole
+ * window, borders included, which is not a size that Lovelock wants. */
+
+/* The last answer to WM_GETDPISCALEDSIZE; dpi 0 = none. */
+typedef struct WindowDpiAsked {
+    int dpi;
+    int w, h;                   /* whole window */
+    int client_w, client_h;
+} WindowDpiAsked;
+
+typedef struct WindowDpiChange {
+    int dpi;                    /* these two are from the message */
+    WinRect suggested;
+    int client_w, client_h;     /* window_size_rescaled() */
+    int frame_w, frame_h;       /* title bar and borders at that scaling */
+    int fullscreen, maximized, minimized;
+    const WindowMonitor *monitor;       /* NULL = unknown */
+} WindowDpiChange;
+
+typedef struct WindowDpiResult {
+    int move;                   /* 0 = leave the window alone */
+    WinRect rect;               /* whole window */
+    int save_w, save_h;         /* new size of the normal window, 0 = as it was */
+} WindowDpiResult;
+
+/* What to do on WM_DPICHANGED.  Clears *asked: it is good for one message. */
+void window_dpi_changed(const WindowDpiChange *c, WindowDpiAsked *asked,
+                        WindowDpiResult *out);
 
 #ifdef __cplusplus
 }

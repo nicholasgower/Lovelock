@@ -129,10 +129,95 @@ static void test_details(void)
     CHECK(w == 1280 && h == 700);
 }
 
+/* A 1280x700 window at 100% gets WM_DPICHANGED for 150%.  Title bar and borders are
+ * 16x39 at 100% and 24x58 at 150%, so Windows alone would make it 1944x1109. */
+static const WindowMonitor SCREEN = {
+    { 1920, 0, 3840, 2160 }, { 1920, 0, 3840, 2100 }, 0, 144, 45, "B" };
+
+static WindowDpiChange change(int x, int y, int w, int h)
+{
+    WindowDpiChange c = { 144, { x, y, w, h }, 1920, 1050, 24, 58, 0, 0, 0, &SCREEN };
+    return c;
+}
+
+static int rect_is(WinRect r, int x, int y, int w, int h)
+{
+    return r.x == x && r.y == y && r.w == w && r.h == h;
+}
+
+static void test_dpi_changed(void)
+{
+    WindowDpiAsked answer = { 144, 1944, 1108, 1920, 1050 }, none = { 0, 0, 0, 0, 0 };
+    WindowDpiAsked a;
+    WindowDpiResult r;
+    /* Dragged: asked first.  The place is kept, even partly on the old monitor. */
+    WindowDpiChange c = change(1500, -20, 1944, 1108);
+    a = answer;
+    window_dpi_changed(&c, &a, &r);
+    CHECK(r.move && rect_is(r.rect, 1500, -20, 1944, 1108));
+    CHECK(r.save_w == 1920 && r.save_h == 1050 && a.dpi == 0);
+    /* The saved size is the answer, whatever is calculated now. */
+    c.client_w = 1280;
+    a = answer;
+    window_dpi_changed(&c, &a, &r);
+    CHECK(r.save_w == 1920 && r.rect.w == 1944);
+    /* The answer counts once: next a new system scaling, not asked. */
+    c = change(2500, 300, 1944, 1109);
+    window_dpi_changed(&c, &a, &r);
+    CHECK(r.move && rect_is(r.rect, 2500, 300, 1944, 1108));
+    CHECK(r.save_w == 1920 && r.save_h == 1050);
+    /* Not asked: own size around the same center, inside the work area. */
+    c = change(2500, 300, 1602, 877);
+    a = none;
+    window_dpi_changed(&c, &a, &r);
+    CHECK(rect_is(r.rect, 2329, 185, 1944, 1108));
+    c = change(1930, 1500, 1602, 877);
+    window_dpi_changed(&c, &a, &r);
+    CHECK(rect_is(r.rect, 1920, 992, 1944, 1108));
+    c.monitor = NULL;
+    window_dpi_changed(&c, &a, &r);
+    CHECK(rect_is(r.rect, 1759, 1385, 1944, 1108));
+    /* An old answer for another scaling or size does not count. */
+    for (int i = 0; i < 3; i++) {
+        c = change(2500, 300, 1602, 877);
+        a = answer;
+        if (i == 0) { a.dpi = 192; a.w = 1602; a.h = 877; }
+        if (i == 1) a.w = 1602;
+        if (i == 2) a.h = 877;
+        window_dpi_changed(&c, &a, &r);
+        CHECK(rect_is(r.rect, 2329, 185, 1944, 1108) && r.save_w == 1920 && !a.dpi);
+    }
+    /* Fullscreen, maximized and minimized keep the saved size, asked or not. */
+    for (int i = 0; i < 2; i++) {
+        c = change(2000, 100, 1944, 1108);
+        c.fullscreen = 1;
+        a = i ? answer : none;
+        window_dpi_changed(&c, &a, &r);
+        CHECK(r.move && rect_is(r.rect, 1920, 0, 3840, 2160) && !r.save_w && !a.dpi);
+        c.maximized = 1;                /* it was before fullscreen */
+        window_dpi_changed(&c, &a, &r);
+        CHECK(rect_is(r.rect, 1920, 0, 3840, 2160) && !r.save_w);
+        c.fullscreen = 0;
+        a = i ? answer : none;
+        window_dpi_changed(&c, &a, &r);
+        CHECK(r.move && rect_is(r.rect, 2000, 100, 1944, 1108) && !r.save_w && !a.dpi);
+        c.minimized = 1;
+        a = i ? answer : none;
+        window_dpi_changed(&c, &a, &r);
+        CHECK(!r.move && !r.save_w && !a.dpi);
+    }
+    c = change(2000, 100, 1944, 1108);
+    c.fullscreen = 1;
+    c.monitor = NULL;
+    window_dpi_changed(&c, &a, &r);
+    CHECK(!r.move && !r.save_w);
+}
+
 int main(void)
 {
     test_default();
     test_moves();
     test_details();
+    test_dpi_changed();
     return ht_finish("window_size");
 }

@@ -70,3 +70,34 @@ void window_size_rescaled(const WindowSizing *now, const WindowSizing *next,
         if (*ch > next->room_h) *ch = next->room_h;
     }
 }
+
+void window_dpi_changed(const WindowDpiChange *c, WindowDpiAsked *asked,
+                        WindowDpiResult *out)
+{
+    WindowDpiAsked a = *asked;
+    WindowDpiResult r = { 1, c->suggested, 0, 0 };
+    asked->dpi = 0;
+    if (c->minimized) {
+        r.move = 0;
+    } else if (c->fullscreen) {         /* cover the monitor it is on now */
+        if (c->monitor) r.rect = c->monitor->bounds;
+        else r.move = 0;
+    } else if (c->maximized) {
+        /* Windows knows best, and the normal size is not in use. */
+    } else if (a.dpi == c->dpi && a.w == c->suggested.w && a.h == c->suggested.h) {
+        /* Exactly where the mouse holds it: any other place could put the window
+         * back on the monitor it came from. */
+        r.save_w = a.client_w;
+        r.save_h = a.client_h;
+    } else {
+        WinRect work = { 0, 0, 0, 0 };
+        if (c->monitor) work = c->monitor->work;
+        r.save_w = c->client_w;
+        r.save_h = c->client_h;
+        r.rect.w = c->client_w + c->frame_w;
+        r.rect.h = c->client_h + c->frame_h;
+        host_dpi_recenter(&r.rect.x, &r.rect.y, c->suggested.w, c->suggested.h,
+                          r.rect.w, r.rect.h, work.x, work.y, work.w, work.h);
+    }
+    *out = r;
+}

@@ -1470,13 +1470,13 @@ static void ui_rescaled(const WindowSizing *now, const WindowSizing *next,
     window_size_rescaled(now, next, w, h, dpi, cw, ch);
 }
 
-/* The window's scaling became dpi: use it from now on, and give the size for a
- * normal window (desktop units). */
-static void ui_adopt_dpi(void *window, int dpi, int *cw, int *ch)
+/* The window's scaling became dpi, on monitor at (NULL = unknown): use both from now
+ * on, and give the size for a normal window (desktop units). */
+static void ui_adopt_dpi(int dpi, const WindowMonitor *at, int *cw, int *ch)
 {
     WindowSizing now = ui_sizing(), next;
     window_place_set_dpi(dpi);
-    ui_area_update(window);
+    if (at) g_ui_area = at->work;
     next = ui_sizing();
     ui_rescaled(&now, &next, cw, ch);
     if (trace_enabled())
@@ -3442,12 +3442,13 @@ static void sdl_check_dpi(void)
     int dpi = window_place_find_dpi(g_sdl_win, m.px_w), cw, ch;
     Uint32 flags = SDL_GetWindowFlags(g_sdl_win);
     if (dpi == window_place_dpi() || (flags & SDL_WINDOW_MINIMIZED)) return;
-    ui_adopt_dpi(g_sdl_win, dpi, &cw, &ch);
+    /* Which monitor it is on must be known before it grows: that can move its center
+     * to the one it came from. */
+    WindowMonitor at;
+    int known = window_place_monitor(g_sdl_win, &at);
+    ui_adopt_dpi(dpi, known ? &at : NULL, &cw, &ch);
     if (!g_sdl_fullscreen && !(flags & SDL_WINDOW_MAXIMIZED)) {
-        /* Which monitor it is on must be known before it grows: that can move its
-         * center to the one it came from. */
-        WindowMonitor at;
-        int x, y, known = window_place_monitor(g_sdl_win, &at);
+        int x, y;
         SDL_GetWindowPosition(g_sdl_win, &x, &y);
         SDL_SetWindowSize(g_sdl_win, cw, ch);
         if (known && !window_place_points()) {
@@ -4413,44 +4414,62 @@ static int win32_frame_dpi(void)
                                                 MONITOR_DEFAULTTONEAREST));
 }
 
+static WindowDpiAsked g_win_asked;
+
+/* Size of title bar and borders. */
+static void win32_frame_size(int dpi, int *w, int *h)
+{
+    RECT r = { 0, 0, 0, 0 };
+    win_dpi_adjust(&r, (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_STYLE),
+                   (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_EXSTYLE), dpi);
+    *w = r.right - r.left;
+    *h = r.bottom - r.top;
+}
+
 /* WM_GETDPISCALEDSIZE: while the window is dragged to a monitor with another
  * scaling, Windows asks for its next size, and picks the place to match. */
 static int win32_next_size(int dpi, SIZE *size)
 {
-    int cw, ch;
     WindowMonitor at;
+    WindowDpiAsked a = { 0, 0, 0, 0, 0 };
+    g_win_asked = a;
     if (!g_ui_active || g_win_fullscreen || IsZoomed(g_ui_hwnd) ||
         !window_place_monitor(g_ui_hwnd, &at)) return 0;
-    WindowSizing now = ui_sizing(), next = ui_sizing_at(window_place_message_dpi(dpi), at.work);
-    ui_rescaled(&now, &next, &cw, &ch);
-    RECT r = { 0, 0, cw, ch };
-    win_dpi_adjust(&r, (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_STYLE),
-                   (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_EXSTYLE), dpi);
-    size->cx = r.right - r.left;
-    size->cy = r.bottom - r.top;
+    WindowSizing now = ui_sizing();
+    WindowSizing next = ui_sizing_at(window_place_message_dpi(dpi), at.work);
+    ui_rescaled(&now, &next, &a.client_w, &a.client_h);
+    win32_frame_size(dpi, &a.w, &a.h);
+    a.dpi = dpi;
+    size->cx = a.w += a.client_w;
+    size->cy = a.h += a.client_h;
+    g_win_asked = a;
     return 1;
 }
 
-/* WM_DPICHANGED: another monitor, or a new scaling in the system settings.  s has
- * the size from win32_next_size(), at the place where the mouse holds it: any
- * other rectangle could put the window back on the monitor it came from. */
+/* WM_DPICHANGED: another monitor, or a new scaling in the system settings. */
 static void win32_apply_dpi(int dpi, const RECT *s)
 {
-    int cw, ch;
-    dpi = window_place_message_dpi(dpi);
-    if (dpi != window_place_dpi()) ui_adopt_dpi(g_ui_hwnd, dpi, &cw, &ch);
-    if (g_win_fullscreen) {     /* cover the monitor it is on now */
-        WindowMonitor at;
-        if (window_place_monitor(g_ui_hwnd, &at))
-            SetWindowPos(g_ui_hwnd, NULL, at.bounds.x, at.bounds.y, at.bounds.w,
-                         at.bounds.h, SWP_NOZORDER | SWP_NOACTIVATE);
-    } else if (!IsIconic(g_ui_hwnd)) {
-        RECT r;
-        SetWindowPos(g_ui_hwnd, NULL, s->left, s->top, s->right - s->left,
-                     s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE);
-        if (!IsZoomed(g_ui_hwnd) && GetClientRect(g_ui_hwnd, &r))
-            window_place_dpi_resized(r.right, r.bottom);
-    }
+    WindowMonitor at;
+    WindowDpiChange c;
+    WindowDpiResult r;
+    int cw, ch, use = window_place_message_dpi(dpi);
+    memset(&c, 0, sizeof c);
+    c.dpi = dpi;
+    c.suggested.x = s->left;
+    c.suggested.y = s->top;
+    c.suggested.w = s->right - s->left;
+    c.suggested.h = s->bottom - s->top;
+    c.fullscreen = g_win_fullscreen;
+    c.maximized = IsZoomed(g_ui_hwnd) != 0;
+    c.minimized = IsIconic(g_ui_hwnd) != 0;
+    if (window_place_monitor(g_ui_hwnd, &at)) c.monitor = &at;
+    ui_adopt_dpi(use, c.monitor, &c.client_w, &c.client_h);
+    win32_frame_size(dpi, &c.frame_w, &c.frame_h);
+    window_dpi_changed(&c, &g_win_asked, &r);
+    if (r.move)
+        SetWindowPos(g_ui_hwnd, NULL, r.rect.x, r.rect.y, r.rect.w, r.rect.h,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    if (r.save_w > 0) window_place_dpi_resized(r.save_w, r.save_h);
     if (ui_current_client_size(&cw, &ch)) ui_apply_virtual_for_client(cw, ch, 1);
 }
 
@@ -5127,7 +5146,9 @@ void platform_ui_init(void)
         /* Windows may have put a new window on another monitor than expected. */
         int dpi = window_place_find_dpi(g_ui_hwnd, 0);
         if (dpi != window_place_dpi()) {
-            ui_adopt_dpi(g_ui_hwnd, dpi, &cw, &ch);
+            WindowMonitor at;
+            int known = window_place_monitor(g_ui_hwnd, &at);
+            ui_adopt_dpi(dpi, known ? &at : NULL, &cw, &ch);
             window_place_dpi_resized(cw, ch);
         }
         if (dpi != HOST_DPI_100 || win32_frame_dpi() != dpi)
