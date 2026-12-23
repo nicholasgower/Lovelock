@@ -4773,6 +4773,52 @@ def scenario_screen_cards(args, verbose):
     return c, first
 
 
+def scenario_speech(args, verbose):
+    """Self-voicing by keyboard alone: menu, settings, reference and guide are read
+    when they open and as the focus moves; the log stands in for the voice.  Turned
+    on by its shortcut, and without it nothing is said."""
+    import overlay_rows
+    name = "speech"
+
+    def menu(t, entry):
+        return [(t + 100 * i, f"key:{k}") for i, k in
+                enumerate(overlay_rows.menu_keys(entry))]
+
+    ui = [
+        (13500, "press:Ctrl+F10"), (13800, "press:Ctrl+Shift+F10"),
+        *menu(14200, "settings"), (16500, "key:DOWN"), (16700, "key:TAB"),
+        (16900, "press:Ctrl+Shift+F10"), (17200, "key:F9"),
+        *menu(17600, "reference"), (20000, "str:speech"), (20300, "key:ENTER"),
+        (20500, "key:F9"),
+        *menu(21000, "guide"), (23500, "key:DOWN"), (23800, "key:F9"),
+        (24200, "press:Ctrl+F10"), (24500, "key:F9"), (24800, "key:F9"),
+    ]
+    run = quick_run(name, 27, ui, args, prepare=lambda d: None,
+                    extra={"SIMEARTH_PREFS": "host.ini"})
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    said = re.findall(r'^\[SPEECH\] (?:say|then) "(.*)"\r?$', run.text, re.M)
+    c.note(f"said {said}")
+    want = ["Speech on", "picture cannot be read", "Lovelock menu. Back to the game",
+            "Settings. Display, tab. Scale, choice", "Settings. ", "Back in the game",
+            "Lovelock menu", "Reference. edit, empty", "Reading menus aloud",
+            "Text. Display and sound",
+            "Back in the game", "Guide. ", "Back in the game"]
+    at = 0
+    for text in want:
+        found = next((i for i in range(at, len(said)) if text in said[i]), None)
+        c.need(found is not None, f"{text!r} was not said after {said[at - 1:at]}")
+        at = found + 1 if found is not None else at
+    c.need(said and "Back in the game" in said[-1], "something was said while off")
+    c.need("cannot be read:" not in run.text, "a page cannot be read")
+    c.need("no speech" not in run.text, "the real voice was tried")
+
+    off = quick_run(name + "_off", 16, [(13500, "key:F9"), (14000, "key:F9")], args)
+    common_boot_checks(c, off)
+    c.need("[SPEECH]" not in off.text, "speech left output while off")
+    return c, run
+
+
 def scenario_quick_slots(args, verbose):
     """Quick-save and quick-load: the state right after a load at each speed and
     paused, the unsaved-progress question, busy moments, the player's own save,
@@ -7839,6 +7885,7 @@ SCENARIOS = {
     "lovelock_menu": scenario_lovelock_menu,
     "auto_pause": scenario_auto_pause,
     "first_planet": scenario_first_planet,
+    "speech": scenario_speech,
     "screen_cards": scenario_screen_cards,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
