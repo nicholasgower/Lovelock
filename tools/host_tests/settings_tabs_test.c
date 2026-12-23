@@ -698,7 +698,8 @@ static void test_safe_mode(void)
         settings_goto(&g_ui, id);
         int res = s->type == HOST_TYPE_PATH && !s->restart_required ?
                   host_ui_set_text(&g_ui, (HostUiSettingId)id, "x") :
-                  key(s->type == HOST_TYPE_INT ? HOST_UI_KEY_LEFT : HOST_UI_KEY_ENTER);
+                  key(s->type != HOST_TYPE_INT ? HOST_UI_KEY_ENTER :
+                      g_ui.s[id].i > s->min ? HOST_UI_KEY_LEFT : HOST_UI_KEY_RIGHT);
         CHECKF(((res & HOST_UI_EVENT_CHANGED) != 0) == !s->restart_required,
                "%s: only live settings change", s->key);
         CHECKF(g_ui.mode == 0 && g_ui.s[id].session >= !s->restart_required,

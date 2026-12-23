@@ -314,9 +314,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     },
     [HOST_UI_SET_BACKUP_MAX_MB] = {
         .key = "backup_max_mb", .label = "Space for copies (MB)",
-        .help = "Backups and autosaves together may use this much.  Then the "
-                "oldest are removed first, but never the newest good one of a "
-                "planet.  0 = no limit.",
+        .help = "Most space for backups and autosaves.  The oldest go first, "
+                "never the newest good one.  0 = no limit.",
         .tab = HOST_TAB_SAVES, .type = HOST_TYPE_INT,
         .def = "0", .min = 0, .max = 10000, .step = 10,
         .env = "SIMEARTH_BACKUP_MAX_MB",

@@ -196,8 +196,9 @@ static const HostReferenceEntry g_entries[] = {
       "7 days.  Older ones are removed, but never the newest copy that can be "
       "loaded, and never your own saves.\n\n"
       "You can change these limits or turn copies off in the settings "
-      "({settings}), on the Saves tab.",
-      "undo restore copy safety clean up remove space disk", NULL,
+      "({settings}), on the Saves tab.  To clean up at once, give Remove old "
+      "backups and autosaves a key on the Shortcuts page.",
+      "undo restore copy safety clean up remove space disk", "clean_saves",
       "docs/AUTOSAVE.md; host_settings.c, save_backups; host_error.c, backup" },
     { "autosaves", HOST_REF_SAVES, "Autosaves",
       "Lovelock can save the planet by itself every few minutes, after a number "
