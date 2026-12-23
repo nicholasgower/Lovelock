@@ -219,6 +219,19 @@ int host_profile_select(int index, char *err, size_t errsz);
 int host_profile_create(const char *name, char *err, size_t errsz);
 int host_profile_delete(int index, char *err, size_t errsz);
 
+/* A profile from outside, such as an extension pack.  Its actions must exist, and
+ * its shortcuts must be usable, different from each other and no keys of the game,
+ * because nobody is asked about them one by one. */
+typedef struct HostShortcut { const char *id, *keys; } HostShortcut;
+/* 0, or -1 with a message in err; *at gets the entry it is about, or -1. */
+int host_profile_check(const char *name, const HostShortcut *list, int n, int *at,
+                       char *err, size_t errsz);
+/* Check, add it as a profile of the player's own and select it.  Actions that list
+ * does not name get their defaults.  Returns 1 if there is a profile of that name:
+ * it is selected and otherwise left alone. */
+int host_profile_add(const char *name, const HostShortcut *list, int n,
+                     char *err, size_t errsz);
+
 #ifdef __cplusplus
 }
 #endif
