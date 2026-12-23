@@ -112,6 +112,10 @@ After a host load, `138E` is cleared and the remembered file name `4B2D:5D84` is
 emptied, so Save Planet asks for a name.  A save restores the name, and with
 `SAVE_KEEP_UNSAVED`, or after a failure, also the flag.
 
+A save also belongs to the planet it was asked for.  The service numbers planets,
+counting every new planet and every load, and refuses a save when the number has
+changed since the request.
+
 Known limits:
 
 - The game's own Load leaves `138E` set after "discard changes".  The next

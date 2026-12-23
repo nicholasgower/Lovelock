@@ -83,6 +83,8 @@ static struct {
     struct { SaveTicket id; SaveOutcome out; } done[SAVE_HISTORY];
 
     Progress player, any;       /* since the player's save; since any save */
+    uint32_t planet_no;         /* changes with every new or loaded planet */
+    uint32_t asked_no;          /* the one the request was made for */
     int new_planet;             /* started; take both once it is set up */
 } g;
 
@@ -197,6 +199,7 @@ SaveTicket save_service_request(const SaveRequest *req)
     g.cmd = cmd;
     g.op = req->op;
     g.flags = req->flags;
+    g.asked_no = g.planet_no;
     strcpy(g.path, req->path);
     return g.id;
 }
@@ -242,6 +245,9 @@ const char *save_outcome_text(const SaveOutcome *o)
             return host_text("save.not_found", "There is no save here.");
         case SAVE_FAIL_BAD_FILE:
             return pla_load_error_text(o->file_errors);
+        case SAVE_FAIL_OTHER_PLANET:
+            return host_text("save.other_planet", "Not saved: another planet was "
+                             "started or loaded first.");
         case SAVE_FAIL_REFUSED:
             return host_text("save.refused", "Not saved: Lovelock does not "
                              "write to the original game folder.");
@@ -300,6 +306,10 @@ static void do_save(CPU *cpu)
 {
     uint8_t *name = cpu->mem + at(NAME_SEG, NAME_OFF), old_name[NAME_SIZE];
     uint8_t *flag = cpu->mem + at(DGROUP, D_UNSAVED), old_flag = *flag;
+    if (g.asked_no != g.planet_no) {
+        finish(SAVE_FAIL_OTHER_PLANET, 0, 0);
+        return;
+    }
     g.data = (uint8_t *)malloc(PLA_FILE_SIZE);
     if (!g.data) {
         finish(SAVE_FAIL_WRITE, 0, 0);
@@ -356,6 +366,7 @@ static void do_load(CPU *cpu)
      * loaded file or the previous planet's by accident. */
     name[0] = 0;
     *flag = 0;
+    g.planet_no++;
     if (ok) g.player = g.any = progress_now(cpu);
     else wr16(cpu, at(DGROUP, D_PLANET), 0);    /* do not run half a planet */
     finish(ok ? SAVE_OK : SAVE_FAIL_READ, 0, !ok);
@@ -472,7 +483,11 @@ static void watch(CPU *cpu, const char *fn)
     if (!strcmp(fn, "fn_1A821")) {
         if (stack_word(cpu, 1) == CS_SAVE_LOAD && is_saved_message(cpu))
             g.player = g.any = progress_now(cpu);
-    } else if (!strcmp(fn, "fn_094B3")) {       /* only after a good load */
+    } else if (!strcmp(fn, "fn_094B3")) {
+        /* The reader clears the old planet, and after a good load the event
+         * loop refreshes again. */
+        if (stack_word(cpu, 1) == CS_SAVE_LOAD || stack_word(cpu, 1) == CS_EVENT_LOOP)
+            g.planet_no++;
         if (stack_word(cpu, 1) == CS_EVENT_LOOP)
             g.player = g.any = progress_now(cpu);
     } else if (!strcmp(fn, "fn_03D4C")) {
@@ -480,6 +495,7 @@ static void watch(CPU *cpu, const char *fn)
         uint16_t cs = stack_word(cpu, 1);
         if (cs != CS_FILE_MENU && cs != CS_NEW_PLANET) return;
         g.new_planet = 1;
+        g.planet_no++;
         if (trace_enabled()) trace_log("[SERVICE] new planet\n");
     } else if (g.new_planet && !strcmp(fn, "fn_04CA4")) {
         if (stack_word(cpu, 1) != CS_MAIN_LOOP || !planet_running(cpu)) return;

@@ -444,6 +444,36 @@ static void test_queue(void)
           o.result == SAVE_FAIL_CANCELLED && !save_service_request(&r));
 }
 
+/* A save asked for one planet never writes another. */
+static void test_other_planet(void)
+{
+    static const struct { uint16_t cs; const char *fn; SaveResult want; } ev[] = {
+        { 0x0BA9, "fn_03D4C", SAVE_FAIL_OTHER_PLANET },     /* New Planet */
+        { 0x2E55, "fn_03D4C", SAVE_FAIL_OTHER_PLANET },     /* Random World */
+        { 0x048D, "fn_094B3", SAVE_FAIL_OTHER_PLANET },     /* loaded */
+        { 0x2E55, "fn_094B3", SAVE_FAIL_OTHER_PLANET },     /* load failed */
+        { 0x048D, "fn_03D4C", SAVE_OK },                    /* only a new age */
+    };
+    uint16_t v[4] = { 0, 0, 0, 0 };
+    SaveRequest r = { SAVE_OP_SAVE, 0, "a.pla", 0 };
+    SaveOutcome o;
+    setup();
+    CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK);
+    for (int i = 0; i < 5; i++) {
+        PlaMeta m;
+        SaveTicket t = save_service_request(&r);
+        CHECK(t != 0);
+        memcpy(g_cpu.mem + DG(0x6B5C) + 2, "Otherworld", 11);
+        enter(ev[i].cs, ev[i].fn, 4, v);
+        pass();
+        CHECKF(save_service_poll(t, &o) == SAVE_STATE_DONE && o.result == ev[i].want,
+               "event %d: result %d", i, o.result);
+        CHECK(pla_file_check("a.pla", &m) == 0 &&
+              !strcmp(m.name, o.result == SAVE_OK ? "Otherworld" : "Testworld"));
+    }
+    CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK);  /* asked anew */
+}
+
 /* What the player does in the game itself. */
 static void test_player(void)
 {
@@ -616,6 +646,7 @@ int main(void)
         test_save();
         test_load();
         test_queue();
+        test_other_planet();
         test_player();
         test_ui();
     }
