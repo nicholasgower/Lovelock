@@ -12,6 +12,7 @@
 #include "host_path.h"
 #include "pla_file.h"
 #include "save_paths.h"
+#include "save_sync.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -131,7 +132,7 @@ SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
     /* Probe the real file so a read-only save still fails the DOS open or
      * create, which is what brings up the guest's own error modal. */
     FILE *old = NULL;
-    if (kind != HOST_PATH_ABSENT && !(old = host_fopen(dest, "r+b")) &&
+    if (kind != HOST_PATH_ABSENT && !(old = host_fopen_wait(dest, "r+b")) &&
         !(kind == HOST_PATH_ERROR && errno == ENOENT && create)) {
         if (errno == EPERM) errno = EACCES;     /* EPERM is for a refusal */
         return NULL;
@@ -196,6 +197,11 @@ FILE *save_txn_file(SaveTxn *t)
     return t->f;
 }
 
+const char *save_txn_dest(const SaveTxn *t)
+{
+    return t->dest;
+}
+
 static void txn_publish(SaveTxn *t)
 {
     /* A longer old file may have left trailing bytes in the copy. */
@@ -221,7 +227,10 @@ static void txn_publish(SaveTxn *t)
         return;
     }
     if (!replace_file(t->temp, t->dest)) {
-        txn_fail(t, "cannot replace the destination");
+        char why[HOST_PATH_MAX + 200], text[HOST_PATH_MAX + 240];
+        save_write_problem(t->dest, errno, why, sizeof why);
+        snprintf(text, sizeof text, "cannot replace the destination: %s", why);
+        txn_fail(t, text);
         return;
     }
     t->temp[0] = 0;
@@ -253,7 +262,11 @@ long save_txn_write(SaveTxn *t, const void *data, size_t n)
     if (kill_now) _exit(9);
     t->written += put;
     if (put != n) {
-        txn_fail(t, "short write (disk full?)");
+        char dir[HOST_PATH_MAX], why[HOST_PATH_MAX + 200];
+        int gone = host_path_dir(t->dest, dir, sizeof dir) &&
+                   host_path_kind(dir) != HOST_PATH_DIR;
+        if (gone) save_write_problem(t->dest, 0, why, sizeof why);
+        txn_fail(t, gone ? why : "short write (disk full?)");
         return 0;
     }
     if ((size_t)pos <= t->covered && (size_t)pos + n > t->covered)
@@ -331,6 +344,7 @@ SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
                         SaveTxnBackupFn backup)
 { (void)dest; (void)game_dir; (void)create; (void)backup; return NULL; }
 FILE *save_txn_file(SaveTxn *t) { (void)t; return NULL; }
+const char *save_txn_dest(const SaveTxn *t) { (void)t; return ""; }
 long save_txn_write(SaveTxn *t, const void *data, size_t n)
 { (void)t; (void)data; (void)n; return 0; }
 SaveTxnResult save_txn_end(SaveTxn *t) { (void)t; return SAVE_TXN_UNUSED; }

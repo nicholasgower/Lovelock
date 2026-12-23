@@ -23,6 +23,8 @@
 #include "host/host_path.h"
 #include "host/save_backup.h"
 #include "host/save_paths.h"
+#include "host/save_sync.h"
+#include "host/pla_file.h"
 #include "host/save_txn.h"
 #include "host/host_error.h"
 #include "pit_timer.h"
@@ -2448,9 +2450,11 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
         tried = fallback[0] ? fallback : primary;
     }
     /* A failed open is only the game asking whether the file exists. */
-    if (is_create && !*out && errno != EPERM)   /* save_txn_begin() told why */
-        host_error_report(HOST_ERR_SAVE, tried, "Cannot write '%s'%s%s", tried,
-                          errno ? ": " : "", errno ? strerror(errno) : "");
+    if (is_create && !*out && errno != EPERM) { /* save_txn_begin() told why */
+        char why[HOST_PATH_MAX + 200];
+        save_write_problem(tried, errno, why, sizeof why);
+        host_error_report(HOST_ERR_SAVE, tried, "Cannot write '%s': %s", tried, why);
+    }
     g_failed_save_name[0] = 0;
     return 1;
 }
@@ -2466,6 +2470,72 @@ static void report_snapshot_failure(const char *name)
     const char *path = fallback[0] ? fallback : primary;
     host_error_report(HOST_ERR_SNAPSHOT, path, "Cannot write '%s'%s%s", path,
                       err ? ": " : "", err ? strerror(err) : "");
+}
+
+/* Say so when a sync program has left two versions of the player's planet. */
+static void report_sync_copies(const char *path)
+{
+    char text[2300];
+    if (save_copy_notice(path, text, sizeof text)) {
+        fprintf(stderr, "[SAVE] %s\n", text);
+        host_error_report(HOST_ERR_SYNC_COPY, path, "%s", text);
+    }
+}
+
+/* The game clears the running planet before it reads the file, so a save that is
+ * cut short, or that a sync program cannot deliver, would cost the player both.
+ * Read all of it first; an online-only file is then on the disk, too.  Returns f
+ * rewound, or NULL with f closed. */
+static FILE *check_planet_load(FILE *f, const char *path)
+{
+    static uint8_t data[PLA_FILE_SIZE + 1];
+    char why[HOST_PATH_MAX + 200];
+    const char *fault = getenv("SIMEARTH_SAVE_FAULT");
+    errno = 0;
+    size_t n = fread(data, 1, sizeof data, f);
+    int failed = ferror(f) || (fault && !strncmp(fault, "read", 4));
+    if (failed) {
+        save_read_problem(path, errno ? errno : EIO, why, sizeof why);
+    } else {
+        /* The game never reads past the end; old downloads can be padded. */
+        unsigned bad = pla_load_check(data, n > PLA_FILE_SIZE ? PLA_FILE_SIZE : n, NULL);
+        if (!bad && fseek(f, 0, SEEK_SET) == 0) return f;
+        snprintf(why, sizeof why, "%s", pla_load_error_text(bad));
+    }
+    fclose(f);
+    fprintf(stderr, "[LOAD] refused '%s': %s\n", path, why);
+    host_error_report(HOST_ERR_LOAD, path, "Cannot load '%s': %s", path, why);
+    return NULL;
+}
+
+/* A planet opened for reading.  Returns 0 if NAME is something else. */
+static int load_target_open(const char *name, FILE **out)
+{
+    int kind = 0;
+    char path[HOST_PATH_MAX];
+    int chosen = file_dialog_lookup_mapping(name, &kind, path, sizeof path);
+    if (chosen ? kind == FILE_DIALOG_KIND_SAVE : !has_pla_extension(name)) return 0;
+    if (chosen) {
+        *out = host_fopen_wait(path, "rb");
+        if (*out) setvbuf(*out, NULL, _IONBF, 0);
+        if (!*out) {
+            char why[HOST_PATH_MAX + 200];
+            save_read_problem(path, errno, why, sizeof why);
+            host_error_report(HOST_ERR_LOAD, path, "Cannot load '%s': %s", path, why);
+        }
+    } else {
+        char norm[GUEST_PATH_UTF8];
+        guest_path_utf8(name, norm, sizeof norm);
+        for (char *q = norm; *q; q++) if (*q == '\\') *q = '/';
+        snprintf(path, sizeof path, "%s", strip_dos_path(norm));
+        *out = open_game_file(name, "rb");
+    }
+    if (*out) *out = check_planet_load(*out, path);
+    if (*out) {
+        host_error_resolved(HOST_ERR_LOAD, path);
+        report_sync_copies(path);
+    }
+    return 1;
 }
 
 static void fh_attach_save(int h, SaveTxn *save, const char *name)
@@ -3187,7 +3257,8 @@ static void dos_int21_impl(CPU *cpu)
                 f = save ? save_txn_file(save) : NULL;
             } else {
                 if (access != 0) maybe_backup_pla_before_open(name, 0);
-                f = open_game_file(name, mode);
+                if (access != 0 || !load_target_open(name, &f))
+                    f = open_game_file(name, mode);
             }
             if (!f && access == 2) {
                 /* The guest opens its read-only resource files with DOS
@@ -3287,7 +3358,10 @@ static void dos_int21_impl(CPU *cpu)
                 put = (long)cnt;
             } else if (h >= 5 && h < MAXFH && g_fh_save[h]) {
                 put = save_txn_write(g_fh_save[h], cpu->mem + a, cnt);
+                int writing = g_fh[h] != NULL;
                 g_fh[h] = save_txn_file(g_fh_save[h]);
+                if (writing && !g_fh[h] && put)     /* it is complete */
+                    report_sync_copies(save_txn_dest(g_fh_save[h]));
             } else if (f) {
                 put = (long)fwrite(cpu->mem + a, 1, cnt, f);
             }

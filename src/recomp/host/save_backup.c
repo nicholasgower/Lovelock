@@ -4,6 +4,7 @@
 #endif
 #include "save_backup.h"
 #include "save_paths.h"
+#include "save_sync.h"
 #include "save_txn.h"
 
 #include <ctype.h>
@@ -87,9 +88,11 @@ int save_backup_make(const char *src, const char *game_dir,
         snprintf(err, err_n, "the backup folder's path is too long");
         return 0;
     }
-    FILE *in = host_fopen(src, "rb");
+    char reason[HOST_PATH_MAX + 200];
+    FILE *in = host_fopen_wait(src, "rb");
     if (!in) {
-        snprintf(err, err_n, "cannot read it (%s)", strerror(errno));
+        save_read_problem(src, errno, reason, sizeof reason);
+        snprintf(err, err_n, "cannot read it: %s", reason);
         return 0;
     }
     if (!save_dir_prepare(dir, game_dir, why, sizeof why)) {
@@ -111,7 +114,7 @@ int save_backup_make(const char *src, const char *game_dir,
     }
     int ok = out != NULL;
     if (ok) ok = copy_all(in, out, &size) && host_fsync(out);
-    int e = errno;
+    int e = errno, unread = ferror(in);
     if (out && fclose(out) != 0 && ok) { ok = 0; e = errno; }
     fclose(in);
     if (ok) {
@@ -121,7 +124,12 @@ int save_backup_make(const char *src, const char *game_dir,
     }
     if (!ok) {
         if (out) (void)host_remove(temp);
-        snprintf(err, err_n, "cannot write to '%s' (%s)", dir, strerror(e));
+        if (unread) {
+            save_read_problem(src, e, reason, sizeof reason);
+            snprintf(err, err_n, "cannot read it: %s", reason);
+        } else {
+            snprintf(err, err_n, "cannot write to '%s' (%s)", dir, strerror(e));
+        }
         return 0;
     }
     if (rec) {

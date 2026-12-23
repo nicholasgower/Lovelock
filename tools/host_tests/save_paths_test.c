@@ -3,6 +3,7 @@
  *
  * host-test-sources: src/recomp/host/host_path.c src/recomp/host/save_paths.c
  * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_txn.c
+ * host-test-sources: src/recomp/host/save_sync.c
  * host-test-sources: src/recomp/host/export_file.c src/recomp/host/pla_file.c
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_error.c
  */
@@ -371,7 +372,7 @@ static void test_name_rules(void)
     /* Temporary names are recognized, unique, and fit a long file name. */
     char two[HOST_PATH_MAX];
     CHECK(save_temp_name("d/a.pla", out, sizeof out) &&
-          strncmp(out, "d/a.pla.", 8) == 0);
+          strncmp(out, "d/~$a.pla.", 10) == 0);
     CHECK(save_temp_name("d/a.pla", two, sizeof two) && strcmp(out, two) != 0);
     CHECK(save_temp_name_pid(host_path_base(out)) == save_current_pid());
     CHECK(save_temp_name_pid("a.pla") == 0 && save_temp_name_pid("x.lvtmp") == 0 &&

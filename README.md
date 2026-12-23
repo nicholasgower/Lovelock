@@ -387,6 +387,9 @@ py -3.14 tools\save_format.py --selftest
 py -3.14 tools\conformance.py run --scenario all --check  # headless dosbox-automation, 98% scanline-aligned static-chrome gate
 ```
 
+For planets in a OneDrive, Dropbox or similar folder, see
+[docs/CLOUD_SAVES.md](docs/CLOUD_SAVES.md).
+
 See `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`, `docs/TESTING.md`,
 `docs/GUEST_ABI.md` and `docs/SAVE_FORMAT.md` for scenario details, runtime
 ABI/save-format contracts, real-window input/save/load/resize/close results,

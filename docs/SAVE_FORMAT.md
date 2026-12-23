@@ -126,8 +126,8 @@ the process ends while the modal is up, the close never happens.
 
 So the host does not wait for the close:
 
-1. The open or create makes `<name>.pla.<pid>-<n>.lvtmp` next to the
-   destination.  A read-only or missing-folder destination still fails the DOS
+1. The open or create makes `~$<name>.pla.<pid>-<n>.lvtmp` next to the
+   destination; most sync programs skip such names ([CLOUD_SAVES.md](CLOUD_SAVES.md)).  A read-only or missing-folder destination still fails the DOS
    call, which leads to the guest's own error box.
 2. The write that completes 40,987 contiguous bytes flushes and syncs the temp
    file, re-reads it to check size and signature, makes the normal backup, and
@@ -196,7 +196,8 @@ stores that yet; the backup's name alone does not tell.
 `temp` (temp file cannot be created), `short:N` (partial write at byte N),
 `full:N` (nothing written past byte N), `flush`, `publish` (rename fails) or
 `kill:N` (exit with code 9 at byte N).  `backup` makes the backup's copy fail half
-way and `backup-kill` exits there.  It is for tests only.
+way and `backup-kill` exits there.  `read` and `read-online` make a load fail,
+the second as for an online-only file.  It is for tests only.
 
 **Validator.**  `src/recomp/host/pla_file.c` applies the same errors as
 `tools/save_format.py` and reads the name, clock and scenario fields.
@@ -207,7 +208,11 @@ after the 22 saved bytes (`3B2D:FF53`).
 **Load check.**  `pla_load_check()` in the same file decides whether a save may be
 loaded.  It is separate, so the writer's own check does not become stricter.
 Callers read the file with `pla_file_read()`, check that buffer and load from it,
-so the file cannot change in between.  It refuses:
+so the file cannot change in between.  The game's own **Load** goes through
+`check_planet_load()` in `runtime16.c`.  It reads the whole file and applies the
+same rules before the guest gets the handle, except that bytes after the end are
+allowed there, because the game never reads them.  A refused load fails the DOS open
+and the running planet stays.  It refuses:
 
 | Problem | Why |
 |---|---|

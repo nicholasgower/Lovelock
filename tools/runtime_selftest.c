@@ -1473,6 +1473,10 @@ static void make_pla(uint8_t *p, const char *name, uint8_t fill)
     memset(p + PLA_NAME_OFFSET, 0, PLA_NAME_LEN);
     memcpy(p + PLA_NAME_OFFSET, name, strlen(name));
     memcpy(p + 0x41, "CITYMCRP", 8);
+    /* A timescale and a clock that the game accepts, see pla_load_check(). */
+    p[39156] = 1;
+    p[39157] = 0;
+    memset(p + 39810, 0, 14);
 }
 
 static int file_equals(const char *path, const uint8_t *data, size_t n)
@@ -1790,6 +1794,17 @@ static void test_atomic_saves(void)
         CHECK(save_bytes(h, g_pla_old, size) == size && dos_close_file(h) == 0);
         CHECK(GetFileAttributesA(odd) != INVALID_FILE_ATTRIBUTES);
         CHECK(dos_open_file(odd, 0, &h) == 0 && dos_close_file(h) == 0);
+        /* The game would clear its planet before it noticed a file cut short.
+         * It never sees bytes after the end, as in old padded downloads. */
+        CHECK(host_write_file("CUT.PLA", g_pla_old, size - 1));
+        CHECK(dos_open_file("CUT.PLA", 0, &h) != 0);
+        FILE *more = fopen("CUT.PLA", "wb");
+        CHECK(more && fwrite(g_pla_old, 1, size, more) == (size_t)size &&
+              fputs("padding", more) >= 0 && fclose(more) == 0);
+        CHECK(dos_open_file("CUT.PLA", 0, &h) == 0);
+        CHECK(dos_read_file(h, 0x0210, 4) == 4 &&
+              memcmp(g_mem + seg_off(0x2000, 0x0210), g_pla_old, 4) == 0);
+        CHECK(dos_close_file(h) == 0 && remove("CUT.PLA") == 0);
         CHECK(dos_delete_file(odd) == 0);
         CHECK(GetFileAttributesA(odd) == INVALID_FILE_ATTRIBUTES);
         char dir[HOST_PATH_MAX];

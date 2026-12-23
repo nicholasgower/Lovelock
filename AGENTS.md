@@ -219,7 +219,9 @@ add status history or counts here; put details in the topic doc.
 
 ## Runtime contracts to preserve
 
-- Guest file writes and deletes stay in the cwd.  Never touch the game directory.
+- Guest file writes and deletes stay in the cwd, except planets the player saves to
+  a folder of their choice, which may be a synced one (`docs/CLOUD_SAVES.md`).
+  Never touch the game directory.  Backups and autosaves stay out of that folder.
 - With no options set, behavior and saves stay authentic.  Enhancements are off
   by default and leave no output or state when off.
 - Guest code runs on one thread.  Interrupts and input are delivered at function

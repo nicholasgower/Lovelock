@@ -15,6 +15,9 @@
 #include <unistd.h>
 #endif
 
+/* Dropbox, OneDrive and Nextcloud leave out names that start like this
+ * (docs/CLOUD_SAVES.md). */
+#define TEMP_PREFIX     "~$"
 #define TEMP_SUFFIX     ".lvtmp"
 #define TEMP_BASE_MAX   200     /* of the 255 that file systems allow */
 #define NAME_MAX_BYTES  100
@@ -228,7 +231,7 @@ int save_temp_name(const char *dest, char *out, size_t n)
     static unsigned seq;
     const char *base = host_path_base(dest);
     size_t dir = (size_t)(base - dest), keep = cut_utf8(base, TEMP_BASE_MAX);
-    int len = snprintf(out, n, "%.*s%.*s.%ld-%u" TEMP_SUFFIX, (int)dir, dest,
+    int len = snprintf(out, n, "%.*s" TEMP_PREFIX "%.*s.%ld-%u" TEMP_SUFFIX, (int)dir, dest,
                        (int)keep, base, save_current_pid(), ++seq);
     if (len > 0 && (size_t)len < n) return 1;
     if (n) out[0] = 0;
@@ -236,7 +239,8 @@ int save_temp_name(const char *dest, char *out, size_t n)
     return 0;
 }
 
-/* Match "<anything>.<pid>-<n>.lvtmp". */
+/* Match "<anything>.<pid>-<n>.lvtmp": the prefix is newer than the rest, and the
+ * settings file does without it. */
 long save_temp_name_pid(const char *name)
 {
     size_t len = strlen(name), suffix = sizeof TEMP_SUFFIX - 1;

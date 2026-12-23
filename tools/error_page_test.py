@@ -323,6 +323,11 @@ class Suite:
             keys += [(16000, "1e61")]       # a
             mouse += saves.click_events(15000, *saves.SAVE_DIALOG_NAME)
             mouse += saves.click_events(17000, *saves.SAVE_DIALOG_SAVE)
+        copy = out / "\u5730\u7403 (conflicted copy 2024-03-01 093612).pla"
+        loads = what.startswith("load_")
+        if loads:
+            mouse = mouse[:-len(saves.drag_events(0, 0, 0, 0, 0))]
+            mouse += saves.drag_events(12800, 10, 8, *FILE_LOAD)
         env = {"SIMEARTH_WATCHDOG": "20",
                "SIMEARTH_KEY_SCRIPT": saves.keys_script(keys),
                "SIMEARTH_MOUSE_SCRIPT": saves.mouse_script(mouse),
@@ -331,12 +336,22 @@ class Suite:
         code = {"save": "save", "headless": "", "game_dir": "dialog-game-folder",
                 "backup": "backup", "no_folder": "save", "linked": "save",
                 "backup_refused": "backup", "backup_disk_full": "backup",
-                "dialog_failed": "dialog", "dialog_name": "dialog", "snapshot": "snapshot"}[what]
+                "dialog_failed": "dialog", "dialog_name": "dialog", "snapshot": "snapshot",
+                "held": "save", "copy": "sync-copy", "load_copy": "sync-copy"
+                }.get(what, "load")
         # What the player reads, beyond the title that goes with the code.
         cause = {"save": "\u5730\u7403.pla': short write",
                  "game_dir": "is in your original game folder",
                  "backup": "No backup of '\u5730\u7403.pla': cannot use",
-                 "no_folder": "Cannot write", "linked": "in your original game folder",
+                 "no_folder": f"the folder '{out / 'missing'}' is not available",
+                 "held": "another program, such as a sync program, is using the file",
+                 "copy": f"there is '{copy.name}'",
+                 "load_copy": "looks like a second version of '\u5730\u7403.pla'",
+                 "load_cut": "This save is incomplete",
+                 "load_online": "is stored online only and could not be downloaded",
+                 "load_unread": "Cannot load",
+                 "load_no_folder": f"the folder '{out / 'missing'}' is not available",
+                 "load_held": "another program, such as a sync program, is using the file", "linked": "in your original game folder",
                  "backup_refused": "in your original game folder",
                  "backup_disk_full": "cannot write to",
                  "dialog_failed": "scripted dialog error",
@@ -377,14 +392,38 @@ class Suite:
         env["SIMEARTH_FILE_DIALOG_SCRIPT"] = {
             "linked": "guest", "dialog_failed": "error",
             "dialog_name": "save:" + "x" * 4085}.get(what, f"save:{target}")
+        held = None
+        if what in ("copy", "held", "load_held"):
+            (copy if what == "copy" else target).write_bytes(b"old" * 9)
+        if what in ("load_copy", "load_cut", "load_online", "load_unread"):
+            target = copy if what == "load_copy" else target
+            (out / "\u5730\u7403.pla").write_bytes(b"old" * 9)
+            if what != "load_cut":
+                target.write_bytes(blank_planet())
+            fault = {"load_online": "read-online", "load_unread": "read"}.get(what)
+            if fault:
+                env["SIMEARTH_SAVE_FAULT"] = fault
+        if what == "load_no_folder":
+            target = out / "missing" / "mine.pla"
+        if what in ("held", "load_held"):
+            if os.name != "nt":
+                print(f"SKIP {c.name}: only Windows lets a program lock a file")
+                return
+            held = hold_open(target, read=what == "held")
+        if loads:
+            env["SIMEARTH_FILE_DIALOG_SCRIPT"] = f"open:{target}"
+        files = saves.dir_snapshot(out) if not held else {}
         before = saves.dir_snapshot(game)
-        reached = "[DOS] create" if what == "snapshot" else "[DIALOG] save writer entry"
+        reached = "[DOS] create" if what == "snapshot" else \
+            "[DIALOG] load chosen" if loads else "[DIALOG] save writer entry"
         for _ in range(2):
             c.run(["--game-dir", str(game)], None, **env)
             # The clicks come at fixed times, so a busy machine can miss the menu.
             if reached in c.text or c.rc != WATCHDOG:
                 break           # reached it, or stopped early: a real failure
             print(f"NOTE {c.name}: the script never reached File > Save")
+        if held:
+            release(held)
         if code:
             c.page(code, WATCHDOG, boots=1)
             c.expect("action copy result=0" in c.text, "details not copied")
@@ -394,10 +433,50 @@ class Suite:
             c.expect(c.rc == WATCHDOG and "[SAVE] failed" in c.text, f"exit {c.rc}")
             c.expect("page_open" not in c.text, "a page was shown")
         c.expect(saves.dir_snapshot(game) == before, "the game folder changed")
-        if what.startswith("backup"):
+        if loads:       # nothing on the disk changed, and a planet is running
+            c.expect(held or saves.dir_snapshot(out) == files, "a save changed")
+            data = (c.dir / "work" / "dgroup.bin").read_bytes()
+            c.expect(data[0xABE] != 0, "the running planet is gone")
+        elif what == "copy":
+            c.expect(target.stat().st_size == saves.SAVE_SIZE, "not saved")
+            c.expect(copy.read_bytes() == b"old" * 9, "the other version changed")
+        elif what == "held":
+            c.expect(target.read_bytes() == b"old" * 9, "the old save changed")
+            c.expect([p.name for p in out.iterdir()] == [target.name], "files left behind")
+        elif what.startswith("backup"):
             c.expect(target.stat().st_size == saves.SAVE_SIZE, "save did not go on")
         else:
             c.expect(not target.exists(), "a file was left behind")
+
+
+FILE_LOAD = (50, 42)
+
+
+def blank_planet() -> bytes:
+    """The smallest thing the game loads: a timescale, a signature and zeros."""
+    data = bytearray(saves.SAVE_SIZE)
+    data[0x41:0x49] = b"CITYMCRP"
+    data[39156:39158] = (1).to_bytes(2, "little")
+    data[39810:39812] = (4).to_bytes(2, "little")
+    return bytes(data)
+
+
+def hold_open(path: Path, read: bool):
+    """Open a file as a sync program does: others may read and write it, or
+    nothing at all, but not replace it."""
+    import ctypes
+    from ctypes import wintypes
+    create = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
+    create.restype = wintypes.HANDLE
+    h = create(str(path), 0x80000000, 3 if read else 0, None, 3, 0, None)
+    assert h != wintypes.HANDLE(-1).value, ctypes.get_last_error()
+    return h
+
+
+def release(handle) -> None:
+    import ctypes
+    from ctypes import wintypes
+    ctypes.WinDLL("kernel32").CloseHandle(wintypes.HANDLE(handle))
 
 
 def read_ppm(path: Path) -> tuple[int, int, bytes]:
@@ -436,7 +515,9 @@ CASES = {
                "prefs_in_game_dir", "prefs_unknown", "code_page_folder",
                "foreign_letters"],
     "playing": ["save", "headless", "game_dir", "backup", "no_folder", "linked",
-                "backup_refused", "backup_disk_full", "dialog_failed", "dialog_name", "snapshot"],
+                "backup_refused", "backup_disk_full", "dialog_failed", "dialog_name", "held", "copy",
+                "load_copy", "load_cut", "load_online", "load_unread", "load_no_folder",
+                "load_held", "snapshot"],
 }
 
 
