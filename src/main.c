@@ -3770,14 +3770,26 @@ static int win32_immediate_ascii(WPARAM wp, uint8_t *ascii)
     }
 }
 
+/* Keys held by SIMEARTH_UI_SCRIPT.  Once a script presses a key, only these
+ * count: GetKeyState() can return what is held on the real keyboard, even in a
+ * run without a window. */
+static BYTE g_win_script_state[256];
+static int g_win_script_keys;
+
+static int win32_key_down(int vk)
+{
+    return g_win_script_keys ? (g_win_script_state[vk] & 0x80) != 0
+                             : (GetKeyState(vk) & 0x8000) != 0;
+}
+
 /* Fallback only when WM_CHAR/WM_SYSCHAR does not arrive for a key (e.g. a
  * dead key or synthetic keydown): produce the basic US/shift/caps letter or
  * digit so no printable key is silently dropped. */
 static uint8_t win32_fallback_ascii(WPARAM wp)
 {
     unsigned vk = (unsigned)wp;
-    int shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-    int caps = (GetKeyState(VK_CAPITAL) & 1) != 0;
+    int shift = win32_key_down(VK_SHIFT);
+    int caps = !g_win_script_keys && (GetKeyState(VK_CAPITAL) & 1) != 0;
     if (vk >= 'A' && vk <= 'Z') {
         uint8_t c = (uint8_t)vk;
         if (!(shift ^ caps)) c = (uint8_t)(c - 'A' + 'a');
@@ -3867,9 +3879,9 @@ static int win32_overlay_mouse(HWND hwnd, HwMouseType type, int x, int y,
 
 static unsigned win32_host_ui_mods(void)
 {
-    return ((GetKeyState(VK_SHIFT) & 0x8000) ? HOST_UI_MOD_SHIFT : 0) |
-           ((GetKeyState(VK_CONTROL) & 0x8000) ? HOST_UI_MOD_CTRL : 0) |
-           ((GetKeyState(VK_MENU) & 0x8000) ? HOST_UI_MOD_ALT : 0);
+    return (win32_key_down(VK_SHIFT) ? HOST_UI_MOD_SHIFT : 0) |
+           (win32_key_down(VK_CONTROL) ? HOST_UI_MOD_CTRL : 0) |
+           (win32_key_down(VK_MENU) ? HOST_UI_MOD_ALT : 0);
 }
 
 static HostUiKey win32_host_ui_key(WPARAM wp, unsigned mods)
@@ -4218,7 +4230,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 }
 
 /* SIMEARTH_UI_SCRIPT press/down/up: hand ui_wndproc the messages Windows would
- * send.  The key state set here is private to this thread. */
+ * send. */
 static void ui_script_native_key(const char *name, int down)
 {
     static const struct { const char *name; UINT vk; int ext; } keys[] = {
@@ -4230,7 +4242,7 @@ static void ui_script_native_key(const char *name, int down)
         { "DOWN", VK_DOWN, 1 }, { "HOME", VK_HOME, 1 }, { "END", VK_END, 1 },
         { "INSERT", VK_INSERT, 1 }, { "DELETE", VK_DELETE, 1 },
     };
-    static BYTE state[256];
+    BYTE *state = g_win_script_state;
     UINT vk = name[1] ? 0 : (UINT)(unsigned char)name[0];
     int ext = 0;
     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
@@ -4240,7 +4252,7 @@ static void ui_script_native_key(const char *name, int down)
     if (!vk) return;
     int was = (state[vk] & 0x80) != 0;
     state[vk] = down ? 0x80 : 0;
-    SetKeyboardState(state);
+    g_win_script_keys = 1;
     if (trace_enabled())
         trace_log("[UI] native %s %s\n", down ? "down" : "up", name);
     UINT scan = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);
