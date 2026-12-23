@@ -5159,6 +5159,61 @@ def scenario_open_files(args, verbose):
     c.need("[OPEN] other_start" in run.text and
            "Loaded: mars.pla (Random World)" in osd_texts(run),
            f"not handed over: {osd_texts(run)}")
+def scenario_extension_packs(args, verbose):
+    """The sample pack in the F9 menu, next to a broken one: turn it on, take over its
+    shortcuts and picture, and find all that again after a new start."""
+    import overlay_rows
+    c = Checker("extension_packs", verbose)
+    base = ROOT / "work" / "playtest"
+    sample = ROOT / "extras" / "extensions" / "evening"
+    files = ("host.ini", "host.shortcuts.ini")
+
+    def go(name, seconds, ui, prepare=None):
+        run = quick_run(name, seconds, ui, args, prepare=prepare,
+                        extra={"SIMEARTH_PREFS": str(base / name / "host.ini")})
+        common_boot_checks(c, run)
+        return run
+
+    def packs(d):
+        shutil.copytree(sample, d / "extensions" / "evening")
+        (d / "extensions" / "broken").mkdir()
+        (d / "extensions" / "broken" / "pack.ini").write_text(
+            "format = 1\nname = X\nversion = 1\nauthor = X\ncapabilities = guide\n"
+            "guide = ../../secret.txt\n")
+
+    keys = [*overlay_rows.menu_keys("packs"), "DOWN", "ENTER",  # evening: on
+            "LEFT", "LEFT", "ENTER", "LEFT", "ENTER"]           # picture, shortcuts
+    ui = [(13500 + 40 * i, f"key:{k}") for i, k in enumerate(keys)]
+    ui += [(14900, "snap:page"), (15000, "key:F9"), (15500, "press:Ctrl+F11")]
+    run = go("extension_packs", 18, ui, packs)
+    c.need("[PACK] 'broken' cannot be used: pack.ini, line 6:" in run.text,
+           "no reason for the broken pack")
+    c.need("[PACK] 'evening'" not in run.text.split("[UI]", 1)[0], "a new pack was not off")
+    ini = {f: (run.run_dir / f).read_text(encoding="utf-8")
+           if (run.run_dir / f).is_file() else "" for f in files}
+    lines = [x for x in ini["host.ini"].splitlines()
+             if x.startswith(("extensions", "display_"))]
+    c.need(len(lines) == 3 and "display_filter = crt" in lines and
+           "display_aspect = 4:3" in lines and
+           any(re.fullmatch(r"extensions = evening:[0-9a-f]{8}", x) for x in lines),
+           f"settings {lines}")
+    c.need("profile = Evening" in ini["host.shortcuts.ini"], "the profile is not in use")
+    saved = "Saved: Slot 1 (Random World)"
+    c.need(osd_texts(run) == [saved], f"the pack's shortcut: {osd_texts(run)}")
+
+    def again(d):
+        packs(d)
+        for f in files:
+            (d / f).write_text(ini[f], encoding="utf-8")
+    run = go("extension_packs_again", 17, [
+        (13500, "press:Ctrl+F2"), (13600, "str:sample"), (13900, "snap:topic"),
+        (14000, "key:F9"), (15000, "press:Ctrl+F11")], again)
+    c.need("[PACK] 'evening' is on" in run.text, "off after a new start")
+    c.need(osd_texts(run) == [saved], f"after a new start: {osd_texts(run)}")
+
+    run = go("extension_packs_none", 14, [])
+    c.need("[PACK]" not in run.text and not (run.run_dir / "extensions").exists(),
+           "something happened without packs")
     return c, run
 
 
@@ -7361,6 +7416,7 @@ SCENARIOS = {
     "autosaves": scenario_autosaves,
     "save_manager": scenario_save_manager,
     "open_files": scenario_open_files,
+    "extension_packs": scenario_extension_packs,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
     "auto_pause": scenario_auto_pause,
