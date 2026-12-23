@@ -4458,6 +4458,19 @@ def scenario_ask_before_close(args, verbose):
     c.need(len(old) == 1 and own.is_file() and
            old[0].read_bytes() != own.read_bytes(), f"named: backups {old}")
 
+    # A name without .pla never replaces a .pla file unasked.
+    def mars(d):
+        (d / "mars.pla").write_bytes(b"old")
+    ui = [(14000, "close"), (14400, "key:TAB"), (14500, "key:ENTER")]
+    for name, script, rc in (("cancel", "save:mars;cancel", 3),
+                             ("replace", "save:mars;save:mars.pla", 0)):
+        run = quick_run(f"ask_before_close_{name}", 18, ui, args, prepare=mars,
+                        extra={**ask, "SIMEARTH_FILE_DIALOG_SCRIPT": script})
+        common_boot_checks(c, run, expect_rc=(rc,))
+        c.need("mars.pla' exists; asking again" in run.text, f"{name}: not asked")
+        size = (run.run_dir / "mars.pla").stat().st_size
+        c.need(size == (3 if rc else 40987), f"{name}: mars.pla has {size} bytes")
+
     # 3. A full disk keeps the game open; the system may still end it while the
     # question is up.
     ui = [(14000, "close"), (14400, "key:TAB"), (14500, "key:ENTER"),
