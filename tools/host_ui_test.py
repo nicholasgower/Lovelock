@@ -640,6 +640,10 @@ class BootSuite:
         def script(start: int, *events: str) -> str:
             return ";".join(f"{start + 60 * i}:{e}" for i, e in enumerate(events))
 
+        # Any hold selects the script clock, so keys 60 ms apart never arrive
+        # in one poll on a busy host.
+        env = {**env, "SIMEARTH_SCRIPT_HOLDS": "850:window:7"}
+
         def run(name: str, events: list[str], want: list[str],
                 body: str = "# c\n") -> tuple[dict, list[str]]:
             r = self.run(name, g, prefs_body=body, env_extra=env, seconds=5,
@@ -827,6 +831,30 @@ class BootSuite:
         if saved.read_text(encoding="ascii") != "version = 9\n":
             fails.append("the file changed")
         self.check("newer_shortcuts_file", fails)
+
+        # A stall makes three keys overdue at once.  On the script clock they
+        # still arrive one by one, and each hold is reached and reported.
+        r = self.run("script_stall", g, seconds=4, env_extra={
+            **env, "SIMEARTH_SCRIPT_HOLDS": "1100:window:7;1500:window:26;1900:window:1",
+            "SIMEARTH_KEY_SCRIPT": "1200:1c0d;1600:1c0d;2000:1c0d"},
+            ui_script="1000:stall:2500")
+        fails = []
+        times = [int(t) for t in re.findall(r"key 1C0D at (\d+) ms", r["text"])]
+        if len(times) != 3 or any(not 0 <= t - w < 100
+                                  for t, w in zip(times, (1200, 1600, 2000))):
+            fails.append(f"keys at {times} ms of script time")
+        held = re.findall(r"^\[SCRIPT\] hold (\S+) \d+ms", r["text"], re.M)
+        if held != ["window:7", "window:26", "window:1"]:
+            fails.append(f"holds {held}")
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        self.check("script_clock_after_stall", fails)
+
+        r = self.run("script_bad_hold", g, env_extra={
+            **env, "SIMEARTH_SCRIPT_HOLDS": "1100:windw:7"})
+        self.check("script_bad_hold", [] if r["rc"] == 2 and
+                   "bad script hold '1100:windw:7'" in r["text"] else
+                   [f"exit {r['rc']}: {r['text'][-200:]}"])
 
         # SIMEARTH_KEYS goes straight to the guest, host shortcut keys too.
         r = self.run("scripted_keys", g, seconds=4, env_extra={
