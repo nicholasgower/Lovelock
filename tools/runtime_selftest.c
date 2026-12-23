@@ -34,8 +34,10 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #endif
+#include "recomp/host/host_path.h"
 #include "recomp/cpu.h"
 #include "recomp/runtime16.h"
+#include "recomp/audio_mixer.h"
 #include "recomp/enhancements.h"
 #include "recomp/crash_report.h"
 #include "recomp/file_dialog.h"
@@ -49,6 +51,14 @@
 #include "recomp/keymap.h"
 #include "recomp/bios_font.h"
 #include "recomp_symbols.h"
+#include <time.h>
+#ifdef _WIN32
+#include <sys/utime.h>
+#define utimbuf _utimbuf
+#define utime _utime
+#else
+#include <utime.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -286,7 +296,7 @@ int recomp_dispatch(CPU *cpu, unsigned seg, unsigned off)
 static int g_spk_calls;
 static int g_spk_on;
 static unsigned g_spk_freq;
-static int g_master_mute_state;
+static unsigned g_mute_source_state;
 static int g_master_mute_calls;
 static float g_master_gain_state = 1.0f;
 void audio_set_speaker(int on, unsigned freq)
@@ -296,12 +306,18 @@ void audio_set_speaker(int on, unsigned freq)
     g_spk_freq = freq;
 }
 void audio_set_master_volume(float gain) { g_master_gain_state = gain; }
-void audio_set_master_mute(int mute)
+void audio_set_mute_source(unsigned source, int on)
 {
     g_master_mute_calls++;
-    g_master_mute_state = mute ? 1 : 0;
+    g_mute_source_state = on ? g_mute_source_state | source
+                             : g_mute_source_state & ~source;
 }
-int audio_get_master_mute(void) { return g_master_mute_state; }
+unsigned audio_mute_sources(void) { return g_mute_source_state; }
+void audio_set_master_mute(int mute)
+{
+    audio_set_mute_source(AUDIO_MUTE_USER, mute);
+}
+int audio_get_master_mute(void) { return (g_mute_source_state & AUDIO_MUTE_USER) != 0; }
 static int g_reference_synth;
 void audio_set_reference_synth(int on) { g_reference_synth = on; }
 int audio_get_reference_synth(void) { return g_reference_synth; }
@@ -1511,6 +1527,14 @@ static FileDialogResult fixed_path_provider(void *user,
     return FILE_DIALOG_RESULT_CHOSEN;
 }
 
+/* Set a file's time to two days ago. */
+static void make_old(const char *path)
+{
+    struct utimbuf t;
+    t.actime = t.modtime = time(NULL) - 2 * 24 * 60 * 60;
+    CHECK(utime(path, &t) == 0);
+}
+
 static void test_atomic_saves(void)
 {
     const char *dos = "C:\\ATOM.PLA", *disk = "ATOM.PLA";
@@ -1722,6 +1746,12 @@ static void test_atomic_saves(void)
         CHECK(host_write_file(own, "x", 1) && host_write_file(live, "x", 1));
         CHECK(host_write_file("C.pla.2147480000-1.lvtmp", "x", 1));
         CHECK(host_write_file("notes.lvtmp", "x", 1));
+        /* Recent ones may be another computer's; old ones go. */
+        CHECK(save_txn_sweep_stale(".") == 0);
+        make_old(own);
+        make_old(live);
+        make_old("C.pla.2147480000-1.lvtmp");
+        make_old("notes.lvtmp");
         CHECK(save_txn_sweep_stale(".") == 2);
         CHECK(!host_file_exists(own) && host_file_exists(live) &&
               !host_file_exists("C.pla.2147480000-1.lvtmp") &&
@@ -1729,6 +1759,44 @@ static void test_atomic_saves(void)
         remove(live);
         remove("notes.lvtmp");
     }
+
+    /* A plain name that a folder link takes into the game folder. */
+    {
+        const char *game = sim_runtime_game_dir();
+        char leaked[600];
+        snprintf(leaked, sizeof leaked, "%s/LEAK.PLA", game);
+#ifdef _WIN32
+        char cmd[700];
+        snprintf(cmd, sizeof cmd, "cmd /c mklink /J glink \"%s\" >nul", game);
+        CHECK(system(cmd) == 0);
+#else
+        CHECK(symlink(game, "glink") == 0);
+#endif
+        CHECK(dos_create_file("glink\\LEAK.PLA", &h) != 0);
+        CHECK(!host_file_exists(leaked) && !host_file_exists("LEAK.PLA"));
+#ifdef _WIN32
+        CHECK(RemoveDirectoryA("glink"));
+#else
+        CHECK(unlink("glink") == 0);
+#endif
+    }
+
+#ifdef _WIN32
+    /* Two bytes that are both text in the system code page and valid UTF-8, such
+     * as one Chinese character, are the former when the guest supplies them. */
+    if (GetACP() == 1252 || GetACP() == 936) {
+        const char *odd = "\xCD\xA8.PLA";
+        CHECK(dos_create_file(odd, &h) == 0);
+        CHECK(save_bytes(h, g_pla_old, size) == size && dos_close_file(h) == 0);
+        CHECK(GetFileAttributesA(odd) != INVALID_FILE_ATTRIBUTES);
+        CHECK(dos_open_file(odd, 0, &h) == 0 && dos_close_file(h) == 0);
+        CHECK(dos_delete_file(odd) == 0);
+        CHECK(GetFileAttributesA(odd) == INVALID_FILE_ATTRIBUTES);
+        char dir[HOST_PATH_MAX];
+        CHECK(host_path_from_native("\xCD\xA8", dir, sizeof dir) &&
+              strlen(dir) == (GetACP() == 936 ? 3u : 4u));
+    }
+#endif
 
     /* Other files are still written in place, even with a fault set. */
     set_env("SIMEARTH_SAVE_FAULT", "full:0");
@@ -3540,7 +3608,7 @@ static void test_enhancements_hook_layer(void)
     memset(g_enh_last, 0, sizeof g_enh_last);
     memset(g_enh_file_ops, 0, sizeof g_enh_file_ops);
     g_enh_last_path[0] = '\0';
-    g_master_mute_state = 0;
+    g_mute_source_state = 0;
     g_master_mute_calls = 0;
     CHECK(!enhancements_enabled());
     CHECK(enhancements_hook_count() == 0);
@@ -3566,7 +3634,7 @@ static void test_enhancements_hook_layer(void)
                                    SIMEARTH_SYM_MZ_ENTRY_LIFTED_NAME) == 0);
     CHECK(enhancements_total_dispatches() == 0);
     CHECK(enhancements_total_hook_fires() == 0);
-    CHECK(g_master_mute_calls == 0 && g_master_mute_state == 0);
+    CHECK(g_master_mute_calls == 0 && audio_mute_sources() == 0);
 
     /* Spec validation and feature-name normalization. */
     CHECK(enhancements_check_spec("") == 0);
@@ -3802,23 +3870,46 @@ static void test_enhancements_hook_layer(void)
     CHECK(enhancements_feature_enabled("mute_focus"));
     CHECK(!enhancements_feature_enabled("guest-trace"));
     enhancements_dispatch_focus(&g_cpu, 0);
-    CHECK(g_master_mute_state == 1);
+    CHECK(audio_mute_sources() != 0);
     {
         int calls = g_master_mute_calls;
         enhancements_dispatch_focus(&g_cpu, 0);
         CHECK(g_master_mute_calls == calls); /* duplicate loss is inert */
     }
     enhancements_dispatch_focus(&g_cpu, 1);
-    CHECK(g_master_mute_state == 0);
+    CHECK(audio_mute_sources() == 0);
     CHECK(enhancements_hook_fires("mute-focus") == 3);
     audio_set_master_mute(1); /* user-muted baseline stays muted on refocus */
     enhancements_dispatch_focus(&g_cpu, 0);
-    CHECK(g_master_mute_state == 1);
+    CHECK(audio_mute_sources() != 0);
     enhancements_dispatch_focus(&g_cpu, 1);
-    CHECK(g_master_mute_state == 1);
+    CHECK(audio_mute_sources() != 0);
     audio_set_master_mute(0);
     CHECK(enhancements_event_fires(ENH_EVENT_INPUT_FOCUS) == 5);
+    /* A mute changed while unfocused is kept, and unmuting stays silent (#69). */
+    enhancements_dispatch_focus(&g_cpu, 0);
+    audio_set_master_mute(1);
+    enhancements_dispatch_focus(&g_cpu, 1);
+    CHECK(audio_get_master_mute() == 1);
+    enhancements_dispatch_focus(&g_cpu, 0);
+    audio_set_master_mute(0);
+    CHECK(audio_mute_sources() != 0);
+    enhancements_dispatch_focus(&g_cpu, 1);
+    CHECK(audio_get_master_mute() == 0);
+    CHECK(audio_mute_sources() == 0);
+    /* A minimized window stays silent through every focus change. */
+    enhancements_dispatch_focus(&g_cpu, 0);
+    audio_set_mute_source(AUDIO_MUTE_MINIMIZED, 1);
+    enhancements_dispatch_focus(&g_cpu, 1);
+    CHECK(audio_mute_sources() == AUDIO_MUTE_MINIMIZED);
+    enhancements_dispatch_focus(&g_cpu, 0);
+    audio_set_mute_source(AUDIO_MUTE_MINIMIZED, 0);
+    CHECK(audio_mute_sources() == AUDIO_MUTE_FOCUS);
+    /* Turning the feature off while unfocused clears only its own source. */
+    audio_set_master_mute(1);
     enhancements_reset();
+    CHECK(audio_mute_sources() == AUDIO_MUTE_USER);
+    audio_set_master_mute(0);
 
     /* reference-audio selects the synth variant and clears it on reset. */
     CHECK(g_reference_synth == 0);
@@ -3896,7 +3987,7 @@ static void test_enhancements_hook_layer(void)
     g_master_mute_calls = 0;
     enhancements_dispatch_focus(&g_cpu, 0);
     CHECK(!enhancements_enabled());
-    CHECK(g_master_mute_calls == 0 && g_master_mute_state == 0);
+    CHECK(g_master_mute_calls == 0 && audio_mute_sources() == 0);
     CHECK(enhancements_hook_count() == 0);
     CHECK(enhancements_guest_enter(&g_cpu,
                                    SIMEARTH_SYM_MZ_ENTRY_LIFTED_NAME) == 0);
@@ -4433,6 +4524,43 @@ static void test_main_loop_hooks(void)
     mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), saved);
 }
 
+/* INT 21h/4Ch with this exit code: did it print the lifted call trace? */
+static int exit_prints_trace(uint8_t code)
+{
+    static char text[65536];
+    size_t n = 0;
+    fflush(stderr);
+#ifdef _WIN32
+    int old = _dup(_fileno(stderr));
+#else
+    int old = dup(fileno(stderr));
+#endif
+    if (old < 0 || !freopen("exit_trace.txt", "wb", stderr)) return -1;
+    g_cpu.ax = (uint16_t)(0x4C00 | code);
+    call_int(0x21);
+    g_cpu.halted = 0;
+    fflush(stderr);
+#ifdef _WIN32
+    _dup2(old, _fileno(stderr));
+    _close(old);
+#else
+    dup2(old, fileno(stderr));
+    close(old);
+#endif
+    if (!host_read_file("exit_trace.txt", (uint8_t *)text, sizeof text - 1, &n))
+        return -1;
+    text[n] = '\0';
+    CHECK(strstr(text, "[DOS] terminate (4C) code=") != NULL);
+    return strstr(text, "[trace] dos terminate: last ") != NULL;
+}
+
+/* A normal quit stays short; after an error the trace is there. */
+static void test_exit_trace(void)
+{
+    CHECK(exit_prints_trace(0) == 0);
+    CHECK(exit_prints_trace(5) == 1);
+}
+
 int main(void)
 {
     const char *mz_path = "selftest.rom";
@@ -4478,6 +4606,7 @@ int main(void)
     test_smc_exec8();
     test_tail_trampoline();
     test_main_loop_hooks();
+    test_exit_trace();
 
     {
         const char *game_dir = getenv("RUNTIME_SELFTEST_GAME_DIR");

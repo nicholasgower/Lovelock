@@ -19,14 +19,17 @@
 #include "recomp/host/host_actions.h"
 #include "recomp/audio_mixer.h"
 #include "recomp/host/host_clipboard.h"
+#include "recomp/host/page_reference.h"
 #include "recomp/host/page_shortcuts.h"
+#include "recomp/host/reference_entries.h"
 #include "recomp/host/screenshot.h"
+#include "recomp/host/host_path.h"
+#include "recomp/host/save_txn.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/guest_speed.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
-#include "recomp/host/save_txn.h"
 #include "recomp/host/script_clock.h"
 #include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
@@ -39,7 +42,6 @@
 #include "recomp/host/game_files.h"
 #include "recomp/host/host_dirs.h"
 #include "recomp/host/host_error.h"
-#include "recomp/host/host_text.h"
 #include "recomp/host/page_error.h"
 #include "recomp/host/page_setup.h"
 #include "recomp/host/save_import.h"
@@ -145,6 +147,8 @@ static int g_host_fullscreen_start = 0;
 /* Host screenshot actions: F12, Ctrl+F12 and Shift+F12. */
 enum UiShotAction { UI_SHOT_NONE = 0, UI_SHOT_SAVE, UI_SHOT_COPY, UI_SHOT_REVEAL };
 static enum UiShotAction g_ui_screenshot_req = UI_SHOT_NONE;
+#define UI_ACTION_REFERENCE "reference"     /* as in g_ui_actions */
+static int g_ui_reference_req;          /* open the reference page */
 static ScreenshotFormat g_host_screenshot_format = SCREENSHOT_PNG;
 
 enum HostSoundMode {
@@ -674,6 +678,7 @@ static HostPresentView ui_present_view(int cw, int ch, int fullscreen)
 
 #ifdef SIMEARTH_USE_SDL2
 static SDL_Window *g_sdl_win;
+static Uint32 g_sdl_win_ms;         /* SDL_GetTicks() when it opened */
 static SDL_Renderer *g_sdl_ren;
 static SDL_Texture *g_sdl_tex;
 static SDL_Cursor *g_sdl_blank_cursor;
@@ -1490,7 +1495,7 @@ static int g_ui_key_taken;
  * otherwise only if a host shortcut or a HUD page took it. */
 static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
 {
-    static HostBinding spent;   /* last key a capture took */
+    static HostBinding spent;   /* taken by a capture, or opened a page */
     g_ui_key_taken = 1;
     if (!repeat) spent.kind = HOST_BIND_NONE;
     if (host_capture()->state != HOST_CAPTURE_OFF) {
@@ -1499,12 +1504,19 @@ static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
         host_pages_invalidate(host_ui_pages(&g_host_ui));
         return 1;
     }
-    /* Still held after the capture ended: the page must not see it. */
+    /* Still held after that: the page must not see it. */
     if (repeat && spent.kind == b.kind && spent.code == b.code &&
         b.kind != HOST_BIND_NONE) return 1;
     if (host_ui_is_open(&g_host_ui)) {
         /* The overlay shortcut also closes, unless a page can use the key. */
         int i = host_actions_match(b);
+        HostPages *pages = host_ui_pages(&g_host_ui);
+        if (i >= 0 && i == host_action_find(UI_ACTION_REFERENCE) &&
+            key == HOST_UI_KEY_NONE && !host_binding_types(b) &&
+            host_pages_is_open(pages, HOST_PAGE_REFERENCE)) {
+            if (!repeat) host_pages_close(pages, HOST_PAGE_REFERENCE);
+            return 1;
+        }
         int toggle = i >= 0 && i == host_action_find(HOST_ACTION_OVERLAY) &&
                      !host_binding_types(b) &&
                      (key == HOST_UI_KEY_NONE || key == HOST_UI_KEY_F9);
@@ -1516,7 +1528,13 @@ static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
             host_ui_key_event_mods(&g_host_ui, key, b.mods);
         return 1;
     }
-    if (host_actions_key(b, 1, repeat)) return 1;
+    if (host_actions_key(b, 1, repeat)) {
+        if (g_ui_reference_req)
+            host_pages_open(host_ui_pages(&g_host_ui), HOST_PAGE_REFERENCE);
+        g_ui_reference_req = 0;
+        if (host_ui_is_open(&g_host_ui)) spent = b;
+        return 1;
+    }
     g_ui_key_taken = 0;
     if (key == HOST_UI_KEY_F9) return 0;    /* unassigned: an ordinary key */
     return !repeat && host_ui_key_event_mods(&g_host_ui, key, b.mods) !=
@@ -1918,6 +1936,12 @@ static void ui_host_ui_meters(void *user, AudioMeters *out)
     audio_get_meters(out);
 }
 
+static unsigned ui_host_ui_mute_sources(void *user)
+{
+    (void)user;
+    return audio_mute_sources();
+}
+
 static int ui_check_host_restart(void)
 {
     if (!host_ui_take_restart_request(&g_host_ui)) return g_restart_pending ? 1 : 0;
@@ -1944,6 +1968,14 @@ static void ui_action_fullscreen(void *user)
 {
     (void)user;
     ui_toggle_fullscreen();
+}
+
+/* ui_host_key_down() opens the page before it reads another key, so nothing
+ * typed right after the shortcut reaches the game. */
+static void ui_action_reference(void *user)
+{
+    (void)user;
+    g_ui_reference_req = 1;
 }
 
 static enum UiShotAction g_ui_shot_actions[] = {
@@ -1994,6 +2026,8 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_screenshot, NULL, &g_ui_shot_actions[1], 1 },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
       ui_action_screenshot, NULL, &g_ui_shot_actions[2], 1 },
+    { "reference", "Open or close the reference", "Ctrl+F2",
+      ui_action_reference, NULL, NULL, 0 },
     { "pause", "Pause or resume", "Pause", ui_action_pause, NULL, NULL, 0 },
     { "speed_down", "Slower", "Ctrl+F6",
       ui_action_speed, NULL, (void *)&g_ui_speed_dir[1], 0 },
@@ -2113,6 +2147,11 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
             fprintf(stderr, "[HOST] shortcuts: %s\n", err);
     }
     host_shortcuts_page_register(host_ui_pages(&g_host_ui), err);
+    host_reference_page_register(host_ui_pages(&g_host_ui));
+    const char *missing = host_reference_missing_action();
+    if (missing)
+        fprintf(stderr, "[HOST] reference: no topic describes shortcut '%s'\n",
+                missing);
     host_osd_init(host_ui_pages(&g_host_ui));
 }
 
@@ -2120,7 +2159,9 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  * SIMEARTH_UI_SCRIPT="ms:key:F9;ms:char:41;ms:str:text;ms:mouse:x:y:btn:down;
  *                     ms:move:x:y;ms:wheel:x:y:notches;ms:snap:name;
  *                     ms:shot:save|copy|reveal;ms:clip:text;
- *                     ms:press|down|up:CTRL+V;..."
+ *                     ms:press|down|up:CTRL+V;
+ *                     ms:window:focus|blur|minimize|restore;
+ *                     0:window:start-unfocused;..."
  * only read when explicitly set; default runs are untouched.  Events drive
  * the same HostUi state machine as real window input and work without a
  * window (SIMEARTH_HEADLESS=1).
@@ -2132,14 +2173,18 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  *
  * press/down/up go through the backend's own key handler (ui_wndproc or the
  * SDL event loop), so they also reach the guest when no page is open.  clip
- * fills the in-memory clipboard that replaces the real one in these runs. */
+ * fills the in-memory clipboard that replaces the real one in these runs.
+ * window goes through the backend's window event handler; no window changes.
+ * start-unfocused makes the SDL2 start check find no focus, because SDL's dummy
+ * driver always gives it. */
 #define UI_SCRIPT_MAX_EV 256
 enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
     UI_SCRIPT_CLICK,
-    UI_SCRIPT_CLIP, UI_SCRIPT_STALL
+    UI_SCRIPT_CLIP, UI_SCRIPT_WINDOW, UI_SCRIPT_STALL
 };
+enum UiWindowEvent { UI_WIN_FOCUS, UI_WIN_BLUR, UI_WIN_MINIMIZE, UI_WIN_RESTORE };
 struct UiScriptEv {
     unsigned long ms;
     int kind;
@@ -2152,8 +2197,10 @@ static struct UiScriptEv g_ui_script[UI_SCRIPT_MAX_EV];
 static int g_ui_script_n;
 static int g_ui_script_i;
 static int g_ui_script_parsed;
+static int g_ui_script_unfocused;   /* window:start-unfocused */
 static void ui_client_snapshot(const char *name);
 static void ui_script_native_key(const char *name, int down);
+static void ui_script_window(enum UiWindowEvent event);
 static void ui_script_native_click(int x, int y);
 
 static HostClipboardMemory g_script_clip;
@@ -2311,6 +2358,17 @@ static void ui_script_parse(void)
                 memset(e, 0, sizeof *e);
                 e->ms = ms; e->kind = UI_SCRIPT_SHOT;
                 e->key = UI_SHOT_SAVE + a;
+            }
+        } else if (segn > 7 && strncmp(seg, "window:", 7) == 0) {
+            static const char *const evs[] = { "focus", "blur", "minimize", "restore" };
+            if (segn == 22 && strncmp(seg + 7, "start-unfocused", 15) == 0)
+                g_ui_script_unfocused = 1;
+            for (int a = 0; a < 4; a++) {
+                if (strlen(evs[a]) != segn - 7 ||
+                    strncmp(evs[a], seg + 7, segn - 7) != 0) continue;
+                struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+                memset(e, 0, sizeof *e);
+                e->ms = ms; e->kind = UI_SCRIPT_WINDOW; e->key = a;
             }
         } else if ((segn > 5 && strncmp(seg, "move:", 5) == 0) ||
                    (segn > 6 && strncmp(seg, "click:", 6) == 0) ||
@@ -2625,6 +2683,8 @@ static int host_ui_script_poll(void)
             ui_client_snapshot(e->name);
         else if (e->kind == UI_SCRIPT_NATIVE)
             ui_script_native_key(e->name, e->down);
+        else if (e->kind == UI_SCRIPT_WINDOW)
+            ui_script_window((enum UiWindowEvent)e->key);
         else if (e->kind == UI_SCRIPT_CLICK)
             ui_script_native_click(e->x, e->y);
         else if (e->kind == UI_SCRIPT_CLIP)
@@ -2702,8 +2762,56 @@ static void ui_soft_snapshot(const char *name)
 }
 #endif
 
-/* Host window focus transition: always release held input on loss (default
- * behavior); additionally notify opt-in enhancements (e.g. mute-focus). */
+/* The host window, as last reported by the backend.  Only ui_window_changed()
+ * writes it. */
+static struct { int focused, minimized; } g_window = { 1, 0 };
+static int g_mute_minimized;        /* setting mute_minimized */
+
+/* Call when a source other than the user may have changed. */
+static void ui_mute_sources_changed(unsigned before)
+{
+    unsigned now = audio_mute_sources();
+    if (now == before) return;
+    HostPages *pages = host_ui_pages(&g_host_ui);
+    if (pages) host_pages_invalidate(pages);    /* F9 shows the reason */
+    if (trace_enabled())
+        trace_log("[HOST] mute user=%d focus=%d minimized=%d\n",
+                  (now & AUDIO_MUTE_USER) != 0, (now & AUDIO_MUTE_FOCUS) != 0,
+                  (now & AUDIO_MUTE_MINIMIZED) != 0);
+}
+
+/* The window or the setting changed. */
+static void ui_mute_minimized_update(void)
+{
+    unsigned before = audio_mute_sources();
+    audio_set_mute_source(AUDIO_MUTE_MINIMIZED,
+                          g_window.minimized && g_mute_minimized);
+    ui_mute_sources_changed(before);
+}
+
+/* The one place that reacts to a new window state.  Backends may repeat a state;
+ * everything below the first check runs once per real change. */
+static void ui_window_changed(int focused, int minimized)
+{
+    int focus = focused != g_window.focused;
+    if (!focus && minimized == g_window.minimized) return;
+    g_window.focused = focused;
+    g_window.minimized = minimized;
+    ui_mute_minimized_update();
+    if (focus && g_cpu) {
+        unsigned before = audio_mute_sources();
+        enhancements_dispatch_focus(g_cpu, focused);    /* mute-focus */
+        ui_mute_sources_changed(before);
+    }
+}
+
+static void ui_set_minimized(int minimized)
+{
+    ui_window_changed(g_window.focused, minimized);
+}
+
+/* Held input is released on every loss, repeated or not: a key that slipped in
+ * between must not stick. */
 static void ui_focus_changed(int focused)
 {
     if (!focused) {
@@ -2715,7 +2823,7 @@ static void ui_focus_changed(int focused)
             host_pages_invalidate(pages);           /* a capture has ended */
         }
     }
-    if (g_cpu) enhancements_dispatch_focus(g_cpu, focused);
+    ui_window_changed(focused, g_window.minimized);
 }
 
 static uint16_t parse_key_token(const char *s, const char **endp)
@@ -3406,7 +3514,7 @@ static void sdl_set_window_icon(void)
 
 static void sdl_no_window(const char *what)
 {
-    host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
+    host_error_print_native(HOST_ERR_DISPLAY, g_error_prefs,
                      "error: cannot open the Lovelock window (%s): %s\n%s\n",
                      what, SDL_GetError(), SDL_VIDEO_HELP);
 }
@@ -3423,7 +3531,7 @@ void platform_ui_init(void)
 #ifdef __WIIU__
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK |
                  SDL_INIT_GAMECONTROLLER) != 0) {
-        host_error_print(HOST_ERR_DISPLAY, g_error_prefs, "[SDL] init failed: %s\n",
+        host_error_print_native(HOST_ERR_DISPLAY, g_error_prefs, "[SDL] init failed: %s\n",
                          SDL_GetError());
         return;
     }
@@ -3456,6 +3564,7 @@ void platform_ui_init(void)
         SDL_Quit();
         return;
     }
+    g_sdl_win_ms = SDL_GetTicks();
     sdl_set_window_icon();
     g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, SDL_RENDERER_ACCELERATED);
     if (!g_sdl_ren) g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, 0);
@@ -3902,6 +4011,57 @@ static void ui_script_native_key(const char *name, int down)
     ui_pending_resolve();
 }
 
+static void sdl_window_event(Uint8 event, int minimized)
+{
+    ui_set_minimized(minimized);
+    if (event == SDL_WINDOWEVENT_FOCUS_LOST) {
+        ui_focus_changed(0);
+        g_sdl_alt_down = 0;
+        g_sdl_alt_pending = 0;
+        g_sdl_alt_forwarded = 0;
+    } else if (event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+        ui_focus_changed(1);
+    } else if (event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+               event == SDL_WINDOWEVENT_RESIZED) {
+        int ccw = 0, cch = 0;
+        if (ui_current_client_size(&ccw, &cch))
+            ui_apply_virtual_for_client(ccw, cch, 1);
+    }
+}
+
+static int sdl_minimized(void)
+{
+    return g_sdl_win && (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_MINIMIZED) != 0;
+}
+
+/* A window that opens without focus gets no event for it, so look once.  X11,
+ * Wayland and macOS give focus some time after the window opens. */
+#ifdef _WIN32
+#define SDL_START_FOCUS_MS 0
+#else
+#define SDL_START_FOCUS_MS 500
+#endif
+static void sdl_check_start_focus(void)
+{
+#ifndef __WIIU__    /* always in front; SDL may not report focus there */
+    static int done;
+    if (done || SDL_GetTicks() - g_sdl_win_ms < SDL_START_FOCUS_MS) return;
+    done = 1;
+    ui_focus_changed(!g_ui_script_unfocused &&
+                     (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_INPUT_FOCUS) != 0);
+#endif
+}
+
+static void ui_script_window(enum UiWindowEvent event)
+{
+    static const Uint8 sdl[] = {
+        SDL_WINDOWEVENT_FOCUS_GAINED, SDL_WINDOWEVENT_FOCUS_LOST,
+        SDL_WINDOWEVENT_MINIMIZED, SDL_WINDOWEVENT_RESTORED,
+    };
+    sdl_window_event(sdl[event], event == UI_WIN_MINIMIZE ||
+                     (event != UI_WIN_RESTORE && g_window.minimized));
+}
+
 void platform_ui_poll(CPU *cpu)
 {
 #ifdef __WIIU__
@@ -3934,19 +4094,7 @@ void platform_ui_poll(CPU *cpu)
                 sim_terminate(0);
                 return;
             case SDL_WINDOWEVENT:
-                if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-                    ui_focus_changed(0);
-                    g_sdl_alt_down = 0;
-                    g_sdl_alt_pending = 0;
-                    g_sdl_alt_forwarded = 0;
-                } else if (ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-                    ui_focus_changed(1);
-                } else if (ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
-                           ev.window.event == SDL_WINDOWEVENT_RESIZED) {
-                    int ccw = 0, cch = 0;
-                    if (ui_current_client_size(&ccw, &cch))
-                        ui_apply_virtual_for_client(ccw, cch, 1);
-                }
+                sdl_window_event(ev.window.event, sdl_minimized());
                 break;
             case SDL_TEXTINPUT:
                 sdl_text_input(ev.text.text);
@@ -4039,6 +4187,7 @@ void platform_ui_poll(CPU *cpu)
             default: break;
         }
     }
+    sdl_check_start_focus();
 #ifdef __WIIU__
     wiiu_pointer_sync();
 #endif
@@ -4543,6 +4692,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             break;
         case WM_ERASEBKGND:  return 1;
         case WM_SIZE:
+            ui_set_minimized(wp == SIZE_MINIMIZED);
             if (g_ui_active && wp != SIZE_MINIMIZED) {
                 int cw = LOWORD(lp), ch = HIWORD(lp);
                 if (cw > 0 && ch > 0)
@@ -4561,6 +4711,21 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return DefWindowProcA(hwnd, msg, wp, lp);
     }
     return DefWindowProcA(hwnd, msg, wp, lp);
+}
+
+/* Focus changes arrive as two messages, as from Windows. */
+static void ui_script_window(enum UiWindowEvent event)
+{
+    if (event == UI_WIN_FOCUS) {
+        ui_wndproc(g_ui_hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
+        ui_wndproc(g_ui_hwnd, WM_SETFOCUS, 0, 0);
+    } else if (event == UI_WIN_BLUR) {
+        ui_wndproc(g_ui_hwnd, WM_ACTIVATE, WA_INACTIVE, 0);
+        ui_wndproc(g_ui_hwnd, WM_KILLFOCUS, 0, 0);
+    } else {
+        ui_wndproc(g_ui_hwnd, WM_SIZE,
+                   event == UI_WIN_MINIMIZE ? SIZE_MINIMIZED : SIZE_RESTORED, 0);
+    }
 }
 
 /* SIMEARTH_UI_SCRIPT click: a left click as ui_wndproc sees it. */
@@ -4902,8 +5067,10 @@ void platform_ui_init(void)
         int ccw = 0, cch = 0;
         if (!ui_current_client_size(&ccw, &cch)) { ccw = cw; cch = ch; }
         ui_apply_virtual_for_client(ccw, cch, 0);
+        /* No message arrives when the window opens behind another one. */
+        ui_focus_changed(GetForegroundWindow() == g_ui_hwnd);
     } else {
-        host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
+        host_error_print_native(HOST_ERR_DISPLAY, g_error_prefs,
                          "error: cannot open the Lovelock window: Windows error %lu\n",
                          (unsigned long)GetLastError());
     }
@@ -4970,6 +5137,11 @@ static void ui_client_snapshot(const char *name) { ui_soft_snapshot(name); }
 static void ui_script_native_key(const char *name, int down)
 {
     (void)name; (void)down;     /* no window backend in this build */
+}
+static void ui_script_window(enum UiWindowEvent event)
+{
+    if (event <= UI_WIN_BLUR) ui_focus_changed(event == UI_WIN_FOCUS);
+    else ui_set_minimized(event == UI_WIN_MINIMIZE);
 }
 static void ui_script_native_click(int x, int y) { (void)x; (void)y; }
 void platform_ui_poll(CPU *cpu)
@@ -5100,15 +5272,25 @@ static int host_resolve_checked(const char *text, const char *what,
     return 0;
 }
 
-/* 1 if dir, which need not exist yet, is in the game folder, where nothing may be
- * written; 0 if not; -1 if dir's drive is not there. */
+/* 1 if dir, which need not exist yet, is in the game folder, 0 if not, -1 if its
+ * drive is not there, or -2 if that cannot be told.  System code page. */
+static int host_dir_where(const char *dir, const char *game_dir)
+{
+    char dir8[HOST_PATH_MAX], game[HOST_PATH_MAX], near_dir[HOST_PATH_MAX];
+    if (!host_is_dir(game_dir)) return 0;
+    if (!host_path_from_native(dir, dir8, sizeof dir8) ||
+        !host_path_from_native(game_dir, game, sizeof game) ||
+        host_error_folder(dir8, near_dir, sizeof near_dir) != 0 ||
+        (!strcmp(near_dir, ".") && strcmp(dir, "."))) return -1;
+    int in = export_dir_is_inside(near_dir, game);
+    return in < 0 ? -2 : in;
+}
+
+/* The same for places to write to: 1 also if it cannot be told. */
 static int host_dir_in_game(const char *dir, const char *game_dir)
 {
-    char near_dir[HOST_ERR_PATH_MAX], err[300];
-    if (!host_is_dir(game_dir)) return 0;
-    if (host_error_folder(dir, near_dir, sizeof near_dir) != 0 ||
-        (!strcmp(near_dir, ".") && strcmp(dir, "."))) return -1;
-    return export_dir_check(near_dir, game_dir, err, sizeof err) != 0;
+    int in = host_dir_where(dir, game_dir);
+    return in == -2 ? 1 : in;
 }
 
 /* The folder the next start would use: what F9 shows, else otherwise. */
@@ -5416,6 +5598,15 @@ int host_apply_mute(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+int host_apply_mute_minimized(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_mute_minimized = v->i;
+    ui_mute_minimized_update();
+    return 0;
+}
+
 int host_apply_map_inspector(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
@@ -5521,8 +5712,8 @@ static void evidence_exit(int code)
 
 static void watchdog_fire(void)
 {
-    fprintf(stderr, "[watchdog] %ds elapsed - boot still running, exiting\n",
-            g_watchdog_secs);
+    fprintf(stderr, "[watchdog] %ds elapsed - boot still running, exiting at %lu ms\n",
+            g_watchdog_secs, host_elapsed_ms());
     if (g_script.holding)
         fprintf(stderr, "[SCRIPT] still waiting for hold %s\n",
                 g_script.hold[g_script.next].name);
@@ -5560,6 +5751,36 @@ static void *tick_thread(void *unused)
     }
 }
 
+/* SIMEARTH_WATCHDOG_FROM=sound|video (tests): start counting when the sound driver
+ * has set the timer or the game has set a graphics mode, so a slow boot does not
+ * shorten the measured time.  A boot that takes too long is reported as such.
+ * The virtual clock does not need this and ignores it. */
+#ifndef __WIIU__
+#define WATCHDOG_BOOT_MS 15000
+static void watchdog_wait_boot(void)
+{
+    const char *from = getenv("SIMEARTH_WATCHDOG_FROM");
+    int sound = from && !strcmp(from, "sound");
+    if (!sound && !(from && !strcmp(from, "video"))) return;
+    unsigned long start = host_ms();
+    while (!g_done) {
+        uint8_t mode = video_get_mode();
+        if (sound ? runtime_pit0_divisor() != 65536u : mode > 3 && mode != 7) {
+            fprintf(stderr, "[watchdog] %s ready at %lu ms timer_dispatches=%lu\n",
+                    from, host_elapsed_ms(), runtime_timer_dispatches());
+            return;
+        }
+        if (host_ms() - start >= WATCHDOG_BOOT_MS) {
+            fprintf(stderr, "[watchdog] boot stalled: %s not ready after %d ms\n",
+                    from, WATCHDOG_BOOT_MS);
+            g_watchdog_secs = 0;
+            watchdog_fire();
+        }
+        platform_sleep_ms(2);
+    }
+}
+#endif
+
 #define VCLOCK_STUCK_MS 5000    /* wall time */
 
 #ifdef _WIN32
@@ -5587,6 +5808,9 @@ static void *watchdog_thread(void *arg)
     } else if (secs <= 0) {
         while (!g_done) platform_sleep_ms(50);
     } else {
+#ifndef __WIIU__
+        watchdog_wait_boot();
+#endif
         unsigned long start = host_ms();
         platform_sleep_ms((unsigned)secs * 1000u);
         /* Give back the time the script clock lost.  It only grows while the
@@ -5644,8 +5868,8 @@ static unsigned error_page_actions(const char **note)
     if (!g_error_prefs[0]) a &= ~HOST_ERR_BIT(HOST_ERR_ACT_CHOOSE_GAME_DIR);
     *note = NULL;
     if (e && e->code == HOST_ERR_SAVE_FOLDER) {
-        static char set_in[HOST_ERR_PATH_MAX + 64];
-        char path[HOST_ERR_PATH_MAX];
+        static char set_in[HOST_PATH_MAX + 64];
+        char path[HOST_PATH_MAX];
         host_error_to_utf8(g_error_prefs, path, sizeof path);
         snprintf(set_in, sizeof set_in, "%s %s", host_text("error.note_save_folder",
                  "The folder is set by data_dir in"), path);
@@ -5679,7 +5903,7 @@ static int error_copy(char *msg, size_t msgsz)
 {
     const char *note = NULL;
     const HostClipboard *clip = host_clipboard();
-    size_t cap = 65536;
+    size_t cap = HOST_ERR_DETAILS_MAX;
     char *text = (char *)malloc(cap);
     HostClipResult r = HOST_CLIP_FAILED;
     (void)error_page_actions(&note);
@@ -5696,7 +5920,7 @@ static int error_copy(char *msg, size_t msgsz)
 
 static int error_open_folder(void *window, const char *path, char *msg, size_t msgsz)
 {
-    char dir[HOST_ERR_PATH_MAX], line[HOST_ERR_PATH_MAX + 32], err[300] = "";
+    char dir[HOST_PATH_MAX], line[HOST_PATH_MAX + 32], err[300] = "";
     if (host_error_folder(path, dir, sizeof dir) != 0) return -1;
     snprintf(line, sizeof line, "[ERROR] open_folder %s", dir);
     ui_host_ui_log(NULL, line);
@@ -5740,26 +5964,55 @@ static int check_prefs_outside(const char *dir, char *msg, size_t msgsz)
     char prefs_dir[1024];
     if (!g_error_prefs[0]) return 0;
     prefs_folder(prefs_dir);
-    if (!host_dir_in_game(prefs_dir, dir)) return 0;
-    snprintf(msg, msgsz, "%s", host_text("error.prefs_in_game_dir",
-             "The settings file is in that folder; start with --prefs FILE"));
+    int in = host_dir_where(prefs_dir, dir);
+    if (!in) return 0;
+    snprintf(msg, msgsz, "%s", in > 0
+        ? host_text("error.prefs_in_game_dir",
+                    "The settings file is in that folder; start with --prefs FILE")
+        : host_text("error.prefs_unknown",
+                    "Could not check the settings file's folder; start with "
+                    "--prefs FILE"));
     return -1;
 }
 
-/* Ask for a folder.  Returns 1 with it, 0 if cancelled, or -1 with msg. */
-static int pick_folder(void *window, const char *title, const char *from,
-                       char dir[1024], char *msg, size_t msgsz)
+/* Ask for a folder.  Returns 1 with it, 0 if cancelled, or -1 with msg.  All of it
+ * is UTF-8. */
+static int pick_folder(void *window, const char *title, const char *from, char *out,
+                       size_t outsz, char *msg, size_t msgsz)
 {
     if ((scripted_ui() || getenv("SIMEARTH_HEADLESS")) &&
         !getenv("SIMEARTH_FILE_DIALOG_SCRIPT")) {
         snprintf(msg, msgsz, "no desktop");
         return -1;
     }
-    FileDialogResult r = file_dialog_choose_folder(title, from, window, dir, 1024);
+    FileDialogResult r = file_dialog_choose_folder(title, from, window, out, outsz);
     if (r == FILE_DIALOG_RESULT_CHOSEN) return 1;
     if (r == FILE_DIALOG_RESULT_CANCELLED) return 0;
-    host_error_to_utf8(file_dialog_last_error(), msg, msgsz);
+    snprintf(msg, msgsz, "%s", file_dialog_last_error());
     return -1;
+}
+
+/* The settings file and most of start-up use the system code page.  Returns 0, or
+ * -1 with msg. */
+static int folder_native(const char *utf8, char *out, size_t outsz, char *msg,
+                         size_t msgsz)
+{
+    if (host_path_to_native(utf8, out, outsz)) return 0;
+    snprintf(msg, msgsz, "%s", errno == EILSEQ
+        ? host_text("error.folder_letters",
+                    "The folder name has characters that Lovelock cannot use; "
+                    "rename or move the folder")
+        : host_text("error.folder_long", "The folder's path is too long"));
+    return -1;
+}
+
+/* pick_folder() for a folder that goes into the settings file. */
+static int pick_native(void *window, const char *title, char dir[1024], char *msg,
+                       size_t msgsz)
+{
+    char chosen[HOST_PATH_MAX];
+    int rc = pick_folder(window, title, NULL, chosen, sizeof chosen, msg, msgsz);
+    return rc == 1 && folder_native(chosen, dir, 1024, msg, msgsz) != 0 ? -1 : rc;
 }
 
 /* Where saves go when no folder is set, or a set one cannot be used: the current
@@ -5807,7 +6060,7 @@ static int choose_save_dir(void *window, const char *title, const char *game_dir
                            char *msg, size_t msgsz)
 {
     char dir[1024], err[1200] = "";
-    int rc = pick_folder(window, title, NULL, dir, msg, msgsz);
+    int rc = pick_native(window, title, dir, msg, msgsz);
     if (rc != 1) return rc;
     if (host_dir_in_game(dir, game_dir) > 0) {
         snprintf(msg, msgsz, "%s", host_text("error.choose_in_game",
@@ -5864,8 +6117,8 @@ static int error_choose_game_dir(void *window, char *msg, size_t msgsz)
 {
     char dir[1024], err[1200] = "";
     const HostSettings *hs = &g_host_settings;
-    int rc = pick_folder(window, host_text("error.choose_title",
-                         "Choose the folder with SIMEARTH.EXE"), NULL, dir, msg, msgsz);
+    int rc = pick_native(window, host_text("error.choose_title",
+                         "Choose the folder with SIMEARTH.EXE"), dir, msg, msgsz);
     if (rc != 1) return rc;
     if (check_game_files(dir, msg, msgsz) != 0) return -1;
     if (check_prefs_outside(dir, msg, msgsz) != 0) return -1;
@@ -5951,9 +6204,9 @@ static int error_page_run(void)
         page_error_open(&page, actions, note) == 0)
         shown = preboot_run(&pages, "Lovelock") != PREBOOT_UNAVAILABLE;
     if (!shown) {
-        char *text = (char *)malloc(65536);
+        char *text = (char *)malloc(HOST_ERR_DETAILS_MAX);
         if (text) {
-            host_error_format_details(text, 65536, SIMEARTH_VERSION, note);
+            host_error_format_details(text, HOST_ERR_DETAILS_MAX, SIMEARTH_VERSION, note);
             shown = preboot_message_box("Lovelock", text) == 0;
             if (!shown) fprintf(stderr, "%s", text);
         }
@@ -6019,7 +6272,7 @@ static void record_guest_exit(const char *game_dir)
     if (host_find_file_ci(".", "SIMEARTH.CFG", path, sizeof path) != 0 &&
         host_find_file_ci(game_dir, "SIMEARTH.CFG", path, sizeof path) != 0)
         snprintf(path, sizeof path, "%s/SIMEARTH.CFG", game_dir);
-    host_error_report(code, path, "SimEarth stopped: %s", line);
+    host_error_report_native(code, path, "SimEarth stopped: %s", line);
     if (!preboot_available()) return;
 #ifdef SIMEARTH_USE_SDL2
     if (g_sdl_win) SDL_HideWindow(g_sdl_win);
@@ -6032,38 +6285,11 @@ static void record_guest_exit(const char *game_dir)
 
 #define SETUP_T(key, english) host_text("setup." key, english)
 
-/* The page works in UTF-8 and the rest of start-up in the encoding of file
- * names.  All conversion is here and in host_error_to_utf8().  Returns 0, or -1
- * with msg. */
-static int setup_native(const char *utf8, char *out, size_t outsz, char *msg,
-                        size_t msgsz)
-{
-    int ok;
-#ifdef _WIN32
-    wchar_t wide[PAGE_SETUP_PATH];
-    BOOL lossy = FALSE;
-    ok = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide, PAGE_SETUP_PATH) &&
-         WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, wide, -1, out, (int)outsz,
-                             NULL, &lossy);
-    if (ok && lossy) {
-        snprintf(msg, msgsz, "%s", SETUP_T("bad_name",
-                 "This folder's name has characters that Lovelock cannot use.  Rename "
-                 "or move the folder."));
-        return -1;
-    }
-#else
-    ok = snprintf(out, outsz, "%s", utf8) < (int)outsz;
-#endif
-    if (ok) return 0;
-    snprintf(msg, msgsz, "%s", SETUP_T("too_long", "The folder's path is too long."));
-    return -1;
-}
-
 /* An absolute native path: a typed one may be relative. */
 static int setup_folder(const char *utf8, char out[1024], char *msg, size_t msgsz)
 {
     char native[1024];
-    if (setup_native(utf8, native, sizeof native, msg, msgsz) != 0) return -1;
+    if (folder_native(utf8, native, sizeof native, msg, msgsz) != 0) return -1;
     if (host_make_abs(native, out, 1024) == 0) return 0;
     snprintf(msg, msgsz, "%s", SETUP_T("not_found", "This folder does not exist."));
     return -1;
@@ -6081,7 +6307,7 @@ typedef struct Setup {
 static int setup_choose(void *user, PageSetupFolder what, const char *initial,
                         char *out, size_t outsz, char *msg, size_t msgsz)
 {
-    char dir[1024], from[1024] = "", near_dir[1024];
+    char from[HOST_PATH_MAX];
     const char *title =
         what == PAGE_SETUP_PICK_GAME
             ? host_text("error.choose_title", "Choose the folder with SIMEARTH.EXE") :
@@ -6089,13 +6315,9 @@ static int setup_choose(void *user, PageSetupFolder what, const char *initial,
             ? SETUP_T("choose_data", "Choose the folder for saves")
             : SETUP_T("choose_saves", "Choose the folder with your old saves");
     (void)user;
-    if (*initial && setup_native(initial, from, sizeof from, msg, msgsz) != 0)
-        from[0] = msg[0] = '\0';
-    if (from[0] && host_error_folder(from, near_dir, sizeof near_dir) != 0) from[0] = '\0';
-    int rc = pick_folder(preboot_window_handle(), title, from[0] ? near_dir : NULL, dir,
-                         msg, msgsz);
-    if (rc == 1) host_error_to_utf8(dir, out, outsz);
-    return rc;
+    if (!*initial || host_error_folder(initial, from, sizeof from) != 0) from[0] = '\0';
+    return pick_folder(preboot_window_handle(), title, from[0] ? from : NULL, out, outsz,
+                       msg, msgsz);
 }
 
 /* The startup checks decide; this only says which file each problem is about. */
@@ -6128,7 +6350,10 @@ static int setup_check(void *user, const char *game, PageSetupFile *files, char 
         return 0;
     }
     host_error_clear();
-    int ok = sim_check_game_folder(s->exe ? s->exe : exe, dir) == 0;
+    char dir8[HOST_PATH_MAX], exe8[HOST_PATH_MAX];
+    int ok = host_path_from_native(dir, dir8, sizeof dir8) &&
+             host_path_from_native(s->exe ? s->exe : exe, exe8, sizeof exe8) &&
+             sim_check_game_folder(exe8, dir8) == 0;
     for (int e = 0; e < host_error_count(); e++) {
         const HostError *err = host_error_get(e);
         const char *base = err->path;
@@ -6162,10 +6387,7 @@ static void setup_suggest_data(void *user, const char *game, char *out, size_t o
 static int setup_import(const char *saves, const char *data, int copy, SaveImport *r,
                         char *msg, size_t msgsz)
 {
-    char from[1024], to[1024];
-    if (setup_folder(saves, from, msg, msgsz) != 0 ||
-        setup_folder(data, to, msg, msgsz) != 0) return -1;
-    if (save_import(from, to, copy, r) == 0) return 0;
+    if (save_import(saves, data, copy, r) == 0) return 0;
     snprintf(msg, msgsz, "%s", SETUP_T("saves_unreadable", "This folder cannot be read."));
     return -1;
 }
@@ -6175,19 +6397,16 @@ static int setup_scan_saves(void *user, const char *saves, const char *data, cha
 {
     Setup *s = (Setup *)user;
     SaveImport r;
-    char name[200];
     if (setup_import(saves, data, 0, &r, msg, msgsz) != 0) return 0;
     snprintf(s->known, sizeof s->known, "%s", r.failed_names);
     s->known_n = r.failed;
     int n = snprintf(msg, msgsz, SETUP_T("saves_found", "Saves to copy: %d, from %s."),
                      r.good, saves);
-    if (r.example[0] && n > 0 && (size_t)n < msgsz) {
-        host_error_to_utf8(r.example, name, sizeof name);
+    if (r.example[0] && n > 0 && (size_t)n < msgsz)
         snprintf(msg + n, msgsz - (size_t)n,
                  SETUP_T("saves_skipped", "  Skipped: %d already there, %d damaged or "
                                           "unreadable (such as %s)."),
-                 r.exists, r.damaged + r.failed, name);
-    }
+                 r.exists, r.damaged + r.failed, r.example);
     return r.good;
 }
 
@@ -6242,14 +6461,12 @@ static int setup_finish(void *user, const char *game, const char *data,
         s->copied += r.good;
         /* Say it once; what the page announced before is left out silently. */
         if (r.failed != s->known_n || strcmp(r.failed_names, s->known)) {
-            char names[256];
             snprintf(s->known, sizeof s->known, "%s", r.failed_names);
             s->known_n = r.failed;
-            host_error_to_utf8(r.failed_names, names, sizeof names);
             if (r.failed) {
                 snprintf(msg, msgsz, SETUP_T("copy_failed",
                          "Not copied: %s.  Press Start SimEarth again to go on without."),
-                         names);
+                         r.failed_names);
                 return 0;
             }
         }
@@ -6266,13 +6483,12 @@ static int setup_finish(void *user, const char *game, const char *data,
  * on the page for saves stands for itself. */
 static void setup_drop(void *user, const char *path)
 {
-    char native[1024], folder[PAGE_SETUP_PATH + 8], why[300];
+    char folder[PAGE_SETUP_PATH + 8];
     snprintf(folder, sizeof folder, "%s", path);
     size_t len = strlen(path);
     int save = ((PageSetup *)user)->screen && len > 4 &&
                host_str_eq_ci(path + len - 4, ".pla");
-    if (!save && setup_native(path, native, sizeof native, why, sizeof why) == 0 &&
-        !host_is_dir(native)) {
+    if (!save && host_path_kind(path) != HOST_PATH_DIR) {
         size_t n = strlen(folder);
         while (n > 0 && folder[n - 1] != '/' && folder[n - 1] != '\\') n--;
         if (n > 1 && folder[n - 2] != ':') n--;         /* keep "/" and "C:\" */
@@ -6301,7 +6517,7 @@ static int setup_run(const char *exe, const char *data_dir)
     static Setup s;
     PageSetupHost host = { &s, setup_choose, setup_check, setup_suggest_data,
                            setup_scan_saves, setup_finish, ui_host_ui_log };
-    char prefs[HOST_ERR_PATH_MAX], data[HOST_ERR_PATH_MAX] = "";
+    char prefs[HOST_PATH_MAX], data[HOST_PATH_MAX] = "";
     if (!preboot_available()) return -1;
     preboot_work_dir();
     memset(&s, 0, sizeof s);
@@ -6350,12 +6566,12 @@ static int data_dir_prepare(char data_dir[1024])
 {
     char data_abs[1024], logs_dir[1100];
     if (host_make_abs(data_dir, data_abs, sizeof data_abs) != 0) {
-        host_error_print(HOST_ERR_DATA_DIR, data_dir, "cannot resolve --data-dir '%s'\n", data_dir);
+        host_error_print_native(HOST_ERR_DATA_DIR, data_dir, "cannot resolve --data-dir '%s'\n", data_dir);
         return -1;
     }
     snprintf(data_dir, 1024, "%s", data_abs);
     if (host_mkdir_p(data_dir) != 0) {
-        host_error_print(HOST_ERR_DATA_DIR, data_dir, "cannot create data directory '%s'\n", data_dir);
+        host_error_print_native(HOST_ERR_DATA_DIR, data_dir, "cannot create data directory '%s'\n", data_dir);
         return -1;
     }
     snprintf(logs_dir, sizeof logs_dir, "%s/logs", data_dir);
@@ -6479,7 +6695,7 @@ int main(int argc, char **argv)
         if (!env_data || !*env_data) env_data = getenv("LOVELOCK_DATA");
         if (env_data && *env_data) {
             if (strlen(env_data) >= sizeof data_dir) {
-                host_error_print(HOST_ERR_DATA_DIR, NULL, "data directory path is too long\n");
+                host_error_print_native(HOST_ERR_DATA_DIR, NULL, "data directory path is too long\n");
                 return startup_error(2);
             }
             snprintf(data_dir, sizeof data_dir, "%s", env_data);
@@ -6509,7 +6725,9 @@ int main(int argc, char **argv)
         size_t n = strlen(dir);
         while (n > 0 && dir[n - 1] != '/' && dir[n - 1] != '\\') n--;
         dir[n] = '\0';
-        (void)save_txn_sweep_stale(n ? dir : ".");
+        char dir_utf8[HOST_PATH_MAX];
+        if (host_path_from_native(n ? dir : ".", dir_utf8, sizeof dir_utf8))
+            (void)save_txn_sweep_stale(dir_utf8);
     }
     if (hs->safe_mode)
         fprintf(stderr, "safe mode: using neutral settings; press F9 in the game "
@@ -6520,7 +6738,7 @@ int main(int argc, char **argv)
     if (host_settings_load_prefs(hs, prefs_path) != 0) {
         const char *why = hs->problem;
         if (!strncmp(why, "error: ", 7)) why += 7;
-        host_error_report(HOST_ERR_PREFS, prefs_path, "%s", why);
+        host_error_report_native(HOST_ERR_PREFS, prefs_path, "%s", why);
         return startup_error(2);
     }
 
@@ -6560,7 +6778,7 @@ int main(int argc, char **argv)
     /* Merge before exporting: afterwards our own exports would look like
      * variables set by the user. */
     if (host_settings_resolve(hs) != 0) {
-        host_error_report(HOST_ERR_ENVIRONMENT, NULL, "%s", hs->problem);
+        host_error_report_native(HOST_ERR_ENVIRONMENT, NULL, "%s", hs->problem);
         return startup_error(2);
     }
     if (host_settings_export_env(hs) != 0) return 2;
@@ -6586,19 +6804,19 @@ int main(int argc, char **argv)
 #endif
     }
     if (!game_dir || !*game_dir) {
-        host_error_print(HOST_ERR_GAME_EXE_MISSING, NULL,
+        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, NULL,
                          "no game folder is set; use --game-dir <dir>, SIMEARTH_DIR or "
                          "game_dir in the host prefs file\n");
         return startup_error(1);
     }
     char game_dir_abs[1024];
     if (host_make_abs(game_dir, game_dir_abs, sizeof game_dir_abs) != 0) {
-        host_error_print(HOST_ERR_GAME_EXE_MISSING, game_dir, "cannot resolve game directory '%s'\n", game_dir);
+        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, game_dir, "cannot resolve game directory '%s'\n", game_dir);
         return startup_error(2);
     }
     /* A save folder from the prefs file moves saves, logs and work/, but does not
      * change which prefs file is used. */
-    static char save_notice[3200];
+    static char save_notice[2 * HOST_PATH_MAX + 300];
     if (!data_dir_set && val[HOST_UI_SET_DATA_DIR].source == HOST_UI_SRC_PREFS) {
         data_source = HOST_UI_SRC_PREFS;
         if (host_make_abs(val[HOST_UI_SET_DATA_DIR].text, g_save_dir,
@@ -6607,17 +6825,21 @@ int main(int argc, char **argv)
         snprintf(g_save_game, sizeof g_save_game, "%s", game_dir_abs);
         snprintf(data_dir, sizeof data_dir, "%s", g_save_dir);
         const char *why = save_dir_problem(g_save_dir, game_dir_abs);
+        char saved[HOST_PATH_MAX];
+        host_error_to_utf8(g_save_dir, saved, sizeof saved);
         if (why && hs->safe_mode && default_save_dir(game_dir_abs, data_dir) == 0 &&
             host_dir_writable(data_dir)) {
             /* F9 then shows this folder, marked as for this session. */
             data_source = HOST_UI_SRC_DEFAULT;
+            char used[HOST_PATH_MAX];
+            host_error_to_utf8(data_dir, used, sizeof used);
             snprintf(save_notice, sizeof save_notice,
                      "the save folder '%s' cannot be used: %s.  Until you close the "
-                     "game, planets are saved in '%s'", g_save_dir, why, data_dir);
+                     "game, planets are saved in '%s'", saved, why, used);
             fprintf(stderr, "safe mode: %s\n", save_notice);
         } else if (why) {
-            host_error_print(HOST_ERR_SAVE_FOLDER, g_save_dir,
-                             "the save folder '%s' cannot be used: %s\n", g_save_dir, why);
+            host_error_print(HOST_ERR_SAVE_FOLDER, saved,
+                             "the save folder '%s' cannot be used: %s\n", saved, why);
             return startup_error(2);
         }
         if (data_dir_prepare(data_dir) != 0) return startup_error(2);
@@ -6647,7 +6869,7 @@ int main(int argc, char **argv)
         km_err[0] = '\0';
         if (keymap_load_file(keymap_path, &g_host_keymap,
                              km_err, sizeof km_err) != 0) {
-            host_error_print(HOST_ERR_KEYMAP, keymap_path, "error: %s\n",
+            host_error_print_native(HOST_ERR_KEYMAP, keymap_path, "error: %s\n",
                              km_err[0] ? km_err : "invalid keymap file");
             return startup_error(2);
         }
@@ -6664,7 +6886,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "invalid enhancement configuration: %s\n",
                 enhancements_last_error());
         if (val[HOST_UI_SET_ENHANCE].source == HOST_UI_SRC_ENV)
-            host_error_report(HOST_ERR_ENVIRONMENT, NULL, "SIMEARTH_ENHANCE: %s",
+            host_error_report_native(HOST_ERR_ENVIRONMENT, NULL, "SIMEARTH_ENHANCE: %s",
                               enhancements_last_error());
         return startup_error(2);
     }
@@ -6725,7 +6947,7 @@ int main(int argc, char **argv)
     char exe_arg_abs[1024];
     if (exe_arg) {
         if (host_make_abs(exe_arg, exe_arg_abs, sizeof exe_arg_abs) != 0) {
-            host_error_print(HOST_ERR_GAME_EXE_MISSING, exe_arg, "cannot resolve executable path '%s'\n", exe_arg);
+            host_error_print_native(HOST_ERR_GAME_EXE_MISSING, exe_arg, "cannot resolve executable path '%s'\n", exe_arg);
             return startup_error(2);
         }
         exe_arg = exe_arg_abs;
@@ -6750,12 +6972,20 @@ int main(int argc, char **argv)
         }
     }
     if (path_n < 0 || (size_t)path_n >= sizeof exe_path) {
-        host_error_print(HOST_ERR_GAME_EXE_MISSING, NULL, "game directory or executable path is too long (max %u chars)\n",
+        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, NULL, "game directory or executable path is too long (max %u chars)\n",
                 (unsigned)(sizeof exe_path - 1));
         return startup_error(2);
     }
+    /* The runtime takes UTF-8; everything up to here is in the system code page. */
+    static char game_dir_utf8[HOST_PATH_MAX], exe_utf8[HOST_PATH_MAX];
+    if (!host_path_from_native(game_dir, game_dir_utf8, sizeof game_dir_utf8) ||
+        !host_path_from_native(exe_path, exe_utf8, sizeof exe_utf8)) {
+        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, game_dir,
+                         "cannot use the game directory '%s'\n", game_dir);
+        return startup_error(2);
+    }
     if (data_dir_set && host_chdir(data_dir) != 0) {
-        host_error_print(HOST_ERR_DATA_DIR, data_dir, "cannot enter data directory '%s'\n", data_dir);
+        host_error_print_native(HOST_ERR_DATA_DIR, data_dir, "cannot enter data directory '%s'\n", data_dir);
         return startup_error(2);
     }
 #ifdef __WIIU__
@@ -6811,9 +7041,9 @@ int main(int argc, char **argv)
         return 1;
     }
     ensure_work_dir();
-    sim_runtime_set_game_dir(game_dir);
+    sim_runtime_set_game_dir(game_dir_utf8);
     video_init();
-    if (sim_load_image(&cpu, exe_path) != 0) {
+    if (sim_load_image(&cpu, exe_utf8) != 0) {
         int rc = fatal_error("runtime-validation", "Failed to load SIMEARTH.EXE image", 1);
         crash_report_shutdown();
         return error_finish(rc);
@@ -6832,9 +7062,10 @@ int main(int argc, char **argv)
         crash_report_shutdown();
         return 1;
     }
+    g_mute_minimized = val[HOST_UI_SET_MUTE_MINIMIZED].i;
     host_window_place_init();
     if (getenv("SIMEARTH_DISPLAY_FAULT"))       /* tests only */
-        host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
+        host_error_print_native(HOST_ERR_DISPLAY, g_error_prefs,
                          "[UI] window failed: SIMEARTH_DISPLAY_FAULT\n");
     else
         platform_ui_init();
@@ -6862,6 +7093,7 @@ int main(int argc, char **argv)
         hui.close_key = ui_close_key;
         hui.test_tone = ui_host_ui_test_tone;
         hui.meters = ui_host_ui_meters;
+        hui.mute_sources = ui_host_ui_mute_sources;
         host_ui_init(&g_host_ui, &hui);
         /* Safe mode neither reads nor writes the shortcuts file. */
         ui_actions_init(&cpu, hs->safe_mode ? "" : prefs_path);
@@ -6881,7 +7113,9 @@ int main(int argc, char **argv)
         const char *script = getenv("SIMEARTH_UI_SCRIPT");
         if (save_notice[0] && (g_ui_active || (script && *script))) {
             save_notice[0] = 'T';       /* a sentence of its own here */
-            host_error_report(HOST_ERR_SAVE_FOLDER_SAFE, data_dir, "%s.", save_notice);
+            char used[HOST_PATH_MAX];
+            host_error_to_utf8(data_dir, used, sizeof used);
+            host_error_report(HOST_ERR_SAVE_FOLDER_SAFE, used, "%s.", save_notice);
         }
         host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();

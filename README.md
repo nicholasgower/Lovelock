@@ -122,7 +122,7 @@ actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
 
 | What | Where |
 |------|-------|
-| Original game files | `SIMEARTH_DIR` (default documented path below; user-supplied, never committed) |
+| Original game files | `SIMEARTH_DIR` (user-supplied, never committed) |
 | Main binary | `SIMEARTH.EXE` — 406,346 bytes, 16-bit real-mode MZ, Microsoft C 1990 |
 | Overlay modules | `GR.OVL`, `GLOBE.OVL`, `MAP.OVL`, `SIM.OVL` — code overlays with a custom descriptor/relocation format |
 | Toolbox | pcrecomp checkout (`PCRECOMP_HOME` or `C:\Users\steph\Documents\pcrecomp`; clone https://github.com/sp00nznet/pcrecomp) |
@@ -135,8 +135,8 @@ actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
 Requirements: Windows or Linux (macOS builds as `Lovelock.app`, but the game has
 not been run there yet; see [docs/MACOS.md](docs/MACOS.md)), Python with capstone/unicorn for lifting (or pre-generated
 `src/recomp/gen/`), the pcrecomp checkout, a C compiler, and the original
-SimEarth DOS files pointed to by `SIMEARTH_DIR` / `--game-dir` (default on
-Windows: `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth`).
+SimEarth DOS files.  Name their folder with `SIMEARTH_DIR` or `--game-dir`, or
+choose it in the [setup window](docs/QOL.md#first-run-setup) at the first start.
 On Linux install a compiler, CMake/Ninja, `pkg-config` and `libsdl2-dev` for
 the interactive SDL2 build (or `-DSIMEARTH_USE_SDL2=OFF` for a headless build
 with the silent audio stub); install `pulseaudio-utils` (`parec`/`pactl`) for
@@ -295,8 +295,8 @@ Headless clean exits write `work/exit.bmp`.
   Neither changes guest audio/input timing.
 - **Focus loss:** losing window focus releases held guest mouse buttons and
   sends synthetic key-break edges for held host keys so input never sticks.
-  Optional `--enhance mute-focus` also mutes host audio while unfocused and
-  restores the prior mute state on focus gain.
+  Optional `--enhance mute-focus` also mutes host audio while unfocused, and
+  `--mute-minimized` while the window is minimized.  Neither changes your own mute.
 - Copy-protection prompts from New Planet/Load Planet are auto-answered from
   the public planetary fact table; pressing Continue with nothing entered
   proceeds.
@@ -309,11 +309,13 @@ Headless clean exits write `work/exit.bmp`.
 | `--data-dir DIR` / `RECOMPLAUNCHER_DATA` | writable data root: cwd switches there before boot, prefs default to `DIR/host.ini`, `work/` and `DIR/logs/lovelock.log` live there; CLI `--data-dir` overrides the env var |
 | `SIMEARTH_WINDOW_DRAG` | `outline` restores the original outline-only window dragging (default: the whole window follows the pointer; see `docs/QOL.md`) |
 | `SIMEARTH_WATCHDOG` | seconds before watchdog snapshot/exit (default 0 = wait for window close) |
+| `SIMEARTH_WATCHDOG_FROM` | `sound` or `video` (tests): start those seconds when the sound driver or graphics mode is ready; prints `boot stalled` and exits after 15 s without it; ignored on the virtual clock |
 | `SIMEARTH_HEADLESS` | set to 1 to disable the interactive window and run console/BMP only |
 | `SIMEARTH_AUDIO` | with `SIMEARTH_HEADLESS=1`, still initialize audio (`SDL_AUDIODRIVER=dummy` in tests) |
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
 | `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
 | `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
+| `SIMEARTH_MUTE_MINIMIZED` | `1` silences the game while its window is minimized (default 0); CLI `--mute-minimized`/`--no-mute-minimized` overrides it, prefs `mute_minimized` is the fallback |
 | `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
 | `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
 | `SIMEARTH_MONO`, `SIMEARTH_LIMITER` | `1` or `0` (default 0); see [docs/AUDIO.md](docs/AUDIO.md#7-mixer) |
@@ -340,7 +342,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_MEMDUMP` | set to 1 to dump `work/mem.bin` on exit |
 | `SIMEARTH_SUBSTITUTE_RESOURCES` | `1`/`0` (default 0; CLI `--substitute-resources`/`--no-substitute-resources` overrides): serve fallback lcegaIA/monoIA/tdygaIA from a private temp dir when the original file is missing/empty (explicit non-authentic fallback; see `docs/VIDEO.md`) |
 | `SIMEARTH_SAVE_BACKUPS` | host backups of existing cwd `.pla` saves before guest overwrite (default enabled; set to `0` to disable) |
-| `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand) |
+| `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand; not inside the game folder) |
 
 Host prefs format, precedence, window scaling/fullscreen and focus-loss details
 are in [docs/QOL.md](docs/QOL.md).  If a setting keeps the game from starting,

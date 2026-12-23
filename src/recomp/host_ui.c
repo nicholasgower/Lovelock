@@ -805,10 +805,28 @@ static int ui_close_overlay(HostUi *ui)
     return host_pages_close(&ui->pages, HOST_UI_PAGE_SETTINGS);
 }
 
+/* Why there is no sound although Mute is off, or 0. */
+static unsigned ui_silent_source(const HostUi *ui)
+{
+    unsigned m = ui->host.mute_sources && !ui->s[HOST_UI_SET_MUTE].i ?
+                 ui->host.mute_sources(ui->host.user) : 0;
+    return m & AUDIO_MUTE_MINIMIZED ? AUDIO_MUTE_MINIMIZED : m & AUDIO_MUTE_FOCUS;
+}
+
+static const char *ui_silent_text(unsigned source)
+{
+    return source == AUDIO_MUTE_MINIMIZED ?
+        host_text("settings.silent.minimized",
+                  "Silent now: the window is minimized") :
+        host_text("settings.silent.focus",
+                  "Silent now: the window is not active");
+}
+
 static int ui_test_tone(HostUi *ui, int speaker)
 {
     const char *id = speaker ? "speaker_tone" : "test_tone";
     const char *reason = NULL, *msg = "";
+    unsigned silent = ui_silent_source(ui);
     if (ui->s[HOST_UI_SET_MUTE].i) {
         reason = "mute";
         msg = host_text("settings.status.tone_muted",
@@ -821,6 +839,9 @@ static int ui_test_tone(HostUi *ui, int speaker)
         reason = "gain_speaker";
         msg = host_text("settings.status.tone_speaker_level",
                         "Speaker level is 0; turn it up to hear the tone");
+    } else if (silent) {
+        reason = silent == AUDIO_MUTE_MINIMIZED ? "minimized" : "focus";
+        msg = ui_silent_text(silent);
     }
     if (reason) {
         ui_status(ui, 1, "%s", msg);
@@ -1396,6 +1417,10 @@ static void ui_build_help(const HostUi *ui, int row, char *out, size_t outsz)
              ui->s[row].pending_restart ?
              host_text("settings.when.pending", "Waiting for Restart game.") :
              host_text("settings.when.restart", "Needs Restart game."));
+    if (row == HOST_UI_SET_MUTE && ui_silent_source(ui)) {
+        size_t n = strlen(out);
+        snprintf(out + n, outsz - n, "\n%s", ui_silent_text(ui_silent_source(ui)));
+    }
     if (s->type == HOST_TYPE_PATH && ui->s[row].text[0]) {
         /* The row cuts long paths short. */
         size_t n = strlen(out);
@@ -1544,6 +1569,15 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
             snprintf(val, sizeof val, "%s", ui_action_text(row, ".note"));
         else
             host_ui_setting_value_text(ui, (HostUiSettingId)row, val, sizeof val);
+        unsigned silent = row == HOST_UI_SET_MUTE ? ui_silent_source(ui) : 0;
+        if (silent) {
+            size_t used = strlen(val);
+            snprintf(val + used, sizeof val - used, "%s",
+                     silent == AUDIO_MUTE_MINIMIZED ?
+                     host_text("settings.mute.minimized", " (silent: minimized)") :
+                     host_text("settings.mute.focus", " (silent: not active)"));
+            if (!sel && !locked) vc = HW_COL_TEXT_WARN;
+        }
         int cols = hw_text_cols(val);
         if (cols > value_cols) cols = value_cols;
         if (cols > 0)

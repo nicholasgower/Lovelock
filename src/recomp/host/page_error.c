@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BODY_MAX (HOST_ERROR_MAX * 1200 + 8192)
+#define BODY_MAX HOST_ERR_DETAILS_MAX
 #define GAP 6
 
 static const struct { const char *name, *key, *label; } g_act[HOST_ERR_ACT_COUNT] = {
@@ -276,13 +276,11 @@ static void add(PageError *pe, size_t *n, const char *fmt, ...)
 int page_error_open(PageError *pe, unsigned actions, const char *note)
 {
     const HostError *p = host_error_primary();
-    char path[HOST_ERR_PATH_MAX];
     size_t n = 0;
     if (!p) return -1;
     if (!pe->body && !(pe->body = (char *)malloc(BODY_MAX))) return -1;
-    host_error_to_utf8(p->path, path, sizeof path);
     add(pe, &n, "%s\n", p->cause);
-    if (path[0] && !strstr(p->cause, path)) add(pe, &n, "%s\n", path);
+    if (p->path[0] && !strstr(p->cause, p->path)) add(pe, &n, "%s\n", p->path);
     add(pe, &n, "\n%s\n", host_error_remedy(p->code));
     if (note && *note) add(pe, &n, "\n%s\n", note);
     if (host_error_count() > 1) {
@@ -304,6 +302,7 @@ int page_error_open(PageError *pe, unsigned actions, const char *note)
     pe->status_is_error = 0;
     say(pe, "[ERROR] page_open code=%s errors=%d", host_error_name(p->code),
         host_error_total());
+    say(pe, "[ERROR] cause %s", p->cause);
     if (note && *note) say(pe, "[ERROR] note %s", note);
     host_pages_open(pe->pages, HOST_PAGE_ERROR);
     host_pages_invalidate(pe->pages);

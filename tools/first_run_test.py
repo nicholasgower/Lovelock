@@ -32,6 +32,7 @@ WORK = ROOT / "work" / "first_run_test"
 DEFAULT_GAME = os.environ.get(
     "SIMEARTH_DIR",
     r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth")
+NATIVE = "mbcs" if os.name == "nt" else "utf-8"     # of the settings file
 BOOT = "booting recompiled SimEarth"
 WATCHDOG = 3        # exit code of a run that was still going
 PLA_SIZE = 40987
@@ -112,7 +113,7 @@ class Case:
             self.expect(t in self.text, f"no {t!r}")
 
     def saved(self) -> dict[str, str]:
-        body = self.prefs.read_text(encoding="utf-8") if self.prefs.is_file() else ""
+        body = self.prefs.read_text(encoding=NATIVE) if self.prefs.is_file() else ""
         return dict(re.findall(r"^(\w+) = (.*)$", body, re.M))
 
     def played(self, data: Path) -> None:
@@ -373,6 +374,40 @@ def data(c: Case, what: str) -> None:
         c.expect(c.rc == 0 and BOOT not in c.text and not c.saved(), f"exit {c.rc}")
 
 
+def letters(c: Case, what: str) -> None:
+    """Folder names that are not ASCII."""
+    jose, earth = "Jos\u00e9 \u00fc", "\u5730\u7403 \u0393"  # no code page has all of these
+    pick = "key:BACKTAB;" * 4 + ENTER
+    if what == "folders":           # the game, the saves and the old saves
+        c.game = c.game.rename(c.dir / f"game {jose}")
+        mine, old = c.dir / f"saves {jose}", c.dir / earth
+        old.mkdir()
+        (old / f"{earth}.pla").write_bytes(pla(7))
+        c.run(ENTER * 2 + pick + TAB + ENTER + TAB * 4 + ENTER,
+              f"folder:{c.game};folder:{mine};folder:{old}")
+        c.says(f"usable=1 missing=0 damaged=0 folder={c.game}", "[SETUP] saves=1")
+        c.played(mine)
+        c.expect(c.saved() == {"game_dir": str(c.game), "data_dir": str(mine)},
+                 f"saved {c.saved()}")
+        c.expect([p.name for p in mine.glob("*.pla")] == [f"{earth}.pla"], "not copied")
+        c.later(mine)
+        shutil.rmtree(mine)
+        c.run("key:ESC")
+        c.says(f"the save folder '{mine}' cannot be used", "page_open code=save-folder")
+        new = c.dir / f"new {jose}"
+        c.run("key:BACKTAB;" * 3 + ENTER, f"folder:{new}")
+        c.expect(c.saved().get("data_dir") == str(new) and BOOT in c.text,
+                 f"saved {c.saved()}")
+    elif what == "outside":         # the settings file cannot hold this name
+        c.game = c.game.rename(c.dir / earth)
+        c.run(ENTER * 2 + "close", f"folder:{c.game};cancel")
+        if os.name == "nt":
+            c.says("usable=0", "The folder name has characters that Lovelock cannot use")
+            c.left()
+        else:
+            c.says("usable=1")
+
+
 def lost(c: Case, what: str) -> None:
     """The saved save folder cannot be used."""
     back = "key:BACKTAB;"           # Close has the focus
@@ -569,6 +604,7 @@ CASES = {
     "data": (data, ["chosen", "in_game", "start_in_game", "unwritable", "share", "cli", "env",
                     "import", "import_cancel", "game_moved", "import_one", "import_fails",
                       "import_fails_quit", "import_locked", "fixed_in_game"]),
+    "letters": (letters, ["folders", "outside"]),
     "lost": (lost, ["headless", "page", "in_game", "read_only", "retry", "retry_fails",
                     "choose", "choose_cancel", "choose_in_game", "safe", "safe_page",
                     "safe_in_game", "safe_good"]),

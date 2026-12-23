@@ -157,6 +157,7 @@ value came from:
 | Display | `display_scaling` | `--display-scaling auto\|integer\|fit` | CLI > env `SIMEARTH_DISPLAY_SCALING` > prefs > default (`auto`) | **Hot-swappable** | The next frame is placed with the new rule. |
 | Audio | `volume` | `--volume 0..100` | CLI > env `SIMEARTH_VOLUME` > prefs > default (`100`) | **Hot-swappable** | `audio_set_master_volume(v/100)` at the final mixed-PCM boundary (no guest/PIT change) and updates `SIMEARTH_VOLUME`; step ±5. |
 | Audio | `mute` | `--mute` / `--no-mute` | CLI > env `SIMEARTH_MUTE` > prefs > default (`off`) | **Hot-swappable** | `audio_set_master_mute()` and updates `SIMEARTH_MUTE`. |
+| Audio | `mute_minimized` | `--mute-minimized` / `--no-mute-minimized` | CLI > env `SIMEARTH_MUTE_MINIMIZED` > prefs > default (`off`) | **Hot-swappable** | Sets or clears its own [mute source](AUDIO.md#mute-sources) at once, also when the window is already minimized. |
 | Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
 | Saves | `data_dir` | `--data-dir DIR` | CLI > env `RECOMPLAUNCHER_DATA`, `LOVELOCK_DATA` > prefs > default (current folder) | **Restart required** | The process enters this folder before boot.  It must be writable and outside the game folder; existing files are not moved. |
 | Audio | `sound` | `--sound auto\|config\|adlib\|sb\|pc\|covox\|tandy\|none` | CLI > env `SIMEARTH_SOUND` > prefs > default (`auto`) | **Restart required** | The guest config sound policy and sound hardware/driver/timer ISR setup are chosen at boot (`sim_set_config_sound_policy`, audio init); changing live would leave partially initialized guest driver state. |
@@ -246,7 +247,7 @@ the page shows the neutral values in use:
 - Every write of the file, including the first default one, goes to
   `<prefs>.<pid>-<n>.lvtmp` in the same folder and then replaces the original, so
   a full disk or a crash cannot lose it.  The temporary file is removed on
-  failure, or at the next start after a crash.  The file is written in place, without
+  failure, or after a crash by a start at least a day later.  The file is written in place, without
   that protection, if it has hard links or is a link to a missing file, if the
   folder takes no new files, and on Wii U.  Symbolic links are followed and stay
   links.  A read-only file is never replaced.  `SIMEARTH_PREFS_FAULT=temp|write|publish`
@@ -343,6 +344,48 @@ and never less than 1: 1x at 640x350, 2x at 1280x700, 3x at 1920x1050 and
 
 The Wii U path shares the SDL2 presentation code but has not been built or run
 for this change.
+
+## Reference page
+
+Ctrl+F2 opens a searchable reference to Lovelock and SimEarth, and closes it
+again.  Keys and clicks do not reach the game meanwhile, but its time keeps
+running: pause it first if it should wait.  The shortcut can be changed like every
+[host shortcut](QOL.md#host-shortcuts).
+
+The game has no use for Ctrl+F2.  Its keyboard interrupt handles F1 (table
+`DS:9643`): alone it toggles a state byte at `1692:0137`, and with Ctrl, Alt or
+Shift it clears it (`fn_1712E`), so Ctrl+F1 is taken.  Its main loop handles plain
+F2 to F8 (table `DGROUP:1052`, `fn_0526F`): they open File, Windows, Models,
+Graphs, Options, Speed and DataSound.
+
+| Input | Does |
+|---|---|
+| Typing | search titles, texts and extra words; every word must match |
+| Up/Down, PageUp/PageDown | choose a topic, or scroll the text while reading |
+| Enter, Tab | switch between the topics and the text |
+| Space | next page while reading |
+| Esc | from the text back to the topics, then close |
+| Mouse | click a topic, wheel or scroll bar over either part, Close/Back button |
+
+From 560 x 240 logical pixels the topics and the text are side by side; a smaller
+view shows one at a time.
+
+The topics are the table in `src/recomp/host/reference_entries.c`; the page is
+`page_reference.c`.  To add one:
+
+- Give it a permanent `id`.  Its text keys are `reference.<id>.title` and
+  `reference.<id>.body`.
+- Write the text yourself.  Do not copy or closely rewrite the manual, the game's
+  Help or a website.  Name the evidence for statements about the game in
+  `source`, and leave out what is not known.
+- Write `{action_id}` for a shortcut, never the key itself, so that a changed
+  shortcut is shown correctly.
+- **A new host action needs a topic** with its id in `actions`; one topic can cover
+  several, separated by spaces.  `tools/host_ui_test.py --selftest-only` reads the
+  ids of all `HostActionDef` tables in `src/` and fails if one has no topic, also
+  in hosted CI.  Lovelock prints a `[HOST] reference:` line at startup as well.
+
+`tools/host_tests/page_reference_test.c` checks the table and the page.
 
 ## Building an overlay page
 
@@ -482,6 +525,8 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `wheel:x:y:n` | n notches, positive = up |
 | `click:x:y` | a left click through `ui_wndproc` or the SDL mouse handler; it reaches the game when no page is open |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` `PAUSE` and arrows |
+| `window:focus` / `blur` / `minimize` / `restore` | that event through `ui_wndproc` or the SDL window handler; no window changes |
+| `window:start-unfocused` | SDL2 windows, including SDL's `dummy` driver: act as if the window opened without focus.  The time is ignored |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
 | `stall:ms` | sleep on the main thread, like a busy PC; see [TESTING.md](TESTING.md#script-holds) |
 | `snap:name` | write the composed client area to `work/ui_<name>.ppm` |
@@ -515,19 +560,20 @@ every C test it finds:
 
 | Test | Checks | Covers |
 |------|--------|--------|
-| `tools/host_tests/error_page_test.c` | 3282 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
-| `tools/host_ui_test.c` | 365 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 2649 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 1426 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_tests/error_page_test.c` | 3290 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
+| `tools/host_ui_test.c` | 369 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_tests/host_settings_test.c` | 2732 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 1480 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 130 | page stacking, input routing, lost button releases, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 4649 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
-| `tools/host_tests/dashboard_test.c` | 1462 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
+| `tools/host_tests/settings_render_test.c` | 4764 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
-| `tools/host_tests/host_actions_test.c` | 668 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
+| `tools/host_tests/host_actions_test.c` | 806 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
+| `tools/host_tests/page_reference_test.c` | grows with the topics | the reference: every topic's id, source, length and characters, live shortcut names, search, scrolling, levels of Esc, mouse, 8 client sizes |
 | `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |
 | `tools/host_tests/window_state_test.c` | 873 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 | `tools/host_tests/host_present_test.c` | 27543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
@@ -544,9 +590,11 @@ values with `tools/golden/host_settings.json`, recorded before the settings move
 into the table and extended for each option added since.
 
 With `--exe` the runner also boots the game headlessly: 14 settings, prefs,
-reset and restart cases, 16 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
+reset and restart cases, 16 shortcut cases (below), 5 mute cases that send
+focus and minimize events in every order, then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
-SDL's invisible `dummy` video driver at scales 1x to 3x, and 13 that save and
+SDL's invisible `dummy` video driver at scales 1x to 3x, 4 that check
+the focus at the start, and others that save and
 restore the window there.  Two more cases check that a headless run ignores the
 remembered window.  Each client case
 checks that frames before opening and after closing hold only exact scaled game

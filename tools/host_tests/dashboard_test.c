@@ -7,6 +7,7 @@
  * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/page_dashboard.c
  * host-test-sources: src/recomp/host/export_file.c src/recomp/host/png_write.c
+ * host-test-sources: src/recomp/host/host_path.c
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
@@ -711,6 +712,14 @@ static void test_game_folder(void)
     CHECK(remove_dir("tgame/new") != 0);
     CHECK(export_dir_prepare("tgame2/new", "tgame", err, sizeof err) == 0);
     CHECK(remove_dir("tgame2/new") == 0);
+#ifdef _WIN32
+    /* With backslashes too, the folder above is the one that counts. */
+    CHECK(export_dir_prepare("tgame\\new", "tgame", err, sizeof err) == -1);
+    CHECK(export_dir_prepare("tlink_in\\new\\", "tgame", err, sizeof err) == -1);
+    CHECK(remove_dir("tgame/new") != 0);
+    CHECK(export_dir_prepare("tgame2\\new", "tgame", err, sizeof err) == 0);
+    CHECK(remove_dir("tgame2/new") == 0);
+#endif
     g_d.host.export_dir = "tgame2/out";
     dashboard_button_rect(host_pages_view(&g_pages), DASHBOARD_CSV, &r);
     click(r);

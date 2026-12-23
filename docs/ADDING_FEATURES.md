@@ -23,6 +23,7 @@ which tests to add.  The reference docs it links to hold the details.
 | Change video or a display mode | [VIDEO.md](VIDEO.md) | `src/recomp/video.c` |
 | Read guest state consistently, between steps | `runtime_set_main_loop_hook()` in `runtime16.h` | `src/recomp/host/page_dashboard.c`, `page_mapview.c` |
 | Read or edit save files | [SAVE_FORMAT.md](SAVE_FORMAT.md) | `tools/save_format.py`, `src/recomp/host/pla_file.c` |
+| Write a save, a copy of one, or a file the player names | [SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes) | `src/recomp/host/save_paths.h`, `save_txn.h`, `save_backup.h`, `host_path.h` |
 | Change simulation rules | [SIMULATION.md](SIMULATION.md) section 6, then [4.5](#45-overriding-a-guest-function) | Rainfall example in [SIMULATION.md](SIMULATION.md#example-scale-rainfall) |
 
 ## 2. Pick the layer
@@ -192,9 +193,12 @@ The mouse wheel shows the full path:
 Ignore input while the F9 overlay is open.  For a keyboard shortcut use
 [4.9](#49-host-shortcut) instead.  Implement both the Win32 and SDL2 backends.
 
-Window focus arrives through `ui_focus_changed()` in `src/main.c`.  One focus loss
-can be reported twice, so ignore repeats.  There is no scripted focus event for
-headless tests yet; a focus feature needs one added.
+`g_window` in `src/main.c` holds whether the host window is focused and minimized.
+React to a change in `ui_window_changed()`, which drops repeated reports.  Headless tests send all four with
+`SIMEARTH_UI_SCRIPT` (`window:blur`, `focus`, `minimize`, `restore`).
+
+To silence the game for a new reason, add an `AUDIO_MUTE_*` source to
+`audio_mixer.h`; never change the user's mute ([AUDIO.md](AUDIO.md#mute-sources)).
 
 Tests: `test_help_mousewheel` and `test_guest_wheel_*` in
 `tools/runtime_selftest.c` build fake window memory and need no game files.
@@ -329,6 +333,7 @@ host_action_register(&g_pause, err, sizeof err);
    every press, also when the window loses focus or the overlay opens.  If the
    player holds both shortcuts of the action, `press` runs for the first key down and
    `release` for the last key up.
+6. Describe it in the reference ([OVERLAY.md](OVERLAY.md#reference-page)).
 
 Both backends, the Keyboard shortcuts page, conflict checks, profiles and the file
 then work without further changes.  Actions do not run while the overlay is open,

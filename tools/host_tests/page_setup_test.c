@@ -6,7 +6,8 @@
  * host-test-sources: src/recomp/host/pla_file.c
  * host-test-sources: src/recomp/host/preboot.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
- * host-test-sources: src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_clipboard.c src/recomp/host/host_path.c
+ * host-test-sources: src/recomp/host/save_paths.c src/recomp/host/export_file.c
  */
 #include "host_test.h"
 #include "recomp/host/page_setup.h"

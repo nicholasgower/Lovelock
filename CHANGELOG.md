@@ -11,6 +11,15 @@
   writes to the SimEarth folder.  The save folder is also a new setting: **Save
   folder** on the Saves tab of F9, or prefs `data_dir`.  Launchers, `--game-dir` and
   runs without a window work as before.
+- **In-game reference (`docs/OVERLAY.md`, #23):** Ctrl+F2 opens a searchable page
+  about Lovelock's shortcuts and settings, saving, display, sound and the main
+  ideas of SimEarth.  It shows the shortcuts you have set, and Ctrl+F2 or Esc
+  returns to the game.
+- **Mute when minimized (`docs/AUDIO.md`, #69):** turn on **Mute minimized** on the
+  Audio tab of the F9 settings, or use `--mute-minimized`,
+  `SIMEARTH_MUTE_MINIMIZED` or prefs `mute_minimized`, to silence the game while its
+  window is minimized.  It is off by default and works alongside `mute-focus`.  F9
+  now says when the game is silent for a reason other than the Mute setting.
 - **Speed shortcuts (`docs/QOL.md`, #28):** Pause pauses and resumes, Ctrl+F6 and
   Ctrl+F7 go slower and faster, and holding F10 runs at Uncapped until you let go.
   A short message shows the result.  All four can be changed on the Keyboard
@@ -144,6 +153,12 @@
   error message, and leftover temporary files are removed later.  Backups are
   now made when a save is replaced, so answering No to `OVERWRITE` no longer
   creates one.
+- **Saves with any file name (`docs/SAVE_FORMAT.md`):** saves, loads and backups
+  now work in folders and under names with letters from any language, and with
+  very long paths.  A backup cut off by a crash or a full disk no longer leaves
+  a damaged `.pla` file.  Links that lead into the original game folder are now
+  refused as well, and so is a `SIMEARTH_BACKUP_DIR` inside it.
+  When a save is refused or a backup cannot be made, the error page says why.
 - **Sharper, scalable settings overlay (#40, `docs/OVERLAY.md`):** the F9
   overlay is now drawn at window resolution over the scaled game, with larger
   text, so it stays readable at every window size, in fullscreen and in
@@ -153,11 +168,19 @@
 
 ### Fixed
 
+- **Mute changed while another window is active (#69):** with `mute-focus` on, a
+  mute change made while the window was not active was lost when you came back, and
+  unmuting then made sound at once.  Your choice is now kept, and the game stays
+  silent until its window is active again.
+- **Sound from a game that starts behind another window (#69):** with `mute-focus`
+  on, it is now silent until you switch to it.
 - **Speed keys 0 to 3:** the game's own keys select Pause, Slow, Moderate and Fast
   again.  Since the Ultra Fast row was added they picked the wrong speed; in 0.6,
   0 gave Moderate and 3 gave Uncapped.
 - **Crash report names the error (`docs/CRASH.md`):** a stack overflow in the game was
   sometimes reported only as "exit code 255".
+- **Shorter output on quit:** quitting the game normally no longer prints a list of
+  the last 4096 internal calls to the console.
 - **Slow trace logs:** with `SIMEARTH_TRACE=1`, SDL2 builds on Windows start much
   faster, because each log line is written in one go.
 - **AppImage on systems without glibc:** on Alpine or NixOS the AppImage now says

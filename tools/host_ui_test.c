@@ -119,6 +119,7 @@ static void test_classification(void)
         { "display_scaling", HOST_TAB_DISPLAY, 0 },
         { "volume", HOST_TAB_AUDIO, 0 },
         { "mute", HOST_TAB_AUDIO, 0 },
+        { "mute_minimized", HOST_TAB_AUDIO, 0 },
         { "save_backups", HOST_TAB_SAVES, 0 },
         { "data_dir", HOST_TAB_SAVES, 1 },
         { "sound", HOST_TAB_AUDIO, 1 },
@@ -365,8 +366,10 @@ static void test_hot_changes_and_persist(void)
     CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_END) & HOST_UI_EVENT_HANDLED);
     CHECK(ui.selected == HOST_UI_ROW_CLOSE);
 
-    /* Mute: mouse click center toggles to on. */
+    /* Mute: mouse click center toggles to on.  Back to the top first, because the
+     * Audio tab scrolls at this size. */
     HostUiRect r;
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_HOME) & HOST_UI_EVENT_HANDLED);
     CHECK(host_ui_row_rect(&ui, HOST_UI_SET_MUTE, &r) == 1);
     CHECK(host_ui_headless_mouse(&hb, r.x + r.w / 2, r.y + r.h / 2, 0, 1) &
           HOST_UI_EVENT_CHANGED);

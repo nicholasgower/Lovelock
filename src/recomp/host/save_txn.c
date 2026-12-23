@@ -9,32 +9,27 @@
 
 #if SAVE_TXN_SUPPORTED
 
+#include "host_path.h"
 #include "pla_file.h"
+#include "save_paths.h"
 
-#include <ctype.h>
 #include <errno.h>
-#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
-#include <process.h>
 #else
-#include <dirent.h>
-#include <fcntl.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 #endif
 
-#define TXN_PATH_MAX 4096
-#define TEMP_SUFFIX ".lvtmp"
-
 struct SaveTxn {
-    char dest[TXN_PATH_MAX];
-    char temp[TXN_PATH_MAX];
+    char dest[HOST_PATH_MAX];
+    char temp[HOST_PATH_MAX];
     FILE *f;
     SaveTxnBackupFn backup;
     size_t covered;      /* bytes written contiguously from offset 0 */
@@ -48,7 +43,8 @@ struct SaveTxn {
 static SaveTxn *g_active;
 
 /* ---- test-only fault injection -----------------------------------------
- * SIMEARTH_SAVE_FAULT = temp | short:N | full:N | kill:N | flush | publish */
+ * SIMEARTH_SAVE_FAULT = temp | short:N | full:N | kill:N | flush | publish;
+ * save_backup.c adds backup | backup-kill */
 
 static int fault_is(const char *kind, size_t *limit)
 {
@@ -62,15 +58,6 @@ static int fault_is(const char *kind, size_t *limit)
 }
 
 /* ---- platform helpers --------------------------------------------------- */
-
-static long current_pid(void)
-{
-#ifdef _WIN32
-    return (long)_getpid();
-#else
-    return (long)getpid();
-#endif
-}
 
 static int pid_alive(long pid)
 {
@@ -86,66 +73,17 @@ static int pid_alive(long pid)
 #endif
 }
 
-/* 1 = regular file, 0 = absent, -1 = something else (directory, device). */
-static int path_kind(const char *path)
-{
-#ifdef _WIN32
-    DWORD a = GetFileAttributesA(path);
-    if (a == INVALID_FILE_ATTRIBUTES) return 0;
-    return (a & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_DEVICE)) ? -1 : 1;
-#else
-    struct stat st;
-    if (stat(path, &st) != 0) return 0;
-    return S_ISREG(st.st_mode) ? 1 : -1;
-#endif
-}
-
-static void path_dir(const char *path, char *out, size_t n)
-{
-    size_t len = 0;
-    for (size_t i = 0; path[i]; i++)
-        if (path[i] == '/' || path[i] == '\\') len = i + 1;
-    if (len == 0) snprintf(out, n, ".");
-    else snprintf(out, n, "%.*s", (int)len, path);
-}
-
 static int sync_stream(FILE *f)
 {
     if (fault_is("flush", NULL)) { errno = EIO; return 0; }
-    if (fflush(f) != 0) return 0;
-#ifdef _WIN32
-    return _commit(_fileno(f)) == 0;
-#else
-    return fsync(fileno(f)) == 0;
-#endif
+    return host_fsync(f);
 }
 
 /* Atomically rename temp over dest.  dest is untouched on failure. */
 static int replace_file(const char *temp, const char *dest)
 {
     if (fault_is("publish", NULL)) { errno = EACCES; return 0; }
-#ifdef _WIN32
-    /* Scanners and sync clients briefly hold files open; retry for ~0.5 s. */
-    for (int i = 0; ; i++) {
-        if (MoveFileExA(temp, dest, MOVEFILE_REPLACE_EXISTING |
-                                    MOVEFILE_WRITE_THROUGH)) return 1;
-        DWORD err = GetLastError();
-        if (i == 10 || (err != ERROR_SHARING_VIOLATION &&
-                        err != ERROR_ACCESS_DENIED)) {
-            errno = EACCES;
-            return 0;
-        }
-        Sleep(50);
-    }
-#else
-    if (rename(temp, dest) != 0) return 0;
-    /* Persist the directory entry; the data itself is already synced. */
-    char dir[TXN_PATH_MAX];
-    path_dir(dest, dir, sizeof dir);
-    int fd = open(dir, O_RDONLY);
-    if (fd >= 0) { (void)fsync(fd); close(fd); }
-    return 1;
-#endif
+    return host_replace(temp, dest);
 }
 
 /* ---- transaction -------------------------------------------------------- */
@@ -153,7 +91,7 @@ static int replace_file(const char *temp, const char *dest)
 static void drop_temp(SaveTxn *t)
 {
     if (t->f) { fclose(t->f); t->f = NULL; }
-    if (t->temp[0]) (void)remove(t->temp);
+    if (t->temp[0]) (void)host_remove(t->temp);
     t->temp[0] = 0;
 }
 
@@ -175,44 +113,54 @@ static int copy_stream(FILE *in, FILE *out)
     return !ferror(in) && fseek(out, 0, SEEK_SET) == 0;
 }
 
-SaveTxn *save_txn_begin(const char *dest, int create, SaveTxnBackupFn backup)
+SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
+                        SaveTxnBackupFn backup)
 {
-    static unsigned seq;
-    int kind = path_kind(dest);
-    if (kind < 0 || (kind == 0 && !create)) return NULL;
+    char why[200];
+    if (!save_path_check(dest, game_dir, why, sizeof why)) {
+        fprintf(stderr, "[SAVE] refused '%s': %s\n", dest, why);
+        /* A failed open is only the game asking whether the file exists. */
+        if (create) host_error_report(HOST_ERR_SAVE, dest, "%s", why);
+        errno = EPERM;
+        return NULL;
+    }
+    HostPathKind kind = host_path_kind(dest);
+    if (kind == HOST_PATH_DIR || kind == HOST_PATH_OTHER ||
+        (kind == HOST_PATH_ABSENT && !create)) return NULL;
 
     /* Probe the real file so a read-only save still fails the DOS open or
      * create, which is what brings up the guest's own error modal. */
     FILE *old = NULL;
-    if (kind == 1 && !(old = fopen(dest, "r+b"))) return NULL;
+    if (kind != HOST_PATH_ABSENT && !(old = host_fopen(dest, "r+b")) &&
+        !(kind == HOST_PATH_ERROR && errno == ENOENT && create)) {
+        if (errno == EPERM) errno = EACCES;     /* EPERM is for a refusal */
+        return NULL;
+    }
 
     SaveTxn *t = (SaveTxn *)calloc(1, sizeof *t);
     if (!t) { if (old) fclose(old); return NULL; }
     t->backup = backup;
-    int len = -1;
+    int ok = 1;
 #ifndef _WIN32
     /* Replace the file a symlink points to, not the link. */
-    if (old) {
-        char *real = realpath(dest, NULL);
-        if (real) len = snprintf(t->dest, sizeof t->dest, "%s", real);
-        free(real);
-    }
+    if (old) ok = host_path_resolve(dest, t->dest, sizeof t->dest);
+    else
 #endif
-    if (len < 0) len = snprintf(t->dest, sizeof t->dest, "%s", dest);
-    int ok = len >= 0 && (size_t)len + 64 < sizeof t->dest;
+    {
+        int len = snprintf(t->dest, sizeof t->dest, "%s", dest);
+        ok = len >= 0 && (size_t)len < sizeof t->dest;
+        if (!ok) errno = ENAMETOOLONG;
+    }
 
     if (ok) {
-        char dir[TXN_PATH_MAX];
-        path_dir(t->dest, dir, sizeof dir);
-        (void)save_txn_sweep_stale(dir);
+        char dir[HOST_PATH_MAX];
+        if (host_path_dir(t->dest, dir, sizeof dir)) (void)save_txn_sweep_stale(dir);
         if (fault_is("temp", NULL)) {
             errno = EACCES;
         } else {
             for (int tries = 0; tries < 100 && !t->f; tries++) {
-                memcpy(t->temp, t->dest, (size_t)len);
-                snprintf(t->temp + len, sizeof t->temp - (size_t)len,
-                         ".%ld-%u" TEMP_SUFFIX, current_pid(), ++seq);
-                t->f = fopen(t->temp, "w+bx");
+                if (!save_temp_name(t->dest, t->temp, sizeof t->temp)) break;
+                t->f = host_fopen_new(t->temp);
                 if (!t->f && errno != EEXIST) break;
             }
         }
@@ -230,10 +178,12 @@ SaveTxn *save_txn_begin(const char *dest, int create, SaveTxnBackupFn backup)
     }
     if (old) fclose(old);
     if (!ok) {
+        int e = errno == EPERM ? EACCES : errno;
         fprintf(stderr, "[SAVE] cannot prepare a temporary file for '%s' (%s)\n",
-                dest, strerror(errno));
+                dest, strerror(e));
         drop_temp(t);
         free(t);
+        errno = e;
         return NULL;
     }
     t->next = g_active;
@@ -264,7 +214,12 @@ static void txn_publish(SaveTxn *t)
     unsigned errors = pla_file_check(t->temp, NULL) & ~(unsigned)PLA_ERR_NAME;
     if (errors) { txn_fail(t, pla_error_text(errors)); return; }
 
-    if (t->backup && path_kind(t->dest) == 1) t->backup(t->dest);
+    /* If in doubt, try: a file that is there must not go without a backup. */
+    if (t->backup && host_path_kind(t->dest) != HOST_PATH_ABSENT &&
+        !t->backup(t->dest)) {
+        txn_fail(t, "the backup before it failed");
+        return;
+    }
     if (!replace_file(t->temp, t->dest)) {
         txn_fail(t, "cannot replace the destination");
         return;
@@ -326,78 +281,55 @@ SaveTxnResult save_txn_end(SaveTxn *t)
 
 /* ---- stale temp cleanup ------------------------------------------------- */
 
-/* Match "<anything>.<pid>-<n>.lvtmp"; returns the pid, or 0. */
-static long temp_name_pid(const char *name)
-{
-    size_t len = strlen(name), suffix = sizeof TEMP_SUFFIX - 1;
-    if (len <= suffix || strcmp(name + len - suffix, TEMP_SUFFIX) != 0) return 0;
-    const char *end = name + len - suffix, *p = end;
-    while (p > name && isdigit((unsigned char)p[-1])) p--;
-    if (p == end || p == name || p[-1] != '-') return 0;
-    const char *dash = --p;
-    while (p > name && isdigit((unsigned char)p[-1])) p--;
-    if (p == dash || p - name < 2 || p[-1] != '.') return 0;
-    return strtol(p, NULL, 10);
-}
+/* The process id only says something about this computer.  In a shared or synced
+ * folder the file can be another one's save in progress, so wait a day too. */
+#define STALE_SECONDS (24 * 60 * 60)
 
 int save_txn_is_temp_name(const char *name)
 {
-    return temp_name_pid(name) != 0;
+    return save_temp_name_pid(name) != 0;
 }
 
-static const char *base_name(const char *path)
-{
-    const char *b = path;
-    for (; *path; path++)
-        if (*path == '/' || *path == '\\') b = path + 1;
-    return b;
-}
+typedef struct Sweep {
+    const char *dir;
+    int removed;
+} Sweep;
 
-static int sweep_one(const char *dir, const char *name)
+static int sweep_one(void *user, const char *name)
 {
-    long pid = temp_name_pid(name);
+    Sweep *s = (Sweep *)user;
+    long pid = save_temp_name_pid(name);
     if (!pid) return 0;
-    if (pid == current_pid()) {
+    if (pid == save_current_pid()) {
         for (SaveTxn *t = g_active; t; t = t->next)
-            if (strcmp(base_name(t->temp), name) == 0) return 0;
+            if (strcmp(host_path_base(t->temp), name) == 0) return 0;
     } else if (pid_alive(pid)) {
         return 0;
     }
-    char path[TXN_PATH_MAX];
-    int n = snprintf(path, sizeof path, "%s/%s", dir, name);
-    if (n < 0 || (size_t)n >= sizeof path || path_kind(path) != 1 ||
-        remove(path) != 0) return 0;
+    char path[HOST_PATH_MAX];
+    int n = snprintf(path, sizeof path, "%s/%s", s->dir, name);
+    HostStat st;
+    if (n < 0 || (size_t)n >= sizeof path || !host_stat(path, &st) ||
+        st.kind != HOST_PATH_FILE ||
+        (int64_t)time(NULL) - st.mtime <= STALE_SECONDS ||
+        !host_remove(path)) return 0;
     fprintf(stderr, "[SAVE] removed unfinished save '%s'\n", path);
-    return 1;
+    s->removed++;
+    return 0;
 }
 
 int save_txn_sweep_stale(const char *dir)
 {
-    int removed = 0;
-#ifdef _WIN32
-    char pattern[TXN_PATH_MAX];
-    snprintf(pattern, sizeof pattern, "%s/*" TEMP_SUFFIX, dir);
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pattern, &fd);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    do {
-        removed += sweep_one(dir, fd.cFileName);
-    } while (FindNextFileA(h, &fd));
-    FindClose(h);
-#else
-    DIR *d = opendir(dir);
-    if (!d) return 0;
-    struct dirent *de;
-    while ((de = readdir(d)) != NULL) removed += sweep_one(dir, de->d_name);
-    closedir(d);
-#endif
-    return removed;
+    Sweep s = { dir, 0 };
+    (void)host_list_dir(dir, sweep_one, &s);
+    return s.removed;
 }
 
 #else /* !SAVE_TXN_SUPPORTED */
 
-SaveTxn *save_txn_begin(const char *dest, int create, SaveTxnBackupFn backup)
-{ (void)dest; (void)create; (void)backup; return NULL; }
+SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
+                        SaveTxnBackupFn backup)
+{ (void)dest; (void)game_dir; (void)create; (void)backup; return NULL; }
 FILE *save_txn_file(SaveTxn *t) { (void)t; return NULL; }
 long save_txn_write(SaveTxn *t, const void *data, size_t n)
 { (void)t; (void)data; (void)n; return 0; }

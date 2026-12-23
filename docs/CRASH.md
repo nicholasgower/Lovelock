@@ -114,7 +114,10 @@ wherever it was before.
   shown.
 
 For code: record a failure with `host_error_print()` (prints the console line as
-well) or `host_error_report()` from `host/host_error.h`; titles, remedies and
+well) or `host_error_report()` from `host/host_error.h`.  Both take UTF-8; text
+from `argv`, the environment or the settings file goes to the `_native` versions.
+A refused save is `HOST_ERR_SAVE` and a missing backup `HOST_ERR_BACKUP`; "in your
+original game folder" is only said when that is certain.  Titles, remedies and
 buttons are in the table in `host_error.c`.  `host/preboot.h` (also used by
 [first-run setup](QOL.md#first-run-setup)) shows any
 `HostPages` page in a window without the game.

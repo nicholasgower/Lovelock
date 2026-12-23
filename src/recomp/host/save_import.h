@@ -3,7 +3,7 @@
  *
  * Only regular files that pass pla_file_check() are copied, never from
  * subfolders of a folder.  A file that already exists is never replaced, and the source is
- * only read.  Paths are in the encoding of file names.
+ * only read.  A copy appears under its name only when it is complete.  UTF-8.
  */
 #ifndef LOVELOCK_SAVE_IMPORT_H
 #define LOVELOCK_SAVE_IMPORT_H
@@ -17,7 +17,7 @@ typedef struct SaveImport {
     int exists;         /* skipped: the name is taken */
     int damaged;        /* skipped: not a complete save */
     int failed;         /* could not be read or written */
-    char example[64];   /* the first file that was skipped or failed */
+    char example[200];   /* the first file that was skipped or failed */
     char failed_names[80];      /* comma separated, with "..." if there are more */
 } SaveImport;
 

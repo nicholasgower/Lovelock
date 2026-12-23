@@ -42,6 +42,9 @@ overlay use (default) nothing is drawn or logged.
                         picture size in the window (default auto)
 --volume 0..100         export SIMEARTH_VOLUME=<n> before runtime/audio init
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
+--mute-minimized / --no-mute-minimized
+                        silence while the window is minimized (default off; env
+                        SIMEARTH_MUTE_MINIMIZED; see docs/AUDIO.md, "Mute sources")
 --gain-speaker, --gain-adlib, --gain-covox, --gain-tandy 0..200
                         level of each synth in percent; export
                         SIMEARTH_GAIN_SPEAKER/_ADLIB/_COVOX/_TANDY
@@ -107,7 +110,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
    `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MOUSE_WHEEL`,
    `SIMEARTH_MAP_INSPECTOR`, `SIMEARTH_DISPLAY_FILTER`,
-   `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`)
+   `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
+   `SIMEARTH_MUTE_MINIMIZED`)
 3. host prefs file
 4. built-in default
 
@@ -160,6 +164,7 @@ display_aspect = square # square | 4:3 | stretch
 display_scaling = auto # auto | integer | fit
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
+mute_minimized = off   # silence while the window is minimized
 gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tandy
 balance = 0            # -100 left .. 100 right
 mono = off             # same sound on both sides
@@ -396,6 +401,7 @@ id=...` for translated printable keys.
 | Save a screenshot | F12 |
 | Copy the last screenshot | Ctrl+F12 |
 | Show the last screenshot | Shift+F12 |
+| Open or close the [reference](OVERLAY.md#reference-page) | Ctrl+F2 |
 | Pause or resume | Pause |
 | Slower, faster | Ctrl+F6, Ctrl+F7 |
 | Turbo while held | F10 |
@@ -709,10 +715,10 @@ On Win32 `WM_KILLFOCUS`/`WM_ACTIVATE(WA_INACTIVE)` and SDL2
   key.
 - Mute-on-focus-loss is available as the opt-in `mute-focus` enhancement
   (`--enhance mute-focus` / `SIMEARTH_ENHANCE=mute-focus` / prefs
-  `enhance = mute-focus`).  It uses the same focus-lost/focus-gained events,
-  saves the host master mute state on loss, mutes via
-  `audio_set_master_mute(1)` and restores the saved value on gain; the default
-  off path is unchanged.  See [ENHANCEMENTS.md](ENHANCEMENTS.md).
+  `enhance = mute-focus`).  It uses the same focus-lost/focus-gained events and
+  leaves the user's mute alone; the default off path is unchanged.  See
+  [ENHANCEMENTS.md](ENHANCEMENTS.md).  `mute_minimized` does the same for a
+  minimized window ([AUDIO.md](AUDIO.md#mute-sources)).
 
 Trace evidence (with `SIMEARTH_TRACE=1`): `[HOST] focus-lost release
 keys=N` (SDL2 may synthesize a key-up before `FOCUS_LOST`, so this host trace
@@ -918,8 +924,9 @@ handles dirty-planet prompts.
   [SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes).  Load
   aliases map `INT 21h 3Dh` read opens to the chosen file.  All unrelated
   guest paths keep the existing cwd-only write/delete policy and game-dir
-  protection; a host-chosen path inside the original game directory is
-  refused (`[DIALOG] refusing to use original game directory`) and falls back
+  protection; a host-chosen path inside the original game directory, also
+  through a link, is refused
+  (`[DIALOG] refusing to use original game directory`) and falls back
   to the guest picker.
 - **Cancel/errors:** Cancel returns cleanly with no file touched; a chosen
   missing load file or unwritable save destination follows the guest error
@@ -1010,12 +1017,13 @@ is covered by the manual checklist in [CRASH.md](CRASH.md).
 
 ## Tests and limitations
 
-`tools/file_dialog_test.py` covers 13 headless cases using the fake provider:
+`tools/file_dialog_test.py` covers 14 headless cases using the fake provider:
 Save Planet to a chosen path outside cwd, Save As to a chosen path, Load
 Planet from a chosen path, Save/Load Cancel, overwrite with backup,
 `SIMEARTH_SAVE_BACKUPS=0`, `SIMEARTH_BACKUP_DIR` override, invalid save
 destination, missing load file, guest-picker fallback (`guest` token),
-game-directory refusal and game-directory isolation.  Native dialog
+game-directory refusal, also through a link, and game-directory isolation.
+Native dialog
 appearance/behavior on real desktops remains manual-only (checklist above);
 the headless test does not open any visible dialog.
 
@@ -1045,9 +1053,9 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (462 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 41,300 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 52,064 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-51 boot cases (75 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+58 boot cases (86 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
 reset all, restart cancel,

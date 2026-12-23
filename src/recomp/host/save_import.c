@@ -3,80 +3,57 @@
 #define _XOPEN_SOURCE 700
 #endif
 #include "save_import.h"
+#include "host_path.h"
 #include "pla_file.h"
+#include "save_paths.h"
 
-#include <fcntl.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <sys/types.h>
 #ifdef _WIN32
-#include <io.h>
 #include <sys/utime.h>
-#include <windows.h>
 #else
-#include <dirent.h>
-#include <unistd.h>
+#include <sys/types.h>
 #include <utime.h>
 #endif
 
-#define PATH_SIZE 2048
-#ifdef _WIN32
-#define SEPARATOR '\\'
-#else
-#define SEPARATOR '/'
-#endif
-
-/* Create a file that must not exist yet. */
-static FILE *create_new(const char *path)
+/* The date tells saves apart, so a copy keeps it. */
+static void set_date(const char *path, int64_t when)
 {
 #ifdef _WIN32
-    int fd = _open(path, _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
-                   _S_IREAD | _S_IWRITE);
-    FILE *f = fd < 0 ? NULL : _fdopen(fd, "wb");
-    if (fd >= 0 && !f) _close(fd);
+    static wchar_t wide[HOST_PATH_MAX];
+    struct __utimbuf64 t = { when, when };
+    if (host_path_wide(path, wide, HOST_PATH_MAX)) (void)_wutime64(wide, &t);
 #else
-    int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
-    FILE *f = fd < 0 ? NULL : fdopen(fd, "wb");
-    if (fd >= 0 && !f) close(fd);
+    struct utimbuf t = { (time_t)when, (time_t)when };
+    (void)utime(path, &t);
 #endif
-    if (fd >= 0 && !f) remove(path);
-    return f;
 }
 
-/* Returns 0, or -1 with nothing left behind. */
+/* Returns 1, or 0 with nothing left behind and errno EEXIST if the name is taken. */
 static int copy_save(const char *from, const char *to)
 {
+    char temp[HOST_PATH_MAX];
+    HostStat st;
+    size_t size = 0;
     const char *fault = getenv("SIMEARTH_IMPORT_FAULT");    /* tests: this file */
-    if (fault && strstr(from, fault)) return -1;
-    unsigned char *buf = (unsigned char *)malloc(PLA_FILE_SIZE);
-    FILE *in = buf ? fopen(from, "rb") : NULL, *out = NULL;
-    int ok = in && fread(buf, 1, PLA_FILE_SIZE, in) == PLA_FILE_SIZE;
-    if (in) fclose(in);
-    if (ok) out = create_new(to);
-    if (out) {
-        ok = fwrite(buf, 1, PLA_FILE_SIZE, out) == PLA_FILE_SIZE;
-        if (fclose(out) != 0) ok = 0;
-        if (!ok) remove(to);
-    }
-    free(buf);
-    if (!ok || !out) return -1;
-    /* Keep the date, which tells saves apart. */
-#ifdef _WIN32
-    struct _stat64 st;
-    if (_stat64(from, &st) == 0) {
-        struct __utimbuf64 t = { st.st_mtime, st.st_mtime };
-        (void)_utime64(to, &t);
-    }
-#else
-    struct stat st;
-    if (stat(from, &st) == 0) {
-        struct utimbuf t = { st.st_mtime, st.st_mtime };
-        (void)utime(to, &t);
-    }
-#endif
-    return 0;
+    errno = EIO;
+    if (fault && strstr(from, fault)) return 0;
+    uint8_t *data = pla_file_read(from, &size);
+    /* It may have changed since it was checked. */
+    FILE *f = data && pla_validate(data, size) == 0 &&
+              save_temp_name(to, temp, sizeof temp) ? host_fopen_new(temp) : NULL;
+    int ok = f && fwrite(data, 1, size, f) == size && host_fsync(f);
+    if (f && fclose(f) != 0) ok = 0;
+    free(data);
+    if (!f) return 0;
+    if (ok && host_stat(from, &st)) set_date(temp, st.mtime);
+    ok = ok && host_rename_new(temp, to);
+    int e = errno;
+    if (!ok) (void)host_remove(temp);
+    errno = e;
+    return ok;
 }
 
 static void add_failed(SaveImport *out, const char *name)
@@ -97,69 +74,51 @@ static int is_pla(const char *name)
     return e[0] == '.' && (e[1] | 32) == 'p' && (e[2] | 32) == 'l' && (e[3] | 32) == 'a';
 }
 
-static void one(const char *from, const char *to, const char *name, int copy,
-                SaveImport *out)
+typedef struct Import {
+    const char *from, *to;
+    int copy;
+    SaveImport *out;
+} Import;
+
+static int one(void *user, const char *name)
 {
-    char src[PATH_SIZE], dst[PATH_SIZE];
-    struct stat st;
+    const Import *im = (const Import *)user;
+    SaveImport *out = im->out;
+    char src[HOST_PATH_MAX], dst[HOST_PATH_MAX];
     int *skipped = NULL;
-    int a = snprintf(src, sizeof src, "%s/%s", from, name);
-    int b = snprintf(dst, sizeof dst, "%s/%s", to, name);
+    if (!is_pla(name)) return 0;
+    int a = snprintf(src, sizeof src, "%s/%s", im->from, name);
+    int b = snprintf(dst, sizeof dst, "%s/%s", im->to, name);
     if (a < 0 || (size_t)a >= sizeof src || b < 0 || (size_t)b >= sizeof dst) {
         skipped = &out->failed;
-    } else if (stat(dst, &st) == 0) {
+    } else if (host_path_kind(src) == HOST_PATH_DIR) {
+        return 0;
+    } else if (host_path_kind(dst) > HOST_PATH_ABSENT) {
         skipped = &out->exists;
     } else {
         unsigned bad = pla_file_check(src, NULL);
         if (bad) skipped = bad & PLA_ERR_IO ? &out->failed : &out->damaged;
-        else if (copy && copy_save(src, dst) != 0) skipped = &out->failed;
+        else if (im->copy && !copy_save(src, dst))
+            skipped = errno == EEXIST ? &out->exists : &out->failed;
         else out->good++;
     }
     if (skipped) {
         (*skipped)++;
         if (skipped == &out->failed) add_failed(out, name);
-        if (!out->example[0]) snprintf(out->example, sizeof out->example, "%.63s", name);
+        if (!out->example[0] && strlen(name) < sizeof out->example)
+            strcpy(out->example, name);
     }
+    return 0;
 }
 
 int save_import(const char *from, const char *to, int copy, SaveImport *out)
 {
+    char dir[HOST_PATH_MAX];
+    Import im = { from, to, copy, out };
     memset(out, 0, sizeof *out);
-    struct stat file;
-    if (stat(from, &file) == 0 && (file.st_mode & S_IFMT) == S_IFREG) {
-        char dir[PATH_SIZE];
-        const char *name = from;
-        for (const char *p = from; *p; p++)
-            if (*p == '/' || (SEPARATOR == '\\' && *p == '\\')) name = p + 1;
-        int k = snprintf(dir, sizeof dir, "%.*s", (int)(name - from), from);
-        if (k < 0 || (size_t)k >= sizeof dir) return -1;
-        one(k ? dir : ".", to, name, copy, out);
-        return 0;
-    }
-#ifdef _WIN32
-    char pattern[PATH_SIZE];
-    WIN32_FIND_DATAA fd;
-    int n = snprintf(pattern, sizeof pattern, "%s/*", from);
-    if (n < 0 || (size_t)n >= sizeof pattern) return -1;
-    HANDLE h = FindFirstFileA(pattern, &fd);
-    if (h == INVALID_HANDLE_VALUE) return -1;
-    do {
-        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && is_pla(fd.cFileName))
-            one(from, to, fd.cFileName, copy, out);
-    } while (FindNextFileA(h, &fd));
-    FindClose(h);
-#else
-    DIR *d = opendir(from);
-    if (!d) return -1;
-    for (struct dirent *e; (e = readdir(d)) != NULL;) {
-        char path[PATH_SIZE];
-        struct stat st;
-        if (!is_pla(e->d_name)) continue;
-        int n = snprintf(path, sizeof path, "%s/%s", from, e->d_name);
-        if (n > 0 && (size_t)n < sizeof path && stat(path, &st) == 0 && S_ISREG(st.st_mode))
-            one(from, to, e->d_name, copy, out);
-    }
-    closedir(d);
-#endif
-    return 0;
+    if (host_path_kind(from) != HOST_PATH_FILE)
+        return host_list_dir(from, one, &im) ? 0 : -1;
+    if (!host_path_dir(from, dir, sizeof dir)) return -1;
+    im.from = dir;
+    return one(&im, host_path_base(from));
 }

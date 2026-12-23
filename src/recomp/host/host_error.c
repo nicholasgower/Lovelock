@@ -1,24 +1,11 @@
 /* host_error.c - see host_error.h. */
-#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
-#define _XOPEN_SOURCE 700       /* getcwd, stat */
-#endif
 #include "host_error.h"
 #include "host_text.h"
 
-#include <stdarg.h>
 #include <errno.h>
+#include <stdarg.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#ifdef _WIN32
-#include <windows.h>
-#ifndef S_ISDIR
-#define S_ISDIR(mode) (((mode) & _S_IFMT) == _S_IFDIR)     /* MSVC */
-#endif
-#else
-#include <unistd.h>
-#endif
 
 static HostError g_err[HOST_ERROR_MAX];
 static int g_n, g_total;
@@ -152,7 +139,8 @@ static const struct {
         "error.backup", "No backup was made of your old save",
         "error.backup_fix",
         "The game continues to save normally.  To get backups again, make this "
-        "folder writable or free some disk space.",
+        "folder writable, free some disk space, or set SIMEARTH_BACKUP_DIR to "
+        "another folder.",
         COPY | FOLDER },
     [HOST_ERR_SAVE_FOLDER_SAFE] = { "save-folder-safe",
         "error.save_folder_safe", "Planets are saved in another folder for now",
@@ -214,18 +202,10 @@ static void copy_utf8(const char *s, char *out, size_t outsz)
 
 void host_error_to_utf8(const char *native, char *out, size_t outsz)
 {
+    char text[HOST_ERR_CAUSE_MAX];
     if (!outsz) return;
-#ifdef _WIN32
-    WCHAR wide[HOST_ERR_PATH_MAX];
-    char text[HOST_ERR_PATH_MAX * 3];
-    if (MultiByteToWideChar(CP_ACP, 0, native, -1, wide, HOST_ERR_PATH_MAX) &&
-        WideCharToMultiByte(CP_UTF8, 0, wide, -1, text, (int)sizeof text, NULL,
-                            NULL)) {
-        copy_utf8(text, out, outsz);
-        return;
-    }
-#endif
-    copy_utf8(native, out, outsz);
+    copy_utf8(host_path_from_native(native, text, sizeof text) ? text : native,
+              out, outsz);
 }
 
 /* ---- recorded errors ----------------------------------------------------- */
@@ -234,19 +214,8 @@ void host_error_to_utf8(const char *native, char *out, size_t outsz)
 static void absolute(const char *path, char *out, size_t outsz)
 {
     out[0] = '\0';
-    if (!path || !*path) return;
-#ifdef _WIN32
-    if (_fullpath(out, path, outsz)) return;
-#else
-    char cwd[1024];
-    while (path[0] == '.' && path[1] == '/') path += 2;
-    if (path[0] != '/' && getcwd(cwd, sizeof cwd)) {
-        snprintf(out, outsz, "%s%s%s", cwd, strcmp(path, ".") ? "/" : "",
-                 strcmp(path, ".") ? path : "");
-        return;
-    }
-#endif
-    snprintf(out, outsz, "%s", path);
+    if (path && *path && !host_path_abs(path, out, outsz))
+        copy_utf8(path, out, outsz);
 }
 
 #define SHOWN_MAX 8
@@ -263,14 +232,22 @@ static int was_shown(const HostError *e)
     return 0;
 }
 
-static void record(HostErrorCode code, const char *path, const char *text)
+static void record(HostErrorCode code, const char *path, const char *text,
+                   int native)
 {
-    HostError e;
+    static HostError e;
+    char utf8[HOST_PATH_MAX];
     if (!valid(code)) return;
     memset(&e, 0, sizeof e);
     e.code = code;
+    if (native) {
+        host_error_to_utf8(path ? path : "", utf8, sizeof utf8);
+        path = utf8;
+        host_error_to_utf8(text, e.cause, sizeof e.cause);
+    } else {
+        copy_utf8(text, e.cause, sizeof e.cause);
+    }
     absolute(path, e.path, sizeof e.path);
-    host_error_to_utf8(text, e.cause, sizeof e.cause);
     if (was_shown(&e)) return;
     for (int i = 0; i < g_n; i++)
         if (g_err[i].code == e.code && !strcmp(g_err[i].path, e.path) &&
@@ -279,15 +256,13 @@ static void record(HostErrorCode code, const char *path, const char *text)
     if (g_n < HOST_ERROR_MAX) g_err[g_n++] = e;
 }
 
-void host_error_report(HostErrorCode code, const char *path, const char *fmt, ...)
+static void report(HostErrorCode code, const char *path, int native,
+                   const char *fmt, va_list ap)
 {
-    char text[1024];
-    va_list ap;
+    char text[HOST_ERR_CAUSE_MAX];
     int saved = errno;
-    va_start(ap, fmt);
     if (vsnprintf(text, sizeof text, fmt, ap) < 0) text[0] = '\0';
-    va_end(ap);
-    record(code, path, text);
+    record(code, path, text, native);
     errno = saved;
 }
 
@@ -297,17 +272,19 @@ static const char *after(const char *s, const char *prefix)
     return strncmp(s, prefix, n) ? s : s + n;
 }
 
-void host_error_print(HostErrorCode code, const char *path, const char *fmt, ...)
+static void print(HostErrorCode code, const char *path, int native,
+                  const char *fmt, va_list ap)
 {
-    char text[1400];
-    va_list ap, ap2;
+    char text[HOST_ERR_CAUSE_MAX];
+    va_list ap2;
     int saved = errno;
-    va_start(ap, fmt);
     va_copy(ap2, ap);
-    vfprintf(stderr, fmt, ap);
-    if (vsnprintf(text, sizeof text, fmt, ap2) < 0) text[0] = '\0';
+    /* One write: stderr is unbuffered, and stdout could get in between. */
+    int n = vsnprintf(text, sizeof text, fmt, ap2);
+    if (n >= 0 && (size_t)n < sizeof text) (void)fwrite(text, 1, (size_t)n, stderr);
+    else vfprintf(stderr, fmt, ap);
+    if (n < 0) text[0] = '\0';
     va_end(ap2);
-    va_end(ap);
     text[strcspn(text, "\r\n")] = '\0';
     char *s = text, *end;
     if (*s == '[' && (end = strstr(s, "] ")) != NULL) s = end + 2;
@@ -315,9 +292,22 @@ void host_error_print(HostErrorCode code, const char *path, const char *fmt, ...
     /* Make it a sentence, unless it starts with a file name. */
     if (*s >= 'a' && *s <= 'z' && (!path || !*path || strncmp(s, path, strlen(path))))
         *s = (char)(*s - 'a' + 'A');
-    record(code, path, s);
+    record(code, path, s, native);
     errno = saved;
 }
+
+#define FORWARD(name, to, native) \
+    void name(HostErrorCode code, const char *path, const char *fmt, ...) \
+    { \
+        va_list ap; \
+        va_start(ap, fmt); \
+        to(code, path, native, fmt, ap); \
+        va_end(ap); \
+    }
+FORWARD(host_error_report, report, 0)
+FORWARD(host_error_report_native, report, 1)
+FORWARD(host_error_print, print, 0)
+FORWARD(host_error_print_native, print, 1)
 
 int host_error_count(void) { return g_n; }
 int host_error_total(void) { return g_total; }
@@ -349,7 +339,7 @@ void host_error_mark_shown(void)
 
 void host_error_resolved(HostErrorCode code, const char *path)
 {
-    char full[HOST_ERR_PATH_MAX];
+    char full[HOST_PATH_MAX];
     absolute(path, full, sizeof full);
     for (int i = 0; i < SHOWN_MAX; i++)
         if (g_shown[i].code == code && !strcmp(g_shown[i].path, full))
@@ -389,11 +379,9 @@ void host_error_format_details(char *out, size_t outsz, const char *version,
     ADD("Lovelock %s\n%s\n", version ? version : "?", host_error_title(p->code));
     for (int i = -1; i < g_n; i++) {
         const HostError *e = i < 0 ? p : &g_err[i];
-        char path[HOST_ERR_PATH_MAX];
         if (i >= 0 && e == p) continue;
-        host_error_to_utf8(e->path, path, sizeof path);
         ADD("\nError: %s\n", host_error_name(e->code));
-        if (path[0]) ADD("Path: %s\n", path);
+        if (e->path[0]) ADD("Path: %s\n", e->path);
         ADD("Cause: %s\n", e->cause);
     }
     if (g_total > g_n) ADD("\n(%d more)\n", g_total - g_n);
@@ -405,24 +393,15 @@ void host_error_format_details(char *out, size_t outsz, const char *version,
 
 /* ---- folders ------------------------------------------------------------- */
 
-static int is_folder(const char *path)
-{
-    struct stat st;
-    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
-}
-
 int host_error_folder(const char *path, char *out, size_t outsz)
 {
     int len = snprintf(out, outsz, "%s", path && *path ? path : ".");
     if (len < 0 || (size_t)len >= outsz) return -1;
-    while (!is_folder(out)) {
-        size_t n = strlen(out), end = n;
-        while (n > 0 && out[n - 1] != '/' && out[n - 1] != '\\') n--;
-        size_t keep = n;                            /* with the separator */
-        while (n > 0 && (out[n - 1] == '/' || out[n - 1] == '\\')) n--;
-        if (n == 0 || out[n - 1] == ':') n = keep;  /* "/" and "C:\" */
-        if (n == 0 || n == end) return snprintf(out, outsz, ".") < (int)outsz ? 0 : -1;
-        out[n] = '\0';
+    while (host_path_kind(out) != HOST_PATH_DIR) {
+        size_t before = strlen(out);
+        if (!host_path_dir(out, out, outsz)) return -1;
+        if (strlen(out) >= before)      /* a root, or nothing left */
+            return snprintf(out, outsz, ".") < (int)outsz ? 0 : -1;
     }
     return 0;
 }
