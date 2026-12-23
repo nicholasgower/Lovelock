@@ -316,6 +316,40 @@ def data(c: Case, what: str) -> None:
             c.expect(got == {"GAIA.PLA": 1, "mars.pla": 2, "TAKEN.PLA": 9}, f"saves {got}")
             c.expect(int((mine / "GAIA.PLA").stat().st_mtime) == 900000000, "date lost")
         c.expect(tree(old) == was, "the old saves changed")
+    elif what in ("import_one", "import_fails", "import_fails_quit", "import_locked"):
+        old = c.dir / "old saves"
+        old.mkdir()
+        for n in ("a.pla", "b.pla", "c.pla"):
+            (old / n).write_bytes(pla(1))
+        dropped = old / "b.pla" if what == "import_one" else old
+        script = begin + f"drop:{dropped};" + TAB * 4 + ENTER
+        env, want = {}, {"a.pla", "c.pla"}
+        if what == "import_one":
+            want = {"b.pla"}
+        elif what == "import_locked":       # the page says so before Start
+            if os.name != "nt":
+                return
+            import ctypes
+            k32 = ctypes.WinDLL("kernel32")
+            k32.CreateFileW.restype = ctypes.c_void_p
+            k32.CloseHandle.argtypes = [ctypes.c_void_p]
+            handle = k32.CreateFileW(str(old / "b.pla"), 0x80000000, 0, None, 3, 0, None)
+        else:
+            env["SIMEARTH_IMPORT_FAULT"] = "b.pla"
+            script += "close" if what == "import_fails_quit" else ENTER
+        c.run(script, None, None, **env)
+        if what == "import_locked":
+            k32.CloseHandle(handle)
+            c.says("[SETUP] saves=2", "such as b.pla")
+        got = {p.name for p in c.cwd.glob("*") if p.is_file()}
+        c.expect(got == want, f"saves {got}")
+        if what.startswith("import_fails"):
+            c.says("status Not copied: b.pla.")
+        if what == "import_fails_quit":
+            c.says(f"setup was closed; saves already copied to '{c.cwd}': 2")
+            c.expect(c.rc == 0 and BOOT not in c.text and not c.saved(), f"exit {c.rc}")
+        else:
+            c.played(c.cwd)
     elif what == "game_moved":      # after setup: the error page, not setup
         c.run(begin + pick + start, f"folder:{mine}")
         c.played(mine)
@@ -533,7 +567,8 @@ CASES = {
                         "lowercase"]),
     "drop": (drop, ["folder", "exe", "second_try"]),
     "data": (data, ["chosen", "in_game", "start_in_game", "unwritable", "share", "cli", "env",
-                    "import", "import_cancel", "game_moved", "fixed_in_game"]),
+                    "import", "import_cancel", "game_moved", "import_one", "import_fails",
+                      "import_fails_quit", "import_locked", "fixed_in_game"]),
     "lost": (lost, ["headless", "page", "in_game", "read_only", "retry", "retry_fails",
                     "choose", "choose_cancel", "choose_in_game", "safe", "safe_page",
                     "safe_in_game", "safe_good"]),

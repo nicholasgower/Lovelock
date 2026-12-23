@@ -369,7 +369,27 @@ static void test_import(void)
     CHECK(last_byte("to/other.txt") == -1 && last_byte("from/taken.pla") == 'n');
     CHECK(save_import("from", "to", 1, &r) == 0 && r.good == 0 && r.exists == 3);
     CHECK(save_import("from", "no such folder", 1, &r) == 0 && r.failed == 3 && !r.good);
+    CHECK(!strstr(r.failed_names, "short") && strstr(r.failed_names, "taken.pla"));
     CHECK(save_import("no such folder", "to", 1, &r) == -1);
+
+    /* One save instead of a folder. */
+    make_dir("one");
+    CHECK(save_import("from/B.PLA", "one", 0, &r) == 0 && r.good == 1);
+    CHECK(save_import("from/B.PLA", "one", 1, &r) == 0 && r.good == 1);
+    CHECK(last_byte("one/B.PLA") == 'b' && last_byte("one/a.pla") == -1);
+    CHECK(save_import("from/B.PLA", "one", 1, &r) == 0 && r.exists == 1);
+    CHECK(save_import("from/short.pla", "one", 1, &r) == 0 && r.damaged == 1);
+
+    /* Many failures: the list ends in "..." and stays in its buffer. */
+    make_dir("many");
+    for (int i = 0; i < 9; i++) {
+        char name[64];
+        snprintf(name, sizeof name, "many/planet number %d.pla", i);
+        put(name, PLA_FILE_SIZE, 'x');
+    }
+    CHECK(save_import("many", "nowhere", 1, &r) == 0 && r.failed == 9);
+    CHECK(strstr(r.failed_names, ", ...") != NULL &&
+          strlen(r.failed_names) < sizeof r.failed_names);
 }
 
 int main(void)

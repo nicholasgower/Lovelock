@@ -207,8 +207,9 @@ When nothing says where SimEarth is, Lovelock asks in a window before it starts
    same checks as at startup.
 2. **Saves.**  Lovelock suggests the current folder, or `data` beside the prefs
    file if saves cannot go there.  **Copy old saves** copies the complete `.pla`
-   files of a folder you choose.  It never replaces a file and leaves the originals
-   alone.
+   files of a folder you choose, or drop one save or a folder on the page.  It never
+   replaces a file and leaves the originals alone.  Files that cannot be copied are
+   named and do not stop setup.
 
 **Start SimEarth** saves `game_dir` and `data_dir` in the prefs file and starts the
 game; later starts skip setup.  An `exe` line there is removed, because it could

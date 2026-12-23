@@ -22,6 +22,11 @@
 #endif
 
 #define PATH_SIZE 2048
+#ifdef _WIN32
+#define SEPARATOR '\\'
+#else
+#define SEPARATOR '/'
+#endif
 
 /* Create a file that must not exist yet. */
 static FILE *create_new(const char *path)
@@ -43,6 +48,8 @@ static FILE *create_new(const char *path)
 /* Returns 0, or -1 with nothing left behind. */
 static int copy_save(const char *from, const char *to)
 {
+    const char *fault = getenv("SIMEARTH_IMPORT_FAULT");    /* tests: this file */
+    if (fault && strstr(from, fault)) return -1;
     unsigned char *buf = (unsigned char *)malloc(PLA_FILE_SIZE);
     FILE *in = buf ? fopen(from, "rb") : NULL, *out = NULL;
     int ok = in && fread(buf, 1, PLA_FILE_SIZE, in) == PLA_FILE_SIZE;
@@ -70,6 +77,16 @@ static int copy_save(const char *from, const char *to)
     }
 #endif
     return 0;
+}
+
+static void add_failed(SaveImport *out, const char *name)
+{
+    char *s = out->failed_names;
+    size_t n = strlen(s), size = sizeof out->failed_names;
+    if (n + strlen(name) + sizeof ", , ..." <= size)
+        snprintf(s + n, size - n, "%s%s", n ? ", " : "", name);
+    else if (n < 3 || strcmp(s + n - 3, "..."))
+        snprintf(s + n, size - n, "%s...", n ? ", " : "");
 }
 
 static int is_pla(const char *name)
@@ -100,6 +117,7 @@ static void one(const char *from, const char *to, const char *name, int copy,
     }
     if (skipped) {
         (*skipped)++;
+        if (skipped == &out->failed) add_failed(out, name);
         if (!out->example[0]) snprintf(out->example, sizeof out->example, "%.63s", name);
     }
 }
@@ -107,6 +125,17 @@ static void one(const char *from, const char *to, const char *name, int copy,
 int save_import(const char *from, const char *to, int copy, SaveImport *out)
 {
     memset(out, 0, sizeof *out);
+    struct stat file;
+    if (stat(from, &file) == 0 && (file.st_mode & S_IFMT) == S_IFREG) {
+        char dir[PATH_SIZE];
+        const char *name = from;
+        for (const char *p = from; *p; p++)
+            if (*p == '/' || (SEPARATOR == '\\' && *p == '\\')) name = p + 1;
+        int k = snprintf(dir, sizeof dir, "%.*s", (int)(name - from), from);
+        if (k < 0 || (size_t)k >= sizeof dir) return -1;
+        one(k ? dir : ".", to, name, copy, out);
+        return 0;
+    }
 #ifdef _WIN32
     char pattern[PATH_SIZE];
     WIN32_FIND_DATAA fd;

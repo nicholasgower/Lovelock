@@ -2,7 +2,7 @@
  * save_import.h - copy .pla saves from another folder (issue #21).
  *
  * Only regular files that pass pla_file_check() are copied, never from
- * subfolders.  A file that already exists is never replaced, and the source is
+ * subfolders of a folder.  A file that already exists is never replaced, and the source is
  * only read.  Paths are in the encoding of file names.
  */
 #ifndef LOVELOCK_SAVE_IMPORT_H
@@ -18,9 +18,10 @@ typedef struct SaveImport {
     int damaged;        /* skipped: not a complete save */
     int failed;         /* could not be read or written */
     char example[64];   /* the first file that was skipped or failed */
+    char failed_names[80];      /* comma separated, with "..." if there are more */
 } SaveImport;
 
-/* to need not exist unless copy is set.  copy = 0 only counts.  Returns 0, or -1
+/* from is a folder or one save.  to need not exist unless copy is set.  copy = 0 only counts.  Returns 0, or -1
  * if from cannot be listed. */
 int save_import(const char *from, const char *to, int copy, SaveImport *out);
 

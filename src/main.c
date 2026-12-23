@@ -6073,12 +6073,15 @@ typedef struct Setup {
     char game[1024], data[1024];        /* the result, native and absolute */
     const char *exe;                    /* --exe, or NULL */
     int data_fixed;
+    char known[80];                     /* saves the player knows cannot be copied */
+    int known_n;
+    int copied, tried;                  /* saves so far; settings may be written */
 } Setup;
 
 static int setup_choose(void *user, PageSetupFolder what, const char *initial,
                         char *out, size_t outsz, char *msg, size_t msgsz)
 {
-    char dir[1024], from[1024] = "";
+    char dir[1024], from[1024] = "", near_dir[1024];
     const char *title =
         what == PAGE_SETUP_PICK_GAME
             ? host_text("error.choose_title", "Choose the folder with SIMEARTH.EXE") :
@@ -6088,8 +6091,9 @@ static int setup_choose(void *user, PageSetupFolder what, const char *initial,
     (void)user;
     if (*initial && setup_native(initial, from, sizeof from, msg, msgsz) != 0)
         from[0] = msg[0] = '\0';
-    int rc = pick_folder(preboot_window_handle(), title, from[0] ? from : NULL, dir, msg,
-                         msgsz);
+    if (from[0] && host_error_folder(from, near_dir, sizeof near_dir) != 0) from[0] = '\0';
+    int rc = pick_folder(preboot_window_handle(), title, from[0] ? near_dir : NULL, dir,
+                         msg, msgsz);
     if (rc == 1) host_error_to_utf8(dir, out, outsz);
     return rc;
 }
@@ -6169,10 +6173,12 @@ static int setup_import(const char *saves, const char *data, int copy, SaveImpor
 static int setup_scan_saves(void *user, const char *saves, const char *data, char *msg,
                             size_t msgsz)
 {
+    Setup *s = (Setup *)user;
     SaveImport r;
     char name[200];
-    (void)user;
     if (setup_import(saves, data, 0, &r, msg, msgsz) != 0) return 0;
+    snprintf(s->known, sizeof s->known, "%s", r.failed_names);
+    s->known_n = r.failed;
     int n = snprintf(msg, msgsz, SETUP_T("saves_found", "Saves to copy: %d, from %s."),
                      r.good, saves);
     if (r.example[0] && n > 0 && (size_t)n < msgsz) {
@@ -6233,14 +6239,22 @@ static int setup_finish(void *user, const char *game, const char *data,
         SaveImport r;
         if (setup_import(saves, data, 1, &r, msg, msgsz) != 0) return 0;
         fprintf(stderr, "[SETUP] copied %d saves\n", r.good);
-        /* Damaged and existing ones were announced before. */
-        if (r.failed) {
-            snprintf(msg, msgsz, SETUP_T("copy_failed",
-                     "Saves copied: %d.  Not copied: %d.  Start again to retry, or press "
-                     "Don't copy."), r.good, r.failed);
-            return 0;
+        s->copied += r.good;
+        /* Say it once; what the page announced before is left out silently. */
+        if (r.failed != s->known_n || strcmp(r.failed_names, s->known)) {
+            char names[256];
+            snprintf(s->known, sizeof s->known, "%s", r.failed_names);
+            s->known_n = r.failed;
+            host_error_to_utf8(r.failed_names, names, sizeof names);
+            if (r.failed) {
+                snprintf(msg, msgsz, SETUP_T("copy_failed",
+                         "Not copied: %s.  Press Start SimEarth again to go on without."),
+                         names);
+                return 0;
+            }
         }
     }
+    s->tried = 1;
     if (setup_save_prefs(s, err, sizeof err) != 0) {
         host_error_to_utf8(err, msg, msgsz);
         return 0;
@@ -6248,12 +6262,16 @@ static int setup_finish(void *user, const char *game, const char *data,
     return 1;
 }
 
-/* A dropped file stands for its folder, so SIMEARTH.EXE works too. */
+/* A dropped file stands for its folder, so SIMEARTH.EXE works too.  Only a save
+ * on the page for saves stands for itself. */
 static void setup_drop(void *user, const char *path)
 {
     char native[1024], folder[PAGE_SETUP_PATH + 8], why[300];
     snprintf(folder, sizeof folder, "%s", path);
-    if (setup_native(path, native, sizeof native, why, sizeof why) == 0 &&
+    size_t len = strlen(path);
+    int save = ((PageSetup *)user)->screen && len > 4 &&
+               host_str_eq_ci(path + len - 4, ".pla");
+    if (!save && setup_native(path, native, sizeof native, why, sizeof why) == 0 &&
         !host_is_dir(native)) {
         size_t n = strlen(folder);
         while (n > 0 && folder[n - 1] != '/' && folder[n - 1] != '\\') n--;
@@ -6306,7 +6324,15 @@ static int setup_run(const char *exe, const char *data_dir)
     preboot_set_tick(NULL, NULL);
     preboot_set_drop(NULL, NULL);
     if (r == PREBOOT_UNAVAILABLE) return -1;
-    if (!page.done) return 0;
+    if (!page.done) {
+        if (s.copied)
+            fprintf(stderr, "setup was closed; saves already copied to '%s': %d\n",
+                    s.data, s.copied);
+        else
+            fprintf(stderr, "setup was closed; %s\n",
+                    s.tried ? "not all settings were saved" : "nothing was changed");
+        return 0;
+    }
     setup_use(HOST_UI_SET_GAME_DIR, s.game);
     if (!s.data_fixed) setup_use(HOST_UI_SET_DATA_DIR, s.data);
     if (g_host_settings.value[HOST_UI_SET_EXE].source == HOST_UI_SRC_PREFS) {
@@ -6552,10 +6578,7 @@ int main(int argc, char **argv)
             if (val[HOST_UI_SET_EXE].source != HOST_UI_SRC_CLI ||
                 host_make_abs(exe, exe_abs, sizeof exe_abs) != 0) exe = NULL;
             int rc = setup_run(exe ? exe_abs : NULL, data_dir_set ? data_dir : NULL);
-            if (rc == 0) {
-                fprintf(stderr, "setup was closed; nothing was changed\n");
-                return 0;
-            }
+            if (rc == 0) return 0;
             if (rc == 1) game_dir = val[HOST_UI_SET_GAME_DIR].text;
         }
 #else

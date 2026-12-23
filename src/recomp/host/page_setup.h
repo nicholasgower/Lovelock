@@ -84,7 +84,7 @@ int page_setup_init(PageSetup *ps, const PageSetupHost *host, HostPages *pages,
 void page_setup_open(PageSetup *ps);
 
 /* For preboot_set_tick() and preboot_set_drop().  A dropped path must be a
- * folder. */
+ * folder, or on the page for saves also a save. */
 void page_setup_tick(void *page);
 void page_setup_drop(PageSetup *ps, const char *folder);
 

@@ -207,8 +207,8 @@ static void page_render(void *user, HwCtx *c)
         hw_text_box(c, lo.note, lo.font, text, 2, hw_color(c, HW_COL_TEXT_MUTED));
         hw_text_box(c, lo.text2, lo.font, ps->save_note[0] ? ps->save_note :
                     T("saves_help", "Optional: copy the .pla files of planets you saved "
-                      "before into the folder above.  You can also drop their folder "
-                      "here.  The originals stay where they are."),
+                      "before into the folder above.  You can also drop one or its "
+                      "folder here.  The originals stay where they are."),
                     2, hw_color(c, ps->save_note[0] ? HW_COL_TEXT : HW_COL_TEXT_MUTED));
     }
     const char *note = ps->focus == PAGE_SETUP_FIELD ? host_text_field_note(&ps->field) : "";
