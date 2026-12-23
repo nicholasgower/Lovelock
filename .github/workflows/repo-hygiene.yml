@@ -273,6 +273,14 @@ jobs:
               pulseaudio pulseaudio-utils libasound2 >/dev/null
             python3 /tools/linux_package_test.py --stage /pkg --work /tmp/work'
 
+      - name: The AppImage explains itself on a system without glibc
+        run: |
+          code=0
+          docker run --rm -v /tmp/squashfs-root:/app:ro alpine:3.21 /app/AppRun >/tmp/alpine.log 2>&1 || code=$?
+          cat /tmp/alpine.log
+          test "$code" = 1
+          grep -q "needs a Linux system with glibc" /tmp/alpine.log
+
       - name: Keep the tested archives
         uses: actions/upload-artifact@v4
         with:

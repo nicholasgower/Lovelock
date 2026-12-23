@@ -594,6 +594,19 @@ def write_linux_targz(stage: Path, out: Path, top: str) -> None:
                 tf.addfile(ti, f)
 
 
+# A system without glibc only says "Lovelock: not found", so explain it.
+APPRUN = """#!/bin/sh
+HERE=$(dirname "$(readlink -f "$0")")
+if [ ! -e /lib64/ld-linux-x86-64.so.2 ]; then
+    msg="Lovelock needs a Linux system with glibc 2.17 or newer. This system has no glibc in the usual place, for example because it is Alpine or NixOS."
+    echo "error: $msg" >&2
+    [ -t 2 ] || zenity --error --text="$msg" 2>/dev/null || kdialog --error "$msg" 2>/dev/null
+    exit 1
+fi
+exec "$HERE/usr/bin/Lovelock" "$@"
+"""
+
+
 def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) -> None:
     appdir = STAGE / "AppDir"
     if appdir.exists():
@@ -607,8 +620,7 @@ def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) 
                  appdir / "usr" / "bin" / "payload" / "licenses" / "AppImage-runtime-LICENSES.txt")
     shutil.copy2(ROOT / "recomplauncher.json", appdir / "recomplauncher.json")
     apprun = appdir / "AppRun"
-    apprun.write_text('#!/bin/sh\nHERE=$(dirname "$(readlink -f "$0")")\nexec "$HERE/usr/bin/Lovelock" "$@"\n',
-                      encoding="utf-8", newline="\n")
+    apprun.write_text(APPRUN, encoding="utf-8", newline="\n")
     apprun.chmod(0o755)
     desktop = appdir / "lovelock.desktop"
     desktop.write_text("[Desktop Entry]\nType=Application\nName=Lovelock\nExec=Lovelock\n"

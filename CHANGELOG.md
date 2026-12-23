@@ -110,6 +110,11 @@
   scrollbar when the window is too small for the whole list.  Underneath is a
   new widget and page layer (`src/recomp/host/`) for future overlays.
 
+### Fixed
+
+- **AppImage on systems without glibc:** on Alpine or NixOS the AppImage now says
+  what is missing instead of only "not found".
+
 ## 0.6.1 — 2026-12-22
 
 Patch release for the Linux download.  There are no new features, and the game
