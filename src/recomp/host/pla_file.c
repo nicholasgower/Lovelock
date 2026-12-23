@@ -3,6 +3,7 @@
 #include "host_path.h"
 #include "host_text.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -99,23 +100,32 @@ unsigned pla_load_check(const uint8_t *data, size_t size, PlaMeta *meta)
     return errors;
 }
 
-uint8_t *pla_file_read(const char *path, size_t *size)
+uint8_t *pla_stream_read(FILE *f, size_t *size)
 {
     *size = 0;
-    FILE *f = host_fopen(path, "rb");
-    if (!f) return NULL;
+    errno = 0;
     /* One extra byte is enough to notice an oversized file. */
     uint8_t *buf = (uint8_t *)malloc(PLA_FILE_SIZE + 1u);
+    int err = buf ? 0 : ENOMEM;
     if (buf) {
         *size = fread(buf, 1, PLA_FILE_SIZE + 1u, f);
         if (ferror(f)) {
+            err = errno ? errno : EIO;
             free(buf);
             buf = NULL;
             *size = 0;
         }
     }
     fclose(f);
+    errno = err;
     return buf;
+}
+
+uint8_t *pla_file_read(const char *path, size_t *size)
+{
+    *size = 0;
+    FILE *f = host_fopen(path, "rb");
+    return f ? pla_stream_read(f, size) : NULL;
 }
 
 unsigned pla_file_check(const char *path, PlaMeta *meta)

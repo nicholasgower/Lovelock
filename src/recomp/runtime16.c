@@ -2382,6 +2382,8 @@ static FILE *g_fh[MAXFH];
  * published or has failed, while the guest still holds the handle. */
 static SaveTxn *g_fh_save[MAXFH];
 static char g_fh_save_name[MAXFH][512];  /* guest DOS name */
+/* A planet being loaded: PLA_FILE_SIZE checked bytes instead of a file. */
+static struct { uint8_t *data; long pos; } g_fh_load[MAXFH];
 static char g_failed_save_name[512];
 /* The game takes a failed open for "no such file" and creates it without asking.
  * So an existing save that could not be opened is remembered here, and that
@@ -2392,7 +2394,7 @@ static char g_unopened_why[HOST_PATH_MAX + 200];
 static int fh_alloc(FILE *f)
 {
     for (int i = 5; i < MAXFH; i++)
-        if (!g_fh[i] && !g_fh_save[i]) { g_fh[i] = f; return i; }
+        if (!g_fh[i] && !g_fh_save[i] && !g_fh_load[i].data) { g_fh[i] = f; return i; }
     return -1;
 }
 
@@ -2400,6 +2402,11 @@ static FILE *fh_get(int h)
 {
     if (h >= 5 && h < MAXFH) return g_fh[h];
     return NULL;
+}
+
+static uint8_t *fh_load(int h)
+{
+    return h >= 5 && h < MAXFH ? g_fh_load[h].data : NULL;
 }
 
 /* Returns 0 when closing discarded an incomplete save. */
@@ -2418,6 +2425,8 @@ static int fh_close(int h)
                      g_fh_save_name[h]);
         return r != SAVE_TXN_INCOMPLETE;
     }
+    free(g_fh_load[h].data);
+    g_fh_load[h].data = NULL;
     if (g_fh[h]) {
         fclose(g_fh[h]);
         g_fh[h] = NULL;
@@ -2519,25 +2528,31 @@ static void report_sync_copies(const char *path)
 
 /* The game clears the running planet before it reads the file, so a save that is
  * cut short, or that a sync program cannot deliver, would cost the player both.
- * Read all of it first; an online-only file is then on the disk, too.  Returns f
- * rewound, or NULL with f closed. */
-static FILE *check_planet_load(FILE *f, const char *path)
+ * Read and check all of it first.  The game then gets these bytes, because the
+ * file can change in the meantime.  Closes f.  Returns a buffer of PLA_FILE_SIZE
+ * bytes for free(), or NULL. */
+static uint8_t *check_planet_load(FILE *f, const char *path)
 {
-    static uint8_t data[PLA_FILE_SIZE + 1];
     char why[HOST_PATH_MAX + 200];
-    const char *fault = getenv("SIMEARTH_SAVE_FAULT");
-    errno = 0;
-    size_t n = fread(data, 1, sizeof data, f);
-    int failed = ferror(f) || (fault && !strncmp(fault, "read", 4));
-    if (failed) {
-        save_read_problem(path, errno ? errno : EIO, why, sizeof why);
+    size_t n;
+    uint8_t *data = pla_stream_read(f, &n);
+    if (data && save_read_fault()) { free(data); data = NULL; }
+    if (!data) {
+        save_read_problem(path, errno, why, sizeof why);
     } else {
         /* The game never reads past the end; old downloads can be padded. */
         unsigned bad = pla_load_check(data, n > PLA_FILE_SIZE ? PLA_FILE_SIZE : n, NULL);
-        if (!bad && fseek(f, 0, SEEK_SET) == 0) return f;
+        if (!bad) {
+            const char *fault = getenv("SIMEARTH_SAVE_FAULT");
+            if (fault && !strcmp(fault, "load-pause")) {    /* tests only */
+                fprintf(stderr, "[LOAD] checked '%s'\n", path);
+                wall_sleep_ms(1500);
+            }
+            return data;
+        }
         snprintf(why, sizeof why, "%s", pla_load_error_text(bad));
+        free(data);
     }
-    fclose(f);
     fprintf(stderr, "[LOAD] refused '%s': %s\n", path, why);
     host_error_report(HOST_ERR_LOAD, path, "Cannot load '%s': %s", path, why);
     return NULL;
@@ -2567,16 +2582,17 @@ static void planet_name_settle(CPU *cpu, int loaded)
 }
 
 /* A planet opened for reading.  Returns 0 if NAME is something else. */
-static int load_target_open(CPU *cpu, const char *name, FILE **out)
+static int load_target_open(CPU *cpu, const char *name, uint8_t **out)
 {
+    FILE *f = NULL;
+    *out = NULL;
     int kind = 0;
     char path[HOST_PATH_MAX];
     int chosen = file_dialog_lookup_mapping(name, &kind, path, sizeof path);
     if (chosen ? kind == FILE_DIALOG_KIND_SAVE : !has_pla_extension(name)) return 0;
     if (chosen) {
-        *out = host_fopen_wait(path, "rb");
-        if (*out) setvbuf(*out, NULL, _IONBF, 0);
-        if (!*out) {
+        f = host_fopen_wait(path, "rb");
+        if (!f) {
             char why[HOST_PATH_MAX + 200];
             save_read_problem(path, errno, why, sizeof why);
             host_error_report(HOST_ERR_LOAD, path, "Cannot load '%s': %s", path, why);
@@ -2586,9 +2602,9 @@ static int load_target_open(CPU *cpu, const char *name, FILE **out)
         guest_path_utf8(name, norm, sizeof norm);
         for (char *q = norm; *q; q++) if (*q == '\\') *q = '/';
         snprintf(path, sizeof path, "%s", strip_dos_path(norm));
-        *out = open_game_file(name, "rb");
+        f = open_game_file(name, "rb");
     }
-    if (*out) *out = check_planet_load(*out, path);
+    if (f) *out = check_planet_load(f, path);
     planet_name_settle(cpu, *out != NULL);
     if (*out) {
         host_error_resolved(HOST_ERR_LOAD, path);
@@ -3311,12 +3327,13 @@ static void dos_int21_impl(CPU *cpu)
             int access = cpu->al & 3;
             const char *mode = access == 0 ? "rb" : "r+b";
             SaveTxn *save = NULL;
-            FILE *f;
+            uint8_t *planet = NULL;
+            FILE *f = NULL;
             if (access != 0 && save_target_begin(name, 0, &save)) {
                 f = save ? save_txn_file(save) : NULL;
             } else {
                 if (access != 0) maybe_backup_pla_before_open(name, 0);
-                if (access != 0 || !load_target_open(cpu, name, &f))
+                if (access != 0 || !load_target_open(cpu, name, &planet))
                     f = open_game_file(name, mode);
             }
             if (!f && access == 2) {
@@ -3334,11 +3351,12 @@ static void dos_int21_impl(CPU *cpu)
                 if (plain) f = open_game_file(name, "rb");
             }
             trace_recent(ah==0x3C?"create":"open");
-            trace_log("[DOS] open '%s' mode=%d -> %s\n", name, cpu->al, f ? "ok" : "fail");
+            trace_log("[DOS] open '%s' mode=%d -> %s\n", name, cpu->al,
+                      f || planet ? "ok" : "fail");
 #ifdef RECOMP_TRACE
             if (trace_enabled() && strstr(name, "falloc")) recomp_trace_dump("falloc open");
 #endif
-            if (!f) {
+            if (!f && !planet) {
                 dos_fail(cpu, 2);
                 enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_OPEN, name, 0, 0, -1, 0, cpu->al);
                 break;
@@ -3346,12 +3364,15 @@ static void dos_int21_impl(CPU *cpu)
             int h = fh_alloc(f);
             if (h < 0) {
                 if (save) (void)save_txn_end(save);
-                else fclose(f);
+                else if (f) fclose(f);
+                free(planet);
                 dos_fail(cpu, 4);
                 enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_OPEN, name, 0, 0, -1, 0, cpu->al);
                 break;
             }
             if (save) fh_attach_save(h, save, name);
+            g_fh_load[h].data = planet;
+            g_fh_load[h].pos = 0;
             cpu->ax = (uint16_t)h;
             dos_ok(cpu);
             enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_OPEN, name,
@@ -3382,6 +3403,12 @@ static void dos_int21_impl(CPU *cpu)
                 int key = kbd_get_blocking(cpu);
                 if (a < MEM_SIZE) mem_write8(cpu, cpu->ds, (uint16_t)(cpu->dx), (uint8_t)key);
                 got = 1;
+            } else if (fh_load(h)) {
+                got = (long)PLA_FILE_SIZE - g_fh_load[h].pos;
+                if (got > (long)cnt) got = (long)cnt;
+                if (got < 0 || a + (uint32_t)got > MEM_SIZE) got = 0;
+                memcpy(cpu->mem + a, fh_load(h) + g_fh_load[h].pos, (size_t)got);
+                g_fh_load[h].pos += got;
             } else if (f) {
                 got = (long)fread(cpu->mem + a, 1, cnt, f);
             }
@@ -3479,7 +3506,8 @@ static void dos_int21_impl(CPU *cpu)
             int h = cpu->bx;
             FILE *f = fh_get(h);
             uint8_t whence_al = cpu->al;
-            if (!f) {
+            uint8_t *planet = fh_load(h);
+            if (!f && !planet) {
                 dos_fail(cpu, 6);
                 enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_SEEK, NULL,
                                                (uint16_t)h, 0, -1, 0, whence_al);
@@ -3487,13 +3515,16 @@ static void dos_int21_impl(CPU *cpu)
             }
             long off = (long)(int32_t)(((uint32_t)cpu->cx << 16) | cpu->dx);
             int whence = (whence_al == 0) ? SEEK_SET : (whence_al == 1) ? SEEK_CUR : SEEK_END;
-            if (fseek(f, off, whence) != 0) {
+            if (planet)
+                off += whence == SEEK_CUR ? g_fh_load[h].pos
+                     : whence == SEEK_END ? (long)PLA_FILE_SIZE : 0;
+            if (planet ? off < 0 : fseek(f, off, whence) != 0) {
                 dos_fail(cpu, 2);
                 enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_SEEK, NULL,
                                                (uint16_t)h, 0, -1, 0, whence_al);
                 break;
             }
-            long pos = ftell(f);
+            long pos = planet ? (g_fh_load[h].pos = off) : ftell(f);
             cpu->ax = (uint16_t)(pos & 0xFFFF);
             cpu->dx = (uint16_t)(((unsigned long)pos >> 16) & 0xFFFF);
             dos_ok(cpu);

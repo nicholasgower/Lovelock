@@ -10,6 +10,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #define PLA_FILE_SIZE   40987u
 #define PLA_HEADER_SIZE 128u
@@ -73,6 +74,9 @@ unsigned pla_load_check(const uint8_t *data, size_t size, PlaMeta *meta);
  * file that is too long is cut at PLA_FILE_SIZE + 1 bytes, which the checks above
  * refuse. */
 uint8_t *pla_file_read(const char *path, size_t *size);
+
+/* The same from an open file, which it closes.  After a failure errno is set. */
+uint8_t *pla_stream_read(FILE *f, size_t *size);
 
 /* Validate a file on disk.  meta may be NULL; it is zeroed when unreadable. */
 unsigned pla_file_check(const char *path, PlaMeta *meta);
