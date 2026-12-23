@@ -40,6 +40,12 @@ overlay use (default) nothing is drawn or logged.
 --limiter / --no-limiter
                         export SIMEARTH_LIMITER=1 / 0 (all: docs/AUDIO.md
                         section 7)
+--speaker-tone authentic|softened|low-pass
+                        soften the PC speaker (only with --sound pc or config
+                        and Sound Mode I); export SIMEARTH_SPEAKER_TONE
+--speaker-cutoff 500..8000
+                        cutoff in Hz for low-pass; export
+                        SIMEARTH_SPEAKER_CUTOFF (both: docs/AUDIO.md section 8)
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
 --sound MODE            guest sound system: auto (default: upgrade an
@@ -141,6 +147,8 @@ gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tan
 balance = 0            # -100 left .. 100 right
 mono = off             # same sound on both sides
 limiter = off          # keep loud peaks from clipping
+speaker_tone = authentic # authentic | softened | low-pass (PC speaker mode only)
+speaker_cutoff = 2000  # 500..8000 Hz, for low-pass
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
@@ -198,6 +206,8 @@ What safe mode does:
 - It never changes or creates the prefs file unless you choose **Save reset**.
   Changes made on the F9 page last until the game closes, and settings that need
   a restart cannot be changed.
+- [Host shortcuts](#host-shortcuts) have their default keys.  The shortcuts file is
+  neither read nor written, so changes to them also last until the game closes.
 - It does not touch `SIMEARTH.CFG`, the game folder or your saves.
 
 **Save reset** removes the saved values you asked to reset.  Lines that would
@@ -221,7 +231,7 @@ If it still does not start:
   configuration.  Set `Display Mode: E` and `Sound Mode: I` in `SIMEARTH.CFG`.
   Lovelock never edits that file.
 
-`tools/safe_mode_test.py` (26 headless cases) covers all of this except how the
+`tools/safe_mode_test.py` (27 headless cases) covers all of this except how the
 window looks on a real desktop.
 
 ## Keyboard layout handling and host key remapping
@@ -255,8 +265,7 @@ Win32 and SDL2 use the same pure helper table in `src/recomp/keymap.h`:
 - common typographic quotes/dashes fold to ASCII; Latin-1 letters missing from
   CP437 fold to their base ASCII letter; other printable/combining or unknown
   code points map to `?` / are ignored;
-- F1-F10/F11/F12/Alt+Enter host shortcuts, fullscreen and screenshot handling
-  are unchanged; F11/F12/Alt+Enter are still swallowed before translation.
+- [host shortcuts](#host-shortcuts) are taken out before translation.
 
 ### Optional remap file
 
@@ -303,13 +312,84 @@ after a value are not stripped.
   valid (0 entries).  A relative path is resolved from the process cwd; the
   file is never written or resolved inside the game directory specially.
 - Remaps apply to real Win32/SDL2 input for both make and matching release;
-  host shortcuts (Alt+Enter, F11, F12) are still intercepted by physical key
+  [host shortcuts](#host-shortcuts) are still intercepted by physical key
   before the remap table.  Scripted input and headless tests ignore the map.
 
 Trace lines (with `SIMEARTH_TRACE=1`): `[HOST] keymap=<path|-> entries=N`
 (always printed with the host settings line), `[HOST] keymap host=NN ax=SSAA`
 when a real key hits a remap entry, and `[HOST] key pending scan=NN ascii=AA
 id=...` for translated printable keys.
+
+## Host shortcuts
+
+| Function | Default |
+|---|---|
+| Open or close settings | F9, and always Ctrl+Shift+F9 |
+| Toggle fullscreen | F11, Alt+Enter |
+| Save a screenshot | F12 |
+| Copy the last screenshot | Ctrl+F12 |
+| Show the last screenshot | Shift+F12 |
+
+To change them, open the settings, go to the **Input** tab and choose **Keyboard
+shortcuts...**.  Each function can have two shortcuts.
+
+| Key on that page | Does |
+|---|---|
+| Up/Down, Left/Right | choose a function and one of its two shortcuts |
+| Enter | change it: press the new keys, or Esc to keep the old ones |
+| Delete | clear it |
+| Backspace | reset the function to its default |
+| Esc, F9 | back to the settings |
+
+The mouse works too: click a shortcut to change it, or use the buttons.
+
+- **Conflicts.**  Lovelock asks before it takes a key from another function or from
+  the game.  It knows the game's own hotkeys (arrows, Home, End, PageUp, PageDown,
+  keypad 5, Insert, Delete, Space, F1, Ctrl+P, Ctrl+A, Ctrl+Z, keypad + and -) by
+  reading its hotkey table, and treats every key that types a character, plus
+  Enter, Tab, Backspace and the like, as used by the game.  With a `--keymap`, it
+  checks the key the game would receive.  Ctrl or Alt with a letter that is not on
+  this list gives no warning, although a game menu might use it.
+- **Not allowed:** Esc, Alt+Tab, Alt+F4, and modifier or lock keys on their own.
+- **Profiles** are named sets of shortcuts, eight at most.  Select the Profile row,
+  then Left/Right switches, Enter makes a copy under a new name, Delete deletes and
+  Backspace resets all shortcuts in it.
+- **Extra modifiers.**  F-keys and Enter also work with more modifiers held than
+  the shortcut has, so Shift+F11 is F11.  Other keys need an exact match.
+- **Keyboard layouts.**  A shortcut belongs to the physical key.  The page shows the
+  character your layout prints on it; the file uses the US name.
+
+**If you lock yourself out:** Ctrl+Shift+F9 opens the settings in every profile
+and cannot be given to anything else.  Deleting the shortcuts file also restores
+all defaults.
+
+**File.**  Changes are saved at once next to the prefs file: `host.ini` has
+`host.shortcuts.ini`.  The file does not exist until you change something, and it
+lists only what differs from the defaults.
+
+```ini
+version = 1
+profile = default
+
+[default]
+fullscreen = F5, Alt+Enter
+screenshot = none
+```
+
+A key Lovelock cannot use is reported at startup and skipped; if a line has no
+usable key, that function keeps its default.  Functions, keys and devices this
+version does not know, such as `Pad:Start` from a newer one, stay in the file until
+you reset the function.  If the whole file is
+damaged or from a newer version, the defaults apply and the file is left alone;
+the next change you make moves it to `host.shortcuts.ini.bad`.
+
+Shortcuts and `--keymap` are separate: a shortcut is taken first, and the keymap
+only changes keys on their way to the game.  Scripted game input (`SIMEARTH_KEYS`,
+`SIMEARTH_KEY_SCRIPT`) skips both.  With `SIMEARTH_TRACE=1` each use is logged as
+`[HOST] action id=<id>`.
+
+To add a function, see
+[ADDING_FEATURES.md](ADDING_FEATURES.md#49-host-shortcut).
 
 ## Top menu click behavior
 
@@ -432,8 +512,9 @@ On Win32 `WM_KILLFOCUS`/`WM_ACTIVATE(WA_INACTIVE)` and SDL2
   so the guest observes the button-up edge even if Windows/SDL never delivers
   it after focus loss.  (SDL2 may also synthesize its own key-up during focus
   loss; the guest still receives a break exactly once.)
-- Host-only shortcuts (Alt+Enter/F11/F12) are never entered into the held-key
-  table, so they never produce guest edges.
+- Host shortcuts are never entered into the held-key table, so they never produce
+  guest edges.  A held one is released, and a shortcut being changed keeps its old
+  key.
 - Mute-on-focus-loss is available as the opt-in `mute-focus` enhancement
   (`--enhance mute-focus` / `SIMEARTH_ENHANCE=mute-focus` / prefs
   `enhance = mute-focus`).  It uses the same focus-lost/focus-gained events,
@@ -459,8 +540,8 @@ with `mute-focus` enabled, `[ENH] mute-focus focus=lost|gained ...`.
 | Ctrl+F12 | copy the last screenshot to the clipboard |
 | Shift+F12 | show the last screenshot in its folder |
 
-These keys are host-only and are never sent to the guest, whose INT 09 hotkey
-table does not use F11/F12.  F12 works during modal guest loops because the host
+These are the default [host shortcuts](#host-shortcuts) and are never sent to
+the guest, whose INT 09 hotkey table does not use F12.  F12 works during modal guest loops because the host
 message pump runs there.  It does nothing while the F9 overlay is open.
 
 - **Picture:** the guest frame from `video_render_rgb()`, the same source as
@@ -767,9 +848,9 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (420 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 8,051 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 10,731 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-27 boot cases (30 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+35 boot cases (38 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
 reset all, restart cancel,

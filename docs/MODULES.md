@@ -249,8 +249,8 @@ embedded/blank placeholders, not authentic artwork), not full playthroughs.
 | `game_old_int09_vector` | data | `1692:0119` / `0x16A39` dword | Saved old INT 09h vector chained by hook | data |
 | `keyboard_hook_enable_flag` | data | `1692:0123` / `0x16A43` byte | Enables hook when nonzero | data |
 | `keyboard_hook_reentrancy` | data | `1692:012B` / `0x16A4B` byte | Reentrancy guard | data |
-| `scancode_hotkey_table` | data | `DS:95C3` / `0x5AC53` 0x80 bytes | Per-scancode hotkey table (0x80 unbound) | data |
-| `hotkey_lookup_table` | data | `DS:9643` / `0x5ACD3` | Hotkey lookup table (extent not measured) | data |
+| `scancode_hotkey_table` | data | `DS:95C3` / `0x5AC53` 0x80 bytes | Up (0x80) or down (0) state of each scancode | data |
+| `hotkey_lookup_table` | data | `DS:9643` / `0x5ACD3` | 18 hotkey scancodes; modifiers are tested in the code | data |
 | `hotkey_jump_table` | data | `DS:9654` / `0x5ACE4` | Hotkey jump table for lifted arms `0x1712E..0x172EF` | data |
 | `bda_kbd_ring_head`, `bda_kbd_ring_tail` | data | `0040:001A` / `001C` | BDA ring head/tail | data |
 | `bda_keyboard_ring_buffer` | data | `0040:001E` / `0x41E` 0x20 | 16-word BDA key ring | data |
