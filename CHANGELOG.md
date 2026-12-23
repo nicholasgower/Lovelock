@@ -171,6 +171,11 @@
 
 ### Fixed
 
+- **Alt+F4:** it now closes the window in Windows builds without SDL2.  In all builds
+  it no longer opens the game's Models menu.
+- **Saving under a name without `.pla`:** if you type `mars` and `mars.pla` exists,
+  the Save dialog now opens again so that you can confirm or choose another name.
+  Before, the Linux dialog could replace that file without asking.
 - **Mute changed while another window is active (#69):** with `mute-focus` on, a
   mute change made while the window was not active was lost when you came back, and
   unmuting then made sound at once.  Your choice is now kept, and the game stays

@@ -886,6 +886,8 @@ handles dirty-planet prompts.
   (`INT 21h 3Dh` open, including the read-only fallback) fail so the writer
   takes its `INT 21h 3Ch` create path (`wb+`) directly; the host Save dialog
   already confirmed overwrite, so the guest `OVERWRITE` modal is not shown.
+  If Lovelock adds `.pla` to the chosen name and that file exists, the dialog opens
+  again with the full name, because it has only checked the name without `.pla`.
   The save is written to a temporary file beside the chosen one and replaces
   it only when complete, after backing up an existing `.pla`
   (`work/backups/` or `SIMEARTH_BACKUP_DIR`, `SIMEARTH_SAVE_BACKUPS=0`
