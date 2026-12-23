@@ -46,6 +46,7 @@
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
 #include "recomp/host/page_events.h"
+#include "recomp/host/page_saves.h"
 #include "recomp/host/page_mapview.h"
 #include "recomp/host/page_hub.h"
 #include "recomp/host/export_file.h"
@@ -2249,6 +2250,7 @@ static void ui_speed_poll(CPU *cpu)
     if (guest_command_busy()) guest_command_expire(host_ms());
     save_ui_poll(host_ms());
     host_hub_poll(host_ms());
+    host_saves_poll();
     if (host_osd_text()[0]) host_osd_poll(host_ms());
 }
 
@@ -2813,6 +2815,50 @@ static void ui_audio_poll(void)
     host_audio_page_refresh();
 }
 
+/* ---- saved planets (docs/SAVE_MANAGER.md) --------------------------------- */
+
+static const char *ui_saves_current(void *user)
+{
+    (void)user;
+    return save_service_current_file();
+}
+
+static void ui_saves_load(void *user, const char *path, const char *label)
+{
+    (void)user;
+    save_ui_load(path, label);
+}
+
+static int ui_saves_reveal(void *user, const char *path, char *err, size_t err_n)
+{
+    (void)user;
+    ScreenshotProvider p = getenv("SIMEARTH_HEADLESS")
+        ? screenshot_null_provider("not available in headless mode")
+        : screenshot_desktop_provider(platform_main_window_handle());
+    return p.reveal(p.user, path, err, err_n);
+}
+
+static SaveTrashResult ui_saves_trash(void *user, const char *path, char *err,
+                                      size_t err_n)
+{
+    (void)user;
+    /* Test runs must not fill the trash of the person at this computer. */
+    if (getenv("SIMEARTH_HEADLESS")) return SAVE_TRASH_NONE;
+#ifdef LOVELOCK_MAC_APP
+    return mac_move_to_trash(path, err, err_n);
+#else
+    return save_trash_desktop(platform_main_window_handle(), path, err, err_n);
+#endif
+}
+
+static void ui_saves_init(void)
+{
+    HostSavesHost host = { NULL, sim_runtime_game_dir(), ui_saves_current,
+                           ui_saves_load, ui_saves_reveal, ui_saves_trash, NULL,
+                           ui_host_ui_log };
+    host_saves_register(host_ui_pages(&g_host_ui), &host);
+}
+
 static void ui_views_init(void)
 {
     DashboardHost dash = { NULL, "work", sim_runtime_game_dir(),
@@ -2822,6 +2868,7 @@ static void ui_views_init(void)
     dashboard_init(&g_dashboard, &dash, host_ui_pages(&g_host_ui));
     mapview_init(&g_mapview, &map, host_ui_pages(&g_host_ui));
     events_page_init(host_ui_pages(&g_host_ui));
+    ui_saves_init();
 }
 
 /* ---- event log (docs/EVENT_LOG.md) --------------------------------------- */
