@@ -133,7 +133,7 @@ uint8_t *pla_stream_read(FILE *f, size_t *size)
 uint8_t *pla_file_read(const char *path, size_t *size)
 {
     *size = 0;
-    FILE *f = host_fopen(path, "rb");
+    FILE *f = host_fopen_wait(path, "rb");
     return f ? pla_stream_read(f, size) : NULL;
 }
 

@@ -234,9 +234,11 @@ static void txn_publish(SaveTxn *t)
     }
     if (!replace_file(t->temp, t->dest)) {
         char why[HOST_PATH_MAX + 200], text[HOST_PATH_MAX + 240];
-        save_write_problem(t->dest, errno, why, sizeof why);
+        int err = errno;
+        save_write_problem(t->dest, err, why, sizeof why);
         snprintf(text, sizeof text, "cannot replace the destination: %s", why);
         txn_fail(t, text);
+        errno = err;
         return;
     }
     t->temp[0] = 0;

@@ -29,6 +29,7 @@
 #include "recomp/host/save_service.h"
 #include "recomp/host/save_ui.h"
 #ifdef _WIN32
+#include <windows.h>
 #include <direct.h>
 #include <io.h>
 #define rmdir _rmdir
@@ -355,6 +356,17 @@ static void test_save(void)
     chmod("a.pla", 0400);
     CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_FAIL_NOT_WRITABLE);
     chmod("a.pla", 0600);
+#ifdef _WIN32
+    for (int share = 0; share < 2; share++) {   /* not even readable; not replaceable */
+        HANDLE held = CreateFileA("a.pla", GENERIC_READ,
+                                  share ? FILE_SHARE_READ | FILE_SHARE_WRITE : 0,
+                                  NULL, OPEN_EXISTING, 0, NULL);
+        CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_FAIL_BUSY);
+        if (!share) CHECK(go(SAVE_OP_LOAD, "a.pla", SAVE_DISCARD_UNSAVED).result ==
+                          SAVE_FAIL_BUSY);
+        CloseHandle(held);
+    }
+#endif
     CHECK(name_is("C:\\MINE.PLA") && g_cpu.mem[DG(0x138E)] == 1);
     CHECK(save_service_unsaved(&g_cpu));
 
