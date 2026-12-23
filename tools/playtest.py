@@ -5006,7 +5006,7 @@ def scenario_speech(args, verbose):
     want = ["Speech on", "picture cannot be read", "Lovelock menu. Back to the game",
             "Settings. Display, tab. Scale, choice", "Settings. ", "Back in the game",
             "Lovelock menu", "Reference. edit, empty", "Reading menus aloud",
-            "Text. Display and sound",
+            "Text. Reading menus aloud. Display and sound",
             "Back in the game", "Guide. ", "Back in the game"]
     at = 0
     for text in want:

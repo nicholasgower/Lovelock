@@ -296,11 +296,12 @@ static void draw_text(HwCtx *c, const Layout *lo)
     HwRect r = lo->body;
     int t = topic(), cols = (lo->text.w - 10) / HW_FONT_W;
     int y = lo->text.y + 4;
-    if (g.reading && !g.on_button)
+    if (g.reading && !g.on_button) {
         hw_focus_ring(c, lo->text, hw_color(c, HW_COL_SELECTION_BORDER));
-    else
+        hw_say(c, HW_SAY_FOCUS, host_text("reference.page.text", "Text"));
+    } else {
         hw_frame(c, lo->text, hw_color(c, HW_COL_PANEL_BORDER));
-    if (g.reading && !g.on_button) hw_say(c, HW_SAY_FOCUS, host_text("reference.page.text", "Text"));
+    }
     if (t < 0) return;
     hw_text(c, r.x, y, lo->font, host_reference_title(t), cols,
             hw_color(c, HW_COL_TITLE));
