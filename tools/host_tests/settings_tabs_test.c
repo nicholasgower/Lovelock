@@ -106,7 +106,8 @@ static void test_keyboard(void)
     /* Every setting and action can be reached. */
     for (int row = 0; row < HOST_UI_ROW_COUNT; row++)
         if (row != HOST_UI_ROW_SHORTCUTS)     /* its page is not registered here */
-        CHECKF(settings_goto(&g_ui, row), "row %d reachable", row);
+        CHECKF(settings_goto(&g_ui, row) == (row != HOST_UI_SET_WINDOW_STATE),
+               "row %d reachable unless hidden", row);
     settings_goto(&g_ui, HOST_UI_ROW_CLOSE);
     CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CLOSED);
     key(HOST_UI_KEY_F9);
@@ -151,7 +152,7 @@ static void test_mouse(int w, int h)
         CHECKF(g_ui.tab == tab, "%dx%d tab %d by mouse", w, h, tab);
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const HostSetting *s = host_setting(id);
-            int here = (int)s->tab == tab;
+            int here = (int)s->tab == tab && !(s->flags & HOST_SET_HIDDEN);
             /* The Audio tab scrolls in a small window. */
             for (int k = 0; here && k < 9 && (!host_ui_row_rect(&g_ui, id, &r) ||
                                               r.h < 9 * h / 200); k++)
@@ -279,6 +280,61 @@ static void test_reset_locked(void)
     CHECK(strstr(g_ui.status, "2 fixed by CLI/env"));
 }
 
+/* The remembered window has no row, but both resets clear it. */
+static void test_reset_hidden(void)
+{
+    HostUiRect r;
+    for (int all = 0; all < 2; all++) {
+        open_ui("# mine\nwindow_state = at=1,2\n", 640, 350);
+        set(HOST_UI_SET_WINDOW_STATE, "at=1,2", HOST_UI_SRC_PREFS);
+        CHECK(!host_ui_row_rect(&g_ui, HOST_UI_SET_WINDOW_STATE, &r));
+        settings_goto(&g_ui, all ? HOST_UI_ROW_RESET_ALL : HOST_UI_ROW_RESET_TAB);
+        key(HOST_UI_KEY_ENTER);
+        key(HOST_UI_KEY_RIGHT);
+        key(HOST_UI_KEY_ENTER);
+        CHECK(logged("[UI] reset id=window_state value=none mode=live"));
+        CHECK(strcmp(get(), "# mine\n") == 0);
+        CHECK(host_apply_window_state_call.count == 1);
+        /* It is not in the numbers the user sees. */
+        CHECK(strcmp(g_ui.status, "Window position forgotten") == 0);
+        CHECK(logged("changed=0 locked=0 failed=0"));
+        CHECK(g_ui.s[HOST_UI_SET_WINDOW_STATE].source == HOST_UI_SRC_DEFAULT);
+        /* A second reset forgets what happened since the first. */
+        key(HOST_UI_KEY_ENTER);
+        CHECK(g_ui.mode == 0 && strstr(g_ui.status, "Already"));
+        CHECK(host_apply_window_state_call.count == 2);
+    }
+    /* Nothing saved yet: alone, and together with a visible setting. */
+    open_ui("# x\n", 640, 350);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_ui.mode == 0 && host_apply_window_state_call.count == 1);
+    open_ui("scale = 3\n", 640, 350);
+    set(HOST_UI_SET_SCALE, "3", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(host_apply_window_state_call.count == 1);
+    CHECK(strcmp(g_ui.status, "Reset 1") == 0);
+    /* Another tab's reset has nothing to do with the window. */
+    set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(host_apply_window_state_call.count == 1);
+}
+
+/* With visible settings too, only those are counted. */
+static void test_reset_hidden_count(void)
+{
+    open_ui("volume = 40\nscale = 3\nwindow_state = at=1,2\n", 640, 350);
+    set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_SCALE, "3", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_WINDOW_STATE, "at=1,2", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(strcmp(g_ui.status, "Reset 2") == 0 && strcmp(get(), "") == 0);
+}
+
 static void test_reset_failures(void)
 {
     /* A default that cannot work, or cannot be applied, is not forced. */
@@ -355,6 +411,34 @@ static void test_reset_session(void)
     key(HOST_UI_KEY_ESCAPE);
 }
 
+/* Don't save, and the remembered window: used up for now, but kept in the file.
+ * main.c does not save the window while a session flag is set. */
+static void test_reset_session_hidden(void)
+{
+    static const char SAVED[] = "scale = 3\nwindow_state = at=1,2\n";
+    for (int only = 0; only < 2; only++) {
+        const char *text = only ? strchr(SAVED, '\n') + 1 : SAVED;
+        open_ui(text, 640, 350);
+        if (!only) set(HOST_UI_SET_SCALE, "3", HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_WINDOW_STATE, "at=1,2", HOST_UI_SRC_PREFS);
+        settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+        key(HOST_UI_KEY_ENTER);
+        key(HOST_UI_KEY_LEFT);
+        CHECK(g_ui.confirm_choice == HOST_UI_CONFIRM_SESSION);
+        CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+        CHECK(strcmp(get(), text) == 0);
+        CHECK(host_apply_window_state_call.count == 1);
+        CHECK(g_ui.s[HOST_UI_SET_WINDOW_STATE].session);
+        CHECK(g_ui.s[HOST_UI_SET_WINDOW_STATE].source == HOST_UI_SRC_PREFS);
+        CHECK(strstr(g_ui.status, only ? "still saved" :
+                                  "Reset 1 for this session, not saved"));
+        /* Saving the reset afterwards removes it. */
+        CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+        CHECK(strcmp(get(), "") == 0);
+        CHECK(!g_ui.s[HOST_UI_SET_WINDOW_STATE].session);
+    }
+}
+
 static void safe_sample(const char *prefs)
 {
     static HostSettings hs;
@@ -387,6 +471,7 @@ static void test_safe_mode(void)
     /* No edit of any row reaches the file. */
     for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
         const HostSetting *s = host_setting(id);
+        if (s->flags & HOST_SET_HIDDEN) continue;
         settings_goto(&g_ui, id);
         int res = key(s->type == HOST_TYPE_INT ? HOST_UI_KEY_LEFT : HOST_UI_KEY_ENTER);
         CHECKF(((res & HOST_UI_EVENT_CHANGED) != 0) == !s->restart_required,
@@ -416,6 +501,25 @@ static void test_safe_mode(void)
     confirm();
     CHECK(host_ui_safe_mode_done(&g_ui) &&
           strcmp(g_ui.status, "Reset saved.  Restart game now leaves safe mode.") == 0);
+
+    /* The remembered window: not used, kept by "Don't save", cleared by a saved
+     * reset of its tab but not of another one. */
+    static const char PLACE[] = "window_state = at=1,2\n";
+    safe_sample(PLACE);
+    CHECK(g_ui.s[HOST_UI_SET_WINDOW_STATE].session);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    key(HOST_UI_KEY_ENTER);
+    key(HOST_UI_KEY_LEFT);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(strcmp(get(), PLACE) == 0 && !host_ui_safe_mode_done(&g_ui));
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    confirm();
+    CHECK(strcmp(get(), PLACE) == 0);
+    settings_goto(&g_ui, HOST_UI_SET_SCALE);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    confirm();
+    CHECK(strcmp(get(), "") == 0 && host_ui_safe_mode_done(&g_ui));
 
     /* Nothing saved at all: a saved reset is still the way out. */
     safe_sample("# x\n");
@@ -477,6 +581,7 @@ static void test_clipboard_on_every_tab(void)
     host_clipboard_use(&clip);
     for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
         const HostSetting *s = host_setting(id);
+        if (s->flags & HOST_SET_HIDDEN) continue;
         CHECK(settings_goto(&g_ui, id));
         int tab = g_ui.tab, gets = mem.gets, sets = mem.sets;
         for (size_t k = 0; k < sizeof letters / sizeof letters[0]; k++)
@@ -512,9 +617,15 @@ static void test_clipboard_on_every_tab(void)
 }
 
 static AudioMeters g_levels;
-static int g_tone_calls, g_tone_ok;
+static int g_tone_calls, g_tone_ok, g_tone_speaker;
 static void on_meters(void *user, AudioMeters *out) { (void)user; *out = g_levels; }
-static int on_tone(void *user) { (void)user; g_tone_calls++; return g_tone_ok; }
+static int on_tone(void *user, int speaker)
+{
+    (void)user;
+    g_tone_calls++;
+    g_tone_speaker = speaker;
+    return g_tone_ok;
+}
 
 static void test_audio_tab(void)
 {
@@ -549,7 +660,7 @@ static void test_audio_tab(void)
     g_tone_ok = 1;
     CHECK(host_ui_row_rect(&g_ui, HOST_UI_ROW_TEST_TONE, &r));
     click(r);
-    CHECK(g_tone_calls == 2 && !g_ui.status_is_error);
+    CHECK(g_tone_calls == 2 && !g_ui.status_is_error && !g_tone_speaker);
     CHECK(logged("[UI] test_tone played=0") && logged("[UI] test_tone played=1"));
 
     /* It does not claim to play when nothing would be heard. */
@@ -561,6 +672,29 @@ static void test_audio_tab(void)
     CHECK(g_tone_calls == 2 && g_ui.status_is_error && strstr(g_ui.status, "muted"));
     set(HOST_UI_SET_VOLUME, "100", HOST_UI_SRC_PREFS);
     set(HOST_UI_SET_MUTE, "false", HOST_UI_SRC_PREFS);
+
+    /* Speaker tone and its preview. */
+    settings_goto(&g_ui, HOST_UI_SET_SPEAKER_TONE);
+    CHECK(g_ui.s[HOST_UI_SET_SPEAKER_TONE].i == 0);
+    key(HOST_UI_KEY_RIGHT);
+    CHECK(host_apply_speaker_tone_call.i == 1 &&
+          strstr(get(), "speaker_tone = softened\n"));
+    key(HOST_UI_KEY_RIGHT);
+    CHECK(host_apply_speaker_tone_call.i == 2 &&
+          strstr(get(), "speaker_tone = low-pass\n"));
+    settings_goto(&g_ui, HOST_UI_SET_SPEAKER_CUTOFF);
+    key(HOST_UI_KEY_LEFT);
+    CHECK(host_apply_speaker_cutoff_call.i == 1500 &&
+          strstr(get(), "speaker_cutoff = 1500\n"));
+    CHECK(settings_goto(&g_ui, HOST_UI_ROW_SPEAKER_TONE) && g_tone_calls == 2);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_tone_calls == 3 && g_tone_speaker == 1 && !g_ui.status_is_error);
+    CHECK(logged("[UI] speaker_tone played=1"));
+    set(HOST_UI_SET_GAIN_SPEAKER, "0", HOST_UI_SRC_PREFS);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_tone_calls == 3 && g_ui.status_is_error &&
+          strstr(g_ui.status, "Speaker level is 0"));
+    set(HOST_UI_SET_GAIN_SPEAKER, "100", HOST_UI_SRC_PREFS);
 
     /* Meters redraw when they move, only on this tab, only while open. */
     g_levels.clipped = 3;                   /* before the first look */
@@ -714,8 +848,11 @@ int main(void)
     test_mouse(1920, 1080);
     test_reset_tab();
     test_reset_locked();
+    test_reset_hidden();
+    test_reset_hidden_count();
     test_reset_failures();
     test_reset_session();
+    test_reset_session_hidden();
     test_safe_mode();
     test_clipboard_on_every_tab();
     test_audio_tab();

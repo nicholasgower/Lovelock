@@ -177,6 +177,20 @@ int host_path_from_native(const char *native, char *out, size_t n)
     return host_text_utf8(w, out, n);
 }
 
+int host_path_to_native(const char *path, char *out, size_t n)
+{
+    wchar_t w[HOST_PATH_MAX];
+    BOOL lossy = FALSE;
+    if (!host_text_wide(path, w, HOST_PATH_MAX)) return 0;
+    if (!WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, w, -1, out, (int)n,
+                             NULL, &lossy)) {
+        errno = ENAMETOOLONG;
+        return 0;
+    }
+    if (lossy) errno = EILSEQ;
+    return !lossy;
+}
+
 int host_path_getenv(const char *name, char *out, size_t n)
 {
     wchar_t key[128], value[HOST_PATH_MAX];
@@ -373,6 +387,11 @@ int host_path_abs(const char *path, char *out, size_t n)
 int host_path_from_native(const char *native, char *out, size_t n)
 {
     return copy_text(native, strlen(native), out, n);
+}
+
+int host_path_to_native(const char *path, char *out, size_t n)
+{
+    return copy_text(path, strlen(path), out, n);
 }
 
 int host_path_getenv(const char *name, char *out, size_t n)

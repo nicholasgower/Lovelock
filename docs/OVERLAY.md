@@ -54,7 +54,9 @@ translation.  Where this page says F9, it means the key you assigned.
 - **Audio tab:** bars show live levels: left and right output on Volume (red
   after clipping), each synth on its own row, and how far the limiter is turning
   the sound down.  **Play test tone** plays one second of 440 Hz each time you
-  choose it, or says why nothing would be heard.  It never plays when `SIMEARTH_UI_SCRIPT` is set.
+  choose it, or says why nothing would be heard.  **Play speaker tone** does the same
+  with a square wave that has the speaker tone and level applied.  Neither plays when
+  `SIMEARTH_UI_SCRIPT` is set.
 - **Keyboard (text edit):** printable ASCII is inserted at the caret; arrows,
   Home/End, Backspace and Delete edit; Enter validates/saves; Esc/F9 cancels
   the edit (keeps the previous value).  Selection and clipboard keys are in
@@ -65,8 +67,8 @@ translation.  Where this page says F9, it means the key you assigned.
 - A held key repeats for moving and changing values, but Enter, Space, Esc and
   the settings key act once per press.
 - PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
-  list when the window is too small to show every row; at 640x350 and above all
-  rows fit.  At 320x200 a tab with more than 7 rows scrolls (today
+  list when the window is too small to show every row; at 640x350 every tab
+  except Audio fits.  At 320x200 a tab with more than 7 rows scrolls (today
   Display, Audio, Input and Advanced).
 - **Mouse (list):** left-click a row to select it; clicking the left third of
   an editable numeric/enum/bool row decreases/toggles, the middle activates/
@@ -148,7 +150,11 @@ value came from:
 | Tab | Prefs key | CLI option(s) | Precedence (source) | Classification | Justification / live path |
 |-----|-----------|---------------|---------------------|----------------|---------------------------|
 | Display | `scale` | `--scale auto\|1\|2\|3\|fit` | CLI > prefs > default (`auto`) | **Hot-swappable** | Updates `g_host_scale_mode`; resizes the window client immediately through `SDL_SetWindowSize` / `win32_apply_client_size` (fullscreen keeps its presentation until exited, then uses the new scale). |
-| Display | `fullscreen` | `--fullscreen` / `--windowed` | CLI > prefs > default (`false`) | **Hot-swappable** | Calls the same backend toggle as F11/Alt+Enter (`sdl_set_fullscreen` / `ui_win32_set_fullscreen`). |
+| Display | `fullscreen` | `--fullscreen` / `--windowed` | CLI > prefs > default (`false`) | **Hot-swappable** | Calls the same backend toggle as F11/Alt+Enter (`sdl_set_fullscreen` / `ui_win32_set_fullscreen`).  While the window is remembered, the last fullscreen state wins until this setting is changed. |
+| Display | `remember_window` | `--remember-window` / `--no-remember-window` | CLI > prefs > default (`true`) | **Hot-swappable** | Decides at the clean close whether the window state is saved, and at the next start whether it is used. |
+| Display | `display_filter` | `--display-filter nearest\|sharp\|crt` | CLI > env `SIMEARTH_DISPLAY_FILTER` > prefs > default (`nearest`) | **Hot-swappable** | The next frame is drawn with the new filter ([VIDEO.md](VIDEO.md) section 6). |
+| Display | `display_aspect` | `--display-aspect square\|4:3\|stretch` | CLI > env `SIMEARTH_DISPLAY_ASPECT` > prefs > default (`square`) | **Hot-swappable** | Resizes the window as `scale` does when switching to or from 4:3; a fullscreen or maximized window keeps its size and the game's canvas changes instead. |
+| Display | `display_scaling` | `--display-scaling auto\|integer\|fit` | CLI > env `SIMEARTH_DISPLAY_SCALING` > prefs > default (`auto`) | **Hot-swappable** | The next frame is placed with the new rule. |
 | Audio | `volume` | `--volume 0..100` | CLI > env `SIMEARTH_VOLUME` > prefs > default (`100`) | **Hot-swappable** | `audio_set_master_volume(v/100)` at the final mixed-PCM boundary (no guest/PIT change) and updates `SIMEARTH_VOLUME`; step ±5. |
 | Audio | `mute` | `--mute` / `--no-mute` | CLI > env `SIMEARTH_MUTE` > prefs > default (`off`) | **Hot-swappable** | `audio_set_master_mute()` and updates `SIMEARTH_MUTE`. |
 | Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
@@ -160,6 +166,8 @@ value came from:
 | Audio | `balance` | `--balance -100..100` | CLI > env `SIMEARTH_BALANCE` > prefs > default (`0`) | **Hot-swappable** | `audio_set_balance()`; step ±10. |
 | Audio | `mono` | `--mono` / `--no-mono` | CLI > env `SIMEARTH_MONO` > prefs > default (`off`) | **Hot-swappable** | `audio_set_mono()`. |
 | Audio | `limiter` | `--limiter` / `--no-limiter` | CLI > env `SIMEARTH_LIMITER` > prefs > default (`off`) | **Hot-swappable** | `audio_set_limiter()`. |
+| Audio | `speaker_tone` | `--speaker-tone authentic\|softened\|low-pass` | CLI > env `SIMEARTH_SPEAKER_TONE` > prefs > default (`authentic`) | **Hot-swappable** | `audio_set_speaker_tone()` fades to it over 10 ms; heard in PC speaker mode only ([AUDIO.md](AUDIO.md#8-pc-speaker-tone)). |
+| Audio | `speaker_cutoff` | `--speaker-cutoff 500..8000` | CLI > env `SIMEARTH_SPEAKER_CUTOFF` > prefs > default (`2000`) | **Hot-swappable** | `audio_set_speaker_cutoff()`, in Hz, for `low-pass`; step ±500. |
 | Advanced | `substitute_resources` | `--substitute-resources` / `--no-substitute-resources` | CLI > env `SIMEARTH_SUBSTITUTE_RESOURCES` > prefs > default (`off`) | **Restart required** | Alternate-mode fallback resources are validated/prepared in a private temp dir during initial resource/mode loading; a restart gives a clean fallback state (also ensures `SIMEARTH_SUBSTITUTE_RESOURCES` is exported before boot). |
 | Enhancements | `enhance` | `--enhance LIST` / `--no-enhance` | CLI > env `SIMEARTH_ENHANCE` > prefs > default (off/`none`) | **Restart required** | Enhancement hooks/features (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`) are registered/configured at boot; restart re-runs `enhancements_configure` with the saved prefs value. Text edit validates via `enhancements_check_spec`; empty input saves `none`. |
 | Enhancements | `map_inspector` | `--map-inspector off\|pointer\|pinned` | CLI > env `SIMEARTH_MAP_INSPECTOR` > prefs > default (`off`) | **Hot-swappable** | Opens or closes the inspector's HUD page ([MAP_INSPECTOR.md](MAP_INSPECTOR.md)). |
@@ -177,6 +185,11 @@ Excluded intentionally:
   process data root/cwd/log location before prefs and boot; both are launch
   context, not guest settings.  `--prefs` is displayed in the overlay's
   prefs path and `--data-dir` is preserved across Restart game.
+- The prefs key `window_state` is data that Lovelock writes on a clean close.  It
+  is in the settings table as a hidden row (`HOST_SET_HIDDEN`): not shown and not
+  in the reset counts, but cleared by **Reset all** and by the reset of the
+  Display tab.  See
+  [QOL.md](QOL.md#remembered-window).
 - Environment-only `SIMEARTH_*` testing/automation variables (`SIMEARTH_KEYS`,
   `SIMEARTH_TRACE`, `SIMEARTH_WATCHDOG`, `SIMEARTH_UI_SCRIPT`, etc.) are not
   settings rows.  `SIMEARTH_ENHANCE_TRACE` remains environment/prefs
@@ -464,8 +477,10 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `mouse:x:y:btn:down` | button 0 (left) or 1 (right), pressed (1) or released (0) |
 | `move:x:y` | pointer movement |
 | `wheel:x:y:n` | n notches, positive = up |
+| `click:x:y` | a left click through `ui_wndproc` or the SDL mouse handler; it reaches the game when no page is open |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` `PAUSE` and arrows |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
+| `stall:ms` | sleep on the main thread, like a busy PC; see [TESTING.md](TESTING.md#script-holds) |
 | `snap:name` | write the composed client area to `work/ui_<name>.ppm` |
 | `shot:save` / `shot:copy` / `shot:reveal` | the F12, Ctrl+F12 and Shift+F12 screenshot actions (guest frame only, never the overlay) |
 
@@ -497,35 +512,49 @@ every C test it finds:
 
 | Test | Checks | Covers |
 |------|--------|--------|
-| `tools/host_ui_test.c` | 344 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 1667 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 1015 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_tests/error_page_test.c` | 3290 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
+| `tools/host_ui_test.c` | 365 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_tests/host_settings_test.c` | 2649 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 1417 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 122 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 3719 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 4534 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1462 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/host_actions_test.c` | 668 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
+| `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |
+| `tools/host_tests/window_state_test.c` | 873 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
+| `tools/host_tests/host_present_test.c` | 27543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs
 registering.  A test that links `host_settings.c` includes `settings_stubs.h` for
 the callbacks named in the table.
 
-`tools/settings_golden_test.py` runs the finished program in 420 ways and
+`tools/settings_golden_test.py` runs the finished program in 462 ways and
 compares `--help`, the generated prefs file, messages, exit codes and merged
 values with `tools/golden/host_settings.json`, recorded before the settings moved
-into the table.
+into the table and extended for each option added since.
 
 With `--exe` the runner also boots the game headlessly: 14 settings, prefs,
 reset and restart cases, 16 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
-SDL's invisible `dummy` video driver at scales 1x to 3x.  Each client case
+SDL's invisible `dummy` video driver at scales 1x to 3x, and 13 that save and
+restore the window there.  Two more cases check that a headless run ignores the
+remembered window.  Each client case
 checks that frames before opening and after closing hold only exact scaled game
 pixels, that the panel border sits on the expected client pixels, and that
 scripted clicks hit the widgets drawn there.
+
+The display cases boot with other filter, aspect and scaling settings in 12
+client areas, windowed and fullscreen.  Each checks where the picture is, how its
+pixels look, that native clicks near all corners reach the right game pixel, and
+that F12 still saves the plain 640x350 frame.  An SDL2 build adds three on the
+`dummy` driver: opening at 4:3, and changing filter and aspect with F9, which
+must resize the window and save both settings; and a video mode change in
+fullscreen.
 
 The shortcut cases send `press:`/`down:`/`up:` events and compare the exact
 `[IRQ09]` make/break list the game received: none while a page is open, the

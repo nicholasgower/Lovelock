@@ -20,6 +20,11 @@ setup step copies them into a canonical uppercase layout under `{data}`).
   Lovelock locally on first run and after each update; later starts print
   `progress 1 Already built` and launch immediately.  No network access or
   system compiler is needed.
+- **Linux needs** an x64 system with glibc 2.17 or newer (not Alpine), and X11 or
+  Wayland with XWayland.  If the AppImage does not start because FUSE is missing,
+  run it with `--appimage-extract-and-run`, or use the tarball.
+- **After an update**, open Lovelock and press Build again.  Your saves and
+  settings stay.
 - **Manual release use:** extract a build archive and run
   `Lovelock.exe --prepare --game="C:\path\to\SimEarth" --data="C:\path\to\LovelockData"`
   (or `./Lovelock --prepare --game=... --data=...` on Linux), then
@@ -54,7 +59,8 @@ buttons/menus and instead expands SimEarth's virtual EGA canvas so the gray
 desktop workspace grows and the cyan header stretches across the full top
 width (with EGA-plane limits falling back to a higher physical scale); live
 resizes migrate the existing framebuffer and font/UI cache.  Host-only QOL
-options add `--scale auto|1|2|3|fit`,
+options add `--scale auto|1|2|3|fit`, display filters and a 4:3 aspect
+(`--display-filter`, `--display-aspect`, `--display-scaling`),
 `--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen toggling, F12 host PNG
 screenshots under `work/`, focus-loss input release, layout-aware
 Win32/SDL2 keyboard text + physical scan translation, optional host key
@@ -236,6 +242,8 @@ driver.  The executable boots the lifted program from the MZ entry into an
 interactive framebuffer window scaled to the active video mode unless
 `SIMEARTH_HEADLESS=1` is set.  Host-only CLI/prefs options are documented in
 [docs/QOL.md](docs/QOL.md): `--scale 1|2|3|fit`, `--fullscreen`/`--windowed`,
+`--display-filter nearest|sharp|crt`, `--display-aspect square|4:3|stretch`,
+`--display-scaling auto|integer|fit`,
 `--volume 0..100`, `--mute`/`--no-mute`, `--save-backups`/`--no-save-backups`,
 `--sound MODE` (or `SIMEARTH_SOUND`/prefs `sound`), `--keymap FILE` (or
 `SIMEARTH_KEYMAP`/prefs `keymap`), and `--prefs FILE` (or
@@ -309,6 +317,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
 | `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
 | `SIMEARTH_MONO`, `SIMEARTH_LIMITER` | `1` or `0` (default 0); see [docs/AUDIO.md](docs/AUDIO.md#7-mixer) |
+| `SIMEARTH_SPEAKER_TONE`, `SIMEARTH_SPEAKER_CUTOFF` | `authentic` (default), `softened` or `low-pass`, and its cutoff in Hz, 500..8000 (default 2000); PC speaker mode only, see [docs/AUDIO.md](docs/AUDIO.md#8-pc-speaker-tone) |
 | `SIMEARTH_SOUND` | guest sound system (`auto` default, `config`, `adlib`, `sb`, `pc`, `covox`, `tandy`, `none`; CLI `--sound` overrides) |
 | `SIMEARTH_MOUSE_QUEUE` | optional `1` to queue scripted `SIMEARTH_MOUSE_SCRIPT` state edges like real input (rapid-click tests) |
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms (not remapped) |
@@ -415,7 +424,7 @@ checks remain follow-up work.
 
 ### Release verification and packaging
 
-Version `0.6.0` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
+Version `0.6.1` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
 verification script for local checkouts with user-supplied game files:
 
 ```powershell
@@ -433,10 +442,10 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 # build portable setup/play archives for RecompLauncher (no lifted code)
 py -3.14 scripts\package_builder.py --platform all
 py -3.14 tools\builder_test.py `
-  --stage work\release_builder\Lovelock-v0.6.0-Windows-x64 `
+  --stage work\release_builder\Lovelock-v0.6.1-Windows-x64 `
   --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 py -3.14 tools\builder_gui_test.py `
-  --exe work\release_builder\Lovelock-v0.6.0-Windows-x64\Lovelock.exe `
+  --exe work\release_builder\Lovelock-v0.6.1-Windows-x64\Lovelock.exe `
   --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 py -3.14 tools\check_recomplauncher.py --schema work\recomplauncher.schema.json
 ```
@@ -454,8 +463,8 @@ lowercase SimEarth dump, local setup, already-built reruns, kept-copy rebuilds,
 post-build cleanup and headless play on the staged release.  The graphical
 builder menu (double-click/no-terminal launch, live checklist, progress/log,
 Play button hiding/restoring the menu, `--gui`) is covered headlessly by
-`tools/builder_gui_test.py` (35 game-free checks on Windows / 37 on Linux,
-57 Windows / 59 Linux checks with a real game copy on a staged release); see
+`tools/builder_gui_test.py` (47 game-free checks on Windows / 49 on Linux,
+69 Windows / 71 Linux checks with a real game copy on a staged release); see
 [docs/BUILDER.md](docs/BUILDER.md).
 Sizes, payload component audit and the Rust/Zig/compiler-requirement decision
 are in [docs/SIZE.md](docs/SIZE.md).  GitHub
@@ -567,6 +576,8 @@ Lovelock/
     real_mouse_smoke.py    interactive-window real-mouse regression test
     real_window_smoke.py   real OS window input/save/load/resize/close QA suite
     mode_window_smoke.py   interactive display-mode window size/resize/input test
+    check_packages.py      no game files or lifted code in finished packages
+    linux_package_test.py  Linux release: real X11 window and PulseAudio sound, game-free
     linux_window_smoke.py  WSLg X11 XSendEvent+XTEST interactive flow/close +
                            host CLI/prefs/keymap/enhancement, Save/Load/resize,
                            mute-focus/guest-trace + PulseAudio monitor PC-speaker
@@ -577,6 +588,7 @@ Lovelock/
     build.ps1              MSVC command-line build (Release optional)
     verify_release.ps1     lift/check_symbols/build/audit/smoke (+full/desktop tests/package) gate
     package_release.ps1    clean source-only release zip + sha256 + manifest
+    build_sdl_linux.py     static SDL2 for the Linux release (docs/RELEASE.md)
     package_builder.py     pinned-toolchain Windows/Linux/AppImage setup+play release builder
   src/
     main.c                 host harness, scripted input, watchdog/snapshots

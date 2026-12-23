@@ -148,10 +148,13 @@ class Suite:
               "SIMEARTH_VOLUME", "SIMEARTH_MUTE", "SIMEARTH_SAVE_BACKUPS",
               "--keymap", "SIMEARTH_KEYMAP", "--prefs", "--data-dir",
               "Alt+Enter", "F11", "F12", "Ctrl+F12", "Shift+F12",
+              "--display-filter nearest|sharp|crt",
+              "--display-aspect square|4:3|stretch",
+              "--display-scaling auto|integer|fit",
               "--screenshot-format png|bmp", "--no-mouse-wheel"], False),
             ("help_short", ["-h"], ["Usage: Lovelock"], False),
-            ("version", ["--version"], ["Lovelock 0.6.0"], False),
-            ("version_short", ["-V"], ["Lovelock 0.6.0"], False),
+            ("version", ["--version"], ["Lovelock 0.6.1"], False),
+            ("version_short", ["-V"], ["Lovelock 0.6.1"], False),
         ]:
             r = run_cli(self.exe, args, d, env)
             fails = []
@@ -182,6 +185,10 @@ class Suite:
             ("data_dir_empty", ["--data-dir="], "--data-dir requires a directory argument"),
             ("keymap_missing", ["--keymap"], "--keymap requires a file argument"),
             ("keymap_empty", ["--keymap="], "--keymap requires a file argument"),
+            ("filter_bad", ["--display-filter", "blur"], "invalid --display-filter"),
+            ("aspect_bad", ["--display-aspect", "16:9"], "invalid --display-aspect"),
+            ("scaling_missing", ["--display-scaling"],
+             "--display-scaling requires a value"),
             ("shot_format_bad", ["--screenshot-format", "gif"],
              "invalid --screenshot-format"),
             ("shot_format_missing", ["--screenshot-format"],
@@ -213,6 +220,7 @@ class Suite:
             "bad_bool": ("mute = maybe\n", "invalid value"),
             "missing_eq": ("scale 2\n", "expected key = value"),
             "unknown_key": ("mystery = 1\n", "unknown key"),
+            "bad_aspect": ("display_aspect = 5:4\n", "invalid value"),
             "bad_shot_format": ("screenshot_format = gif\n", "invalid value"),
             "empty_keymap": ("keymap =\n", "invalid value for 'keymap'"),
         }
@@ -252,7 +260,9 @@ class Suite:
             for needle in ("scale = fit", "fullscreen = false",
                            "volume = 70", "mute = off",
                            "save_backups = on", "enhance = guest-trace",
-                           "screenshot_format = png", "mouse_wheel = on",
+                           "display_filter = nearest", "display_aspect = square",
+                           "display_scaling = auto", "screenshot_format = png",
+                           "mouse_wheel = on",
                            "game_dir =", "keymap ="):
                 if needle not in body:
                     fails.append(f"generated prefs missing {needle!r}")
@@ -616,6 +626,23 @@ class Suite:
                 fails.append(f"{name}: missing {line!r}")
         self.check("mixer_precedence", fails)
 
+        # Speaker tone: the same way to audio_init().
+        prefs = "speaker_tone = softened\nspeaker_cutoff = 1000\n"
+        env_tone = {"SIMEARTH_SPEAKER_TONE": "LOW-PASS",
+                    "SIMEARTH_SPEAKER_CUTOFF": "3000"}
+        cli = ["--speaker-tone", "authentic", "--speaker-cutoff=4000"]
+        fails = []
+        for name, args, body, extra, want in (
+                ("default", [], None, None, "authentic cutoff=2000"),
+                ("prefs", [], prefs, None, "softened cutoff=1000"),
+                ("env", [], prefs, env_tone, "low-pass cutoff=3000"),
+                ("cli", cli, prefs, env_tone, "authentic cutoff=4000")):
+            r = self.boot("tone_" + name, gargs + args, prefs_body=body,
+                          env_extra=extra)
+            if f"[AUDIO] speaker tone={want}" not in r["text"]:
+                fails.append(f"{name}: missing {want!r}")
+        self.check("speaker_tone_precedence", fails)
+
         # screenshot_format: CLI > SIMEARTH_SCREENSHOT_FORMAT > prefs > png.
         var = "SIMEARTH_SCREENSHOT_FORMAT"
         fails = []
@@ -635,6 +662,20 @@ class Suite:
                 not self.no_boot(r["text"]):
             fails.append(f"invalid {var} not rejected before boot (rc={r['rc']})")
         self.check("screenshot_format_precedence", fails)
+
+        # Display settings, in the same order of precedence.
+        fails = []
+        prefs = ("display_filter = sharp\ndisplay_aspect = 4:3\n"
+                 "display_scaling = fit\n")
+        env = {"SIMEARTH_DISPLAY_FILTER": "crt", "SIMEARTH_DISPLAY_ASPECT": ""}
+        r = self.boot("display", gargs + ["--display-scaling=integer"],
+                      prefs_body=prefs, env_extra=env)
+        for want in ("display_filter=crt source=env",
+                     "display_aspect=4:3 source=prefs",
+                     "display_scaling=integer source=cli"):
+            if f"[HOST] {want}" not in r["text"]:
+                fails.append(f"missing {want}")
+        self.check("display_precedence", fails)
 
         # mouse_wheel: CLI > SIMEARTH_MOUSE_WHEEL > prefs > on.  Only "off" is
         # traced; host_ui_test.py checks the effect in the game.

@@ -835,6 +835,7 @@ class Session:
         env.update({
             "SIMEARTH_DIR": self.game_dir,
             "SIMEARTH_TRACE": "1",
+            "SIMEARTH_PREFS": str(self.run_dir / "host.ini"),
             "SIMEARTH_TIME_SCALE": str(max(1, self.time_scale)),
             "SIMEARTH_WATCHDOG": str(self.watchdog),
             "SDL_VIDEODRIVER": "x11",

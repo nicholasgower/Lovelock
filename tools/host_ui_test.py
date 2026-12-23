@@ -25,6 +25,8 @@ Headless executable integration tests (when --exe and game files exist):
     reach it unchanged otherwise, and leave no modifier stuck;
   * the composed client area at 1x-3x and fullscreen geometry: exact guest
     pixels while closed, the panel and mouse hits where client px say.
+  * the remembered window: ignored when headless, and on SDL's dummy video
+    driver saved, restored, clamped and overridden by one-off options.
 
 Run:
     py -3.14 tools/host_ui_test.py
@@ -48,6 +50,8 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 import symbol_metadata  # noqa: E402
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
+
+from mode_test import make_game_dir
 
 DEFAULT_GAME = os.environ.get(
     "SIMEARTH_DIR",
@@ -105,6 +109,8 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
         for inc in includes:
             cmd += ["-I", str(inc)]
         cmd += src + ["-o", str(exe), "-lm"]
+        if os.name == "nt":
+            cmd.append("-lgdi32")
         if where_dir and where_dir not in env.get("PATH", "").split(os.pathsep):
             env["PATH"] = where_dir + os.pathsep + env.get("PATH", "")
         shown = " ".join(cmd)
@@ -113,7 +119,7 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
             raise SystemExit("MSVC vcvars64.bat not found (set VCVARS)")
         shown = ("cl /nologo /std:c11 /O2 /W3 /WX /D_CRT_SECURE_NO_WARNINGS "
                  + " ".join(f'/I "{inc}"' for inc in includes) + " "
-                 + " ".join(f'"{s}"' for s in src) + f' /Fe:"{exe}"')
+                 + " ".join(f'"{s}"' for s in src) + f' /Fe:"{exe}" gdi32.lib')
         bat = build_dir / "build.bat"
         bat.write_text(
             "@echo off\r\n"
@@ -637,6 +643,10 @@ class BootSuite:
         def script(start: int, *events: str) -> str:
             return ";".join(f"{start + 60 * i}:{e}" for i, e in enumerate(events))
 
+        # Any hold selects the script clock, so keys 60 ms apart never arrive
+        # in one poll on a busy host.
+        env = {**env, "SIMEARTH_SCRIPT_HOLDS": "850:window:7"}
+
         def run(name: str, events: list[str], want: list[str],
                 body: str = "# c\n") -> tuple[dict, list[str]]:
             r = self.run(name, g, prefs_body=body, env_extra=env, seconds=5,
@@ -825,6 +835,30 @@ class BootSuite:
             fails.append("the file changed")
         self.check("newer_shortcuts_file", fails)
 
+        # A stall makes three keys overdue at once.  On the script clock they
+        # still arrive one by one, and each hold is reached and reported.
+        r = self.run("script_stall", g, seconds=4, env_extra={
+            **env, "SIMEARTH_SCRIPT_HOLDS": "1100:window:7;1500:window:26;1900:window:1",
+            "SIMEARTH_KEY_SCRIPT": "1200:1c0d;1600:1c0d;2000:1c0d"},
+            ui_script="1000:stall:2500")
+        fails = []
+        times = [int(t) for t in re.findall(r"key 1C0D at (\d+) ms", r["text"])]
+        if len(times) != 3 or any(not 0 <= t - w < 100
+                                  for t, w in zip(times, (1200, 1600, 2000))):
+            fails.append(f"keys at {times} ms of script time")
+        held = re.findall(r"^\[SCRIPT\] hold (\S+) \d+ms", r["text"], re.M)
+        if held != ["window:7", "window:26", "window:1"]:
+            fails.append(f"holds {held}")
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        self.check("script_clock_after_stall", fails)
+
+        r = self.run("script_bad_hold", g, env_extra={
+            **env, "SIMEARTH_SCRIPT_HOLDS": "1100:windw:7"})
+        self.check("script_bad_hold", [] if r["rc"] == 2 and
+                   "bad script hold '1100:windw:7'" in r["text"] else
+                   [f"exit {r['rc']}: {r['text'][-200:]}"])
+
         # SIMEARTH_KEYS goes straight to the guest, host shortcut keys too.
         r = self.run("scripted_keys", g, seconds=4, env_extra={
             **env, "SIMEARTH_KEYS": "4300 5700 5800",
@@ -852,8 +886,9 @@ class BootSuite:
 
     @staticmethod
     def audio_row_h(view_h: int) -> int:
-        """16 rows share what the title, tabs, description and footer leave."""
-        return min(18, (view_h - 20 - 144) // 16)
+        """The rows share what the title, tabs, description and footer leave,
+        but get at least 10 px; then the list scrolls."""
+        return max(10, min(18, (view_h - 20 - 144) // AUDIO_ROWS))
 
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
         """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
@@ -865,7 +900,7 @@ class BootSuite:
         tab_y = (top + 22 + 9) * scale
         row0 = top + 44
         mute = (row0 + 1 * row_h + row_h // 2) * scale
-        restart = (row0 + 14 * row_h + row_h // 2) * scale
+        restart = (row0 + (AUDIO_ROWS - 2) * row_h + row_h // 2) * scale
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
@@ -925,6 +960,169 @@ class BootSuite:
                     fails.append(f"{snap}: no title text")
         self.check(name, fails)
 
+    def display_case(self, name: str, opts: dict[str, str], size: tuple[int, int],
+                     rect: tuple[int, int, int, int], *, env: dict,
+                     args: list[str] | None = None, extra: str = "",
+                     body: str = "", needles: tuple[str, ...] = ()) -> tuple:
+        """Boot with display settings, snapshot the client area and click guest
+        pixels through the backend's own mouse handler.  rect is where the
+        640x350 game frame must be; everything else must be black."""
+        x0, y0, rw, rh = rect
+        # Guest points near all corners and in the middle -> client px.
+        points = [(3, 340), (636, 340), (636, 200), (3, 200), (320, 170)]
+        at = [(x0 + int((gx + .5) * rw / 640), y0 + int((gy + .5) * rh / 350))
+              for gx, gy in points]
+        script = "500:snap:first;" + extra + "".join(
+            f"{1500 + 40 * i}:click:{x}:{y};" for i, (x, y) in enumerate(at))
+        # The border counts as the nearest edge pixel.
+        script += "1800:click:0:0;1900:snap:shot;1900:shot:save"
+        cli = [f"--display-{k}={v}" for k, v in opts.items()]
+        r = self.run("display_" + name, ["--game-dir", str(self.game)] +
+                     (args or []) + cli, prefs_body=body or "# none\n",
+                     env_extra=env, ui_script=script, seconds=5)
+        text, fails = r["text"], []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        fails += [f"missing trace {n!r}" for n in needles if n not in text]
+        clicks = [(int(a), int(b)) for a, b in re.findall(
+            r"mouse button 0 down at (-?\d+),(-?\d+)", text)]
+        want = points + [(0, 0)]
+        tol = 0 if rw % 640 == 0 and rh % 350 == 0 else 1
+        if len(clicks) != len(want) or any(
+                abs(a - c) > tol or abs(b - d) > tol
+                for (a, b), (c, d) in zip(clicks, want)):
+            fails.append(f"clicks reached {clicks}, expected {want}")
+        img = None
+        try:
+            img = read_ppm(r["dir"] / "work" / "ui_shot.ppm")
+        except (OSError, ValueError) as exc:
+            fails.append(f"snapshot: {exc}")
+        if img and img[:2] != size:
+            fails.append(f"client is {img[:2]}, expected {size}")
+            img = None
+        if img:
+            w, h, px = img
+            row = w * 3
+            lines = [px[y * row:(y + 1) * row] for y in range(h)]
+            seen_y = [y for y, line in enumerate(lines) if any(line)]
+            if (seen_y[0], seen_y[-1] + 1) != (y0, y0 + rh):
+                fails.append(f"picture rows {seen_y[0]}..{seen_y[-1] + 1}, "
+                             f"expected {y0}..{y0 + rh}")
+            used = 0                                # columns lit in any row
+            for line in lines:
+                used |= int.from_bytes(line, "little")
+            lit = [x for x in range(w) if used >> (24 * x) & 0xFFFFFF]
+            if (lit[0], lit[-1] + 1) != (x0, x0 + rw):
+                fails.append(f"picture columns {lit[0]}..{lit[-1] + 1}, "
+                             f"expected {x0}..{x0 + rw}")
+        # F12 is taken before presentation: always the plain 640x350 frame.
+        shots = list((r["dir"] / "work").glob("screenshot_*.png"))
+        if len(shots) != 1 or shots[0].read_bytes()[16:24] != \
+                (640).to_bytes(4, "big") + (350).to_bytes(4, "big"):
+            fails.append("F12 screenshot is not the 640x350 game frame")
+        return img, fails
+
+    def run_display_cases(self) -> None:
+        """Non-default filter, aspect and scaling (docs/VIDEO.md section 6)."""
+        def headless(spec: str) -> dict:
+            return {"SIMEARTH_UI_CLIENT": spec}
+
+        # name, settings, client, expected frame rectangle, look
+        cases = [
+            ("aspect_window", {"aspect": "4:3"}, "1280x960", (0, 0, 1280, 960), "flat"),
+            ("aspect_bars", {"aspect": "4:3"}, "1280x700", (173, 0, 933, 700), "flat"),
+            ("aspect_full", {"aspect": "4:3"}, "1920x1080:full",
+             (320, 60, 1280, 960), "flat"),
+            ("aspect_full_small", {"aspect": "4:3"}, "1366x768:full",
+             (171, 0, 1024, 768), "flat"),
+            ("aspect_full_fit", {"aspect": "4:3", "scaling": "fit", "filter": "sharp"},
+             "1920x1080:full", (240, 0, 1440, 1080), "blend"),
+            ("stretch_full", {"aspect": "stretch"}, "1920x1080:full",
+             (0, 0, 1920, 1080), "flat"),
+            ("integer_window", {"scaling": "integer"}, "1285x703",
+             (2, 1, 1280, 700), "exact"),
+            ("fit_full", {"scaling": "fit"}, "1366x768:full", (0, 10, 1366, 747), "flat"),
+            ("sharp_exact", {"filter": "sharp"}, "1280x700", (0, 0, 1280, 700), "exact"),
+            ("sharp_uneven", {"filter": "sharp"}, "1000x600", (0, 0, 1000, 600), "blend"),
+            ("crt_window", {"filter": "crt"}, "1280x700", (0, 0, 1280, 700), "scan"),
+            ("crt_full", {"filter": "crt", "aspect": "4:3"}, "2560x1440:full",
+             (320, 0, 1920, 1440), "scan"),
+        ]
+        for name, opts, spec, rect, look in cases:
+            w, h = (int(v) for v in spec.split(":")[0].split("x"))
+            img, fails = self.display_case(name, opts, (w, h), rect,
+                                           env=headless(spec))
+            if img:
+                n = len(colors(img[2]))
+                if look == "exact":
+                    fails += pure_guest(img, 2, rect)
+                elif look == "flat" and n > 17:
+                    fails.append(f"nearest made {n} colors")
+                elif look == "blend" and n <= 17:
+                    fails.append("no blended pixels")
+                elif look == "scan":
+                    # Grey desktop at the right edge of the frame, one game row
+                    # below the menu bar: bright and dark output rows.
+                    x = rect[0] + rect[2] - 9
+                    k = rect[3] // 350
+                    y = rect[1] + 20 * rect[3] // 350
+                    lum = [sum(sum(pixel(img, x + d, y + j)) for d in range(3))
+                           for j in range(k)]
+                    if max(lum) - min(lum) < 60:
+                        fails.append(f"no scanlines: {lum}")
+            self.check("display_" + name, fails)
+
+        if b"SDL2" not in self.exe.read_bytes():
+            print("SKIP display_sdl_*: not an SDL2 build")
+            return
+        # Real window code on SDL's dummy driver: the window opens at the 4:3
+        # size, and changing the setting with F9 resizes it at once.
+        env = {"SIMEARTH_HEADLESS": None, "SDL_VIDEODRIVER": "dummy",
+               "SDL_AUDIODRIVER": "dummy", "SIMEARTH_SOUND": "none"}
+        img, fails = self.display_case(
+            "sdl_open", {"aspect": "4:3", "filter": "crt"}, (640, 480),
+            (0, 0, 640, 480), env=env, args=["--scale", "1"],
+            needles=("virtual UI 640x350 physical=1 client=640x480",))
+        self.check("display_sdl_open", fails)
+        # Rows of the Display tab, in the order of the setting ids.
+        host = ROOT / "src" / "recomp" / "host"
+        ids = re.findall(r"^    (HOST_UI_SET_\w+)", (host / "host_settings.h")
+                         .read_text("utf-8"), re.M)
+        tabs = dict(re.findall(r"^    \[(HOST_UI_SET_\w+)\] = \{.*?\.tab = (\w+)",
+                               (host / "host_settings.c").read_text("utf-8"), re.S | re.M))
+        rows = [i for i in ids if tabs.get(i) == "HOST_TAB_DISPLAY"]
+        first = rows.index("HOST_UI_SET_DISPLAY_FILTER")
+        second = rows.index("HOST_UI_SET_DISPLAY_ASPECT")
+        keys = (["F9"] + ["DOWN"] * first + ["RIGHT"] +     # Right = next value
+                (["DOWN"] if second > first else ["UP"]) * abs(second - first) +
+                ["RIGHT", "F9"])
+        img, fails = self.display_case(
+            "sdl_live", {}, (1280, 960), (0, 0, 1280, 960), env=env,
+            args=["--scale", "2"], body="# mine\n",
+            extra="".join(f"{700 + 30 * i}:key:{k};" for i, k in enumerate(keys)),
+            needles=("client=1280x700", "client=1280x960",
+                     "[UI] set display_filter=sharp source=prefs mode=live",
+                     "[UI] set display_aspect=4:3 source=prefs mode=live"))
+        saved = (self.work / "display_sdl_live" / "prefs.ini").read_text("ascii")
+        if saved != "# mine\ndisplay_filter = sharp\ndisplay_aspect = 4:3\n":
+            fails.append(f"prefs are {saved!r}")
+        if img and len(colors(img[2])) <= 17:
+            fails.append("sharp filter was not applied live")
+        self.check("display_sdl_live", fails)
+        # The game switches to 320x200 while fullscreen (1024x768 here): the
+        # canvas must be chosen again for that mode's pixels.
+        mode_dir = self.work / "display_mode_game"
+        make_game_dir(mode_dir, self.game, "e", True)
+        r = self.run("display_sdl_mode",
+                     ["--game-dir", str(mode_dir), "--substitute-resources",
+                      "--fullscreen", "--display-aspect=4:3"],
+                     prefs_body="# none\n", env_extra=env, ui_script="500:snap:a",
+                     seconds=4)
+        want = "virtual UI 512x320 physical=2 client=1024x768 native=320x200"
+        self.check("display_sdl_mode", [] if want in r["text"] else
+                   [f"missing {want!r}; have " + ", ".join(sorted(set(
+                       re.findall(r"virtual UI .*", r["text"]))))])
+
     def run_client_cases(self) -> None:
         """The backend compositor at several client areas."""
         g = ["--game-dir", str(self.game)]
@@ -962,6 +1160,130 @@ class BootSuite:
                          prefs_body=body, env_extra=env, seconds=8,
                          ui_script=self.client_script(k, 640, 350))
             self.check_client(f"sdl_dummy_{k}x", r, size, k, (min(k, 2), 0, 0))
+
+    def run_window_cases(self) -> None:
+        """Remembering the window (#43): saved on a clean close, restored by
+        the next start, which here is the child of Restart game."""
+        g = ["--game-dir", str(self.game)]
+        key = "window_state = "
+        saved = ("at=40,60 size=800x500 max=0 full=0 screen=0,0,1024,768 "
+                 "mode=640x350 set=auto,square/0 name=")
+
+        def restart(at: int) -> str:
+            names = ("F9", "END", "UP", "ENTER", "RIGHT", "ENTER")
+            return ";".join(f"{at + i * 40}:key:{n}" for i, n in enumerate(names))
+
+        def state(r: dict) -> str | None:
+            lines = [x for x in r["prefs"].read_text(encoding="utf-8").splitlines()
+                     if x.startswith(key)]
+            return lines[0][len(key):] if len(lines) == 1 else None
+
+        # Headless: neither restored nor saved, whatever the file says.
+        for label, text in (("saved", saved + "X"), ("damaged", "at=1,2 size=")):
+            body = f"# mine\n{key}{text}\n"
+            r = self.run("window_headless_" + label, g, prefs_body=body,
+                         ui_script=restart(400), timeout=18)
+            fails = []
+            if r["rc"] != 0:
+                fails.append(f"exit {r['rc']} != 0")
+            if "[HOST] window" in r["text"]:
+                fails.append("headless run used the window state")
+            if r["prefs"].read_text(encoding="utf-8") != body:
+                fails.append("headless run changed the prefs file")
+            self.check("window_headless_" + label, fails)
+
+        if b"SDL2" not in self.exe.read_bytes():
+            print("SKIP window_sdl_*: not an SDL2 build")
+            return
+        env = {"SIMEARTH_HEADLESS": None, "SDL_VIDEODRIVER": "dummy",
+               "SDL_AUDIODRIVER": "dummy", "SIMEARTH_SOUND": "none"}
+        # The Fullscreen row, then close the page.
+        toggle = "1600:key:F9;1640:key:DOWN;1680:key:ENTER;1720:key:F9;"
+
+        def case(name: str, args: list[str], body: str, want: list[str],
+                 restores: int, after: str | None, script: str = "") -> None:
+            r = self.run("window_sdl_" + name, g + args, prefs_body=body,
+                         env_extra=env, ui_script=script + restart(2400),
+                         seconds=5, timeout=25)
+            fails = []
+            if r["rc"] != 0 or r["text"].count("booting recompiled") != 2:
+                fails.append(f"no clean restart (exit {r['rc']})")
+            fails += [f"missing {w!r}" for w in want if w not in r["text"]]
+            n = r["text"].count("[HOST] window restore")
+            if n != restores:
+                fails.append(f"{n} restores, expected {restores}")
+            got = state(r)
+            if (got is None) != (after is None) or \
+                    (after is not None and not got.startswith(after)):
+                fails.append(f"saved {got!r}, expected {after!r}")
+            if not args and "scale = " not in body and \
+                    "scale=auto fullscreen=0" not in r["text"]:
+                fails.append("the settings line reports remembered values")
+            self.check("window_sdl_" + name, fails)
+
+        place = "[HOST] window restore at=40,60 size=800x500 max=0 full="
+        # First start: the usual size, then the child opens in the same place.
+        case("first", [], "# x\n", ["client=1280x700"], 1, "at=")
+        case("restore", [], f"{key}{saved}\n",
+             [place + "0", "client=800x500"], 2, saved)
+        # A client above 640x350 at 1x grows the guest canvas like a resize does.
+        big = saved.replace("size=800x500", "size=800x600").replace(
+            "auto,", "1,")
+        case("canvas", [], f"scale = 1\n{key}{big}\n",
+             ["virtual UI 800x600 physical=1 client=800x600"], 2, big)
+        case("damaged", [], f"{key}at=1,2 size=\n",
+             ["window_state ignored", "client=1280x700"], 1, "at=")
+        case("disabled", ["--no-remember-window"], f"{key}{saved}\n",
+             ["client=1280x700"], 0, saved)
+        case("offscreen", [], key + saved.replace("at=40,60", "at=9000,60") + "\n",
+             ["window restore at=224,60 size=800x500"], 2, "at=224,60 size=800x500")
+        # One-off options win and leave the remembered state alone.
+        case("one_off_fullscreen", ["--fullscreen"], f"{key}{saved}\n",
+             [place + "1", "[HOST] fullscreen=1"], 2, saved)
+        case("one_off_windowed", ["--windowed"],
+             key + saved.replace("full=0", "full=1") + "\n", [place + "0"], 2,
+             saved.replace("full=0", "full=1"))
+        case("one_off_scale", ["--scale", "1"], f"{key}{saved}\n",
+             ["window restore at=40,60 size=640x350"], 2, saved)
+        # So does an aspect given as an option; one edited since drops the size.
+        case("one_off_aspect", ["--display-aspect", "4:3"], f"scale = 1\n{key}{big}\n",
+             ["window restore at=40,60 size=640x480"], 2, big)
+        case("aspect_edited", [], f"scale = 1\ndisplay_aspect = 4:3\n{key}{big}\n",
+             ["window restore at=40,60 size=640x480"], 2,
+             "at=40,60 size=640x480 max=0 full=0 screen=0,0,1024,768 "
+             "mode=640x350 set=1,4:3/0")
+        case("one_off_unsaved", ["--fullscreen"], "# x\n",
+             ["[HOST] fullscreen=1"], 0, None)
+        # Reset all forgets the window; closing it does not save it again.
+        reset = ";".join(f"{1600 + i * 40}:key:{n}" for i, n in enumerate(
+            ("F9", "END", "UP", "UP", "ENTER", "RIGHT", "ENTER", "F9"))) + ";"
+        case("reset", [], f"{key}{saved}\n",
+             [place + "0", "[UI] reset id=window_state", "client=1280x700"], 1,
+             None, reset)
+        # Don't save: the saved state is still there for the next start, even
+        # though the window was moved to its default size in this session.
+        case("reset_session", [], f"scale = 1\n{key}{big}\n",
+             ["[UI] reset_session scope=all"], 2, big,
+             reset.replace("key:RIGHT;", "key:LEFT;"))
+        # Safe mode neither uses nor replaces it; its saved reset clears it.
+        case("safe_mode", ["--safe-mode"], f"{key}{saved}\n",
+             ["[HOST] safe_mode=1", "client=640x350"], 0, saved)
+        case("safe_mode_reset", ["--safe-mode"], f"{key}{saved}\n",
+             ["[UI] safe_mode_done", "client=1280x700"], 0, None, reset)
+        # The same on the first start, when nothing has been saved yet.
+        case("reset_first", [], "# x\n",
+             ["[UI] apply id=window_state", "client=1280x700"], 0, None,
+             reset.replace("key:ENTER;", "key:ENTER;", 1))
+        # Fullscreen chosen while running comes back, and the normal size stays.
+        case("fullscreen", [], f"{key}{saved}\n",
+             [place + "0", "[HOST] fullscreen=1", place + "1"], 2,
+             saved.replace("full=0", "full=1").replace("square/0", "square/1"),
+             toggle)
+
+
+# Rows of the Audio tab: its settings, two tones and the five common actions.
+AUDIO_ROWS = 7 + (ROOT / "src/recomp/host/host_settings.c").read_text(
+    encoding="utf-8").count(".tab = HOST_TAB_AUDIO,")
 
 
 def main() -> int:
@@ -1004,6 +1326,8 @@ def main() -> int:
     suite.run_boot_cases()
     suite.run_shortcut_cases()
     suite.run_client_cases()
+    suite.run_window_cases()
+    suite.run_display_cases()
     if suite.failures:
         print(f"host_ui_test: FAILED ({suite.failures} failures across "
               f"{suite.cases} boot cases)", file=sys.stderr)
