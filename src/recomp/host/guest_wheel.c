@@ -348,6 +348,16 @@ static int zoom_edit(CPU *cpu, uint16_t win_seg, int front,
     return 1;
 }
 
+int guest_window_at(CPU *cpu, int x, int y)
+{
+    int front;
+    if (!cpu || !cpu->mem) return -1;
+    uint16_t win_seg = dg16(cpu, WINDOW_SEG_PTR);
+    if (!win_seg || dg16(cpu, SIMEARTH_SYM_UI_OPEN_MENU_INDEX_OFFSET) !=
+                    NO_OPEN_MENU) return -1;
+    return window_at(cpu, win_seg, x, y, &front);
+}
+
 int guest_wheel(CPU *cpu, int x, int y, int delta)
 {
     if (!g_enabled || !cpu || !cpu->mem || cpu->halted || !delta) return 0;

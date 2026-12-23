@@ -1201,6 +1201,113 @@ class BootSuite:
                     fails.append(f"{snap}: no title text")
         self.check(name, fails)
 
+    def run_assist_cases(self) -> None:
+        """Input assists (issue #63) through the backend's own key and mouse
+        handlers.  The game must get what ordinary input would give it."""
+        g = ["--game-dir", str(self.game)]
+        env = {"SIMEARTH_SOUND": "none", "SIMEARTH_SCRIPT_HOLDS": "850:window:7"}
+
+        def run(name: str, args: list[str], events: list, body: str = "# c\n"):
+            t, script = 900, []
+            for e in events:
+                if isinstance(e, int):
+                    t += e
+                else:
+                    script.append(f"{t}:{e}")
+                    t += 60
+            r = self.run(name, g + args, prefs_body=body, env_extra=env,
+                         seconds=t // 1000 + 3, ui_script=";".join(script))
+            r["keys"] = [("+" if kind == "make" else "-") + scan + ascii_
+                         for kind, scan, ascii_ in re.findall(
+                             r"\[IRQ09\] (make|break) scan=(\w+) ascii=(\w+)",
+                             r["text"])]
+            r["mouse"] = [("+" if way == "down" else "-") + "LR"[int(b)]
+                          for b, way in re.findall(
+                              r"\[HOST\] mouse button (\d) (down|up) at", r["text"])]
+            return r, [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+
+        sticky = ["--sticky-modifiers"]
+
+        # One key after the other gives the game the same as the chord.
+        for name, mods, key in (("ctrl", ["CTRL"], "K"), ("shift", ["SHIFT"], "K"),
+                                ("shift_digit", ["SHIFT"], "2"), ("alt", ["ALT"], "K"),
+                                ("ctrl_shift", ["CTRL", "SHIFT"], "K")):
+            plain, fails = run(f"chord_{name}", [], [
+                *(f"down:{m}" for m in mods), f"press:{key}",
+                *(f"up:{m}" for m in reversed(mods)), "press:K"])
+            r, more = run(f"sticky_{name}", sticky,
+                          [*(f"press:{m}" for m in mods), f"press:{key}", "press:K"])
+            fails += more
+            # In SDL builds the script types "2" with Shift; a keyboard types "@".
+            plain["keys"] = ["+0340" if k == "+0332" else k for k in plain["keys"]]
+            if len(plain["keys"]) != 2 * len(mods) + 4 or r["keys"] != plain["keys"]:
+                fails.append(f"sticky {r['keys']}, chord {plain['keys']}")
+            self.check(f"assist_sticky_{name}", fails)
+
+        # Locked until pressed again, and with a click instead of a key.
+        r, fails = run("sticky_lock", sticky, [
+            "press:SHIFT", "press:SHIFT", "press:K", "press:K", "press:SHIFT",
+            "press:K", "press:SHIFT", "click:320:340", 200, "press:K"])
+        got = [k for k in r["keys"] if k[0] == "+" or k[1:3] == "2A"]
+        want = ["+2A00", "+254B", "+254B", "-2A00", "+256B", "+2A00", "-2A00", "+256B"]
+        if got != want or r["mouse"] != ["+L", "-L"]:
+            fails.append(f"keys {got}, want {want}; mouse {r['mouse']}")
+        self.check("assist_sticky_lock_and_click", fails)
+
+        # Lovelock's shortcuts see it too; focus loss and pages let go.
+        for name, events, want in (
+                ("focus", ["press:CTRL", "window:blur", "window:focus", "press:K"],
+                 ["+1D00", "-1D00", "+256B", "-2500"]),
+                ("alt_focus", ["press:ALT", "window:blur", "window:focus", "press:K"],
+                 ["+256B", "-2500"]),
+                ("page", ["press:CTRL", "press:F9", "press:ESC", "press:K"],
+                 ["+1D00", "-1D00", "+256B", "-2500"])):
+            r, fails = run(f"sticky_{name}", sticky, events)
+            if r["keys"] != want:
+                fails.append(f"keys {r['keys']}, want {want}")
+            if name == "page" and "[UI] open" not in r["text"]:
+                fails.append("Ctrl, then F9 did not open the settings")
+            self.check(f"assist_sticky_{name}", fails)
+
+        def btn(b, down):
+            return f"button:320:340:{b}:{down}"
+
+        right = [btn(1, 1), btn(1, 0)]
+        left = [btn(0, 1), btn(0, 0)]
+        for name, args, events, want in (
+                ("off", [], [*right, *right, btn(0, 1), 900, btn(0, 0)],
+                 "+R -R +R -R +L -L"),
+                ("right", ["--toggle-right-click"], [*right, 500, *right, *left],
+                 "+R -R +L -L"),
+                ("right_focus", ["--toggle-right-click"],
+                 [*right, "window:blur", "window:focus", *right, *right], "+R +R -R"),
+                ("right_page", ["--toggle-right-click"],
+                 [*right, "press:F9", "press:F9", *right, *right], "+R +R -R"),
+                ("drag", ["--drag-lock", "500"],
+                 [*left, btn(0, 1), 600, btn(0, 0), 500, *left, *left],
+                 "+L -L +L -L +L -L")):
+            r, fails = run(f"mouse_{name}", args, events)
+            if " ".join(r["mouse"]) != want:
+                fails.append(f"mouse {r['mouse']}, want {want}")
+            if name.endswith(("focus", "page")) and \
+                    r["text"].count("focus-lost release mouse buttons=0x2") != 1:
+                fails.append("the held button was not released")
+            self.check(f"assist_mouse_{name}", fails)
+
+        # Repeats are presses only, with one release, as from a PC keyboard.
+        r, fails = run("repeat", ["--key-repeat", "10", "--key-repeat-delay", "300"],
+                       ["down:K", 900, "up:K", 500, "down:ENTER", 900, "up:ENTER"])
+        k = [x for x in r["keys"] if x[1:3] == "25"]
+        if not 5 <= len(k) <= 9 or k != ["+256B"] * (len(k) - 1) + ["-2500"]:
+            fails.append(f"K: {k}")
+        if r["keys"].count("+1C0D") != 1:
+            fails.append("Enter repeated")
+        self.check("assist_repeat", fails)
+        r, fails = run("repeat_off", [], ["down:K", 900, "up:K"])
+        if r["keys"] != ["+256B", "-2500"]:
+            fails.append(f"keys {r['keys']} by default")
+        self.check("assist_repeat_off", fails)
+
     def run_mute_cases(self) -> None:
         """Focus and minimize events through ui_wndproc / the SDL event handler."""
         g = ["--game-dir", str(self.game)]
@@ -1883,6 +1990,7 @@ def main() -> int:
     suite.run_boot_cases()
     suite.run_shortcut_cases()
     suite.run_gamepad_cases()
+    suite.run_assist_cases()
     suite.run_mute_cases()
     suite.run_output_cases()
     suite.run_client_cases()
