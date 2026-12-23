@@ -3572,9 +3572,10 @@ static void dos_int21_impl(CPU *cpu)
             char utf8[GUEST_PATH_UTF8];
             guest_path_utf8(name, utf8, sizeof utf8);
             const char *base = strip_dos_path(utf8);
-            char planet[HOST_PATH_MAX];
+            char planet[HOST_PATH_MAX], why[300];
             if (has_pla_extension(base))
-                base = save_player_path(base, planet, sizeof planet) ? planet : "";
+                base = save_player_path(base, planet, sizeof planet) &&
+                       save_path_check(planet, g_game_dir, why, sizeof why) ? planet : "";
             /* only touch the cwd copy; never delete from the game dir */
             int removed = *base != 0 && host_remove(base);
             trace_recent("delete");

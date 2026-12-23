@@ -1581,6 +1581,11 @@ static void test_save_folder(void)
           dos_find_next() != 0);
     CHECK(dos_create_file("SNAP.PCX", &h) == 0 && dos_close_file(h) == 0);
     CHECK(host_file_exists("SNAP.PCX") && dos_delete_file("SNAP.PCX") == 0);
+    /* The folder has become a way into the game folder: nothing there is deleted. */
+    snprintf(other, sizeof other, "%s", sim_runtime_game_dir());
+    sim_runtime_set_game_dir("planets");
+    CHECK(dos_delete_file("MINE.PLA") != 0 && host_file_exists("planets/MINE.PLA"));
+    sim_runtime_set_game_dir(other);
     CHECK(dos_delete_file("MINE.PLA") == 0 && !host_file_exists("planets/MINE.PLA"));
 
     /* Gone: the save fails, nothing is made, and the window starts without it. */
