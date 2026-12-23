@@ -1841,13 +1841,13 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
       ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
-    { "pause", "Pause or resume", "Pause", ui_action_pause, NULL, NULL },
+    { "pause", "Pause or resume", "Pause", ui_action_pause, NULL, NULL, 1 },
     { "speed_down", "Slower", "Ctrl+F6",
-      ui_action_speed, NULL, (void *)&g_ui_speed_dir[1] },
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[1], 1 },
     { "speed_up", "Faster", "Ctrl+F7",
-      ui_action_speed, NULL, (void *)&g_ui_speed_dir[0] },
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[0], 1 },
     { "turbo", "Turbo while held", "F10",
-      ui_action_turbo, ui_action_turbo_end, NULL },
+      ui_action_turbo, ui_action_turbo_end, NULL, 1 },
 };
 
 static int g_ui_turbo_text;     /* "Turbo" is on screen */

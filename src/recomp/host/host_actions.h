@@ -94,6 +94,10 @@ typedef struct HostActionDef {
      * release for the last key up. */
     void (*release)(void *user);
     void *user;
+    /* Set for every action added after 0.6.0: a default on a key that the
+     * player's --keymap already changes is left out, so that updating Lovelock
+     * does not take the key away.  Assigning the key still works. */
+    int yields_to_keymap;
 } HostActionDef;
 
 typedef struct HostActionsEnv {     /* every member is optional */

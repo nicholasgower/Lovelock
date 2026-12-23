@@ -344,9 +344,18 @@ static void profile_forget(Profile *p, const char *id)
     memmove(e, e + 1, (size_t)(&p->e[p->n] - e) * sizeof *e);
 }
 
+typedef char two_slots[HOST_ACTION_SLOTS == 2 ? 1 : -1];  /* registration */
+
 static void default_bindings(int i, HostBinding out[HOST_ACTION_SLOTS])
 {
     bindings_parse(g_act[i].def->def, out, NULL, NULL, 0);
+    if (!g_act[i].def->yields_to_keymap) return;
+    int n = 0;
+    for (int s = 0; s < HOST_ACTION_SLOTS; s++)
+        if (out[s].kind != HOST_BIND_KEY ||
+            !keymap_find(g_env.keymap, (uint8_t)(out[s].code & 0x7F)))
+            out[n++] = out[s];
+    memset(out + n, 0, sizeof out[0] * (size_t)(HOST_ACTION_SLOTS - n));
 }
 
 static int guest_takes(HostBinding b);
@@ -495,9 +504,15 @@ int host_action_register(const HostActionDef *def, char *err, size_t errsz)
     }
     g_act[g_act_n].def = def;
     g_act_n++;
+    default_bindings(g_act_n - 1, other);
     for (int s = 0; s < HOST_ACTION_SLOTS; s++) {
         char name[48];
-        if (guest_takes(want[s]))
+        if (want[s].kind != HOST_BIND_NONE &&
+            !host_binding_equal(want[s], other[0]) &&
+            !host_binding_equal(want[s], other[1]))
+            log_line("[HOST] shortcut default %s of '%s' is left to the keymap",
+                     host_binding_text(want[s], name, sizeof name), id);
+        else if (guest_takes(want[s]))
             log_line("[HOST] shortcut default %s of '%s' is a key of the game",
                      host_binding_text(want[s], name, sizeof name), id);
     }

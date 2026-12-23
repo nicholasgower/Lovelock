@@ -303,7 +303,9 @@ damaged or from a newer version, the defaults apply and the file is left alone;
 the next change you make moves it to `host.shortcuts.ini.bad`.
 
 Shortcuts and `--keymap` are separate: a shortcut is taken first, and the keymap
-only changes keys on their way to the game.  Scripted game input (`SIMEARTH_KEYS`,
+only changes keys on their way to the game.  The pause and speed shortcuts are the
+exception: a default key that your keymap changes stays with the keymap until you
+assign it.  Scripted game input (`SIMEARTH_KEYS`,
 `SIMEARTH_KEY_SCRIPT`) skips both.  With `SIMEARTH_TRACE=1` each use is logged as
 `[HOST] action id=<id>`.
 

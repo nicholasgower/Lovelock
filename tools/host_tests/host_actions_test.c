@@ -43,7 +43,7 @@ static void on_press(void *u)
 static void on_release(void *u) { note("-", (const char *)u); }
 
 #define DEF(name, keys) \
-    { name, name " label", keys, on_press, on_release, (void *)name }
+    { name, name " label", keys, on_press, on_release, (void *)name, 0 }
 static const HostActionDef g_defs[] = {
     DEF("overlay", "F9"),
     DEF("fullscreen", "F11, Alt+Enter"),
@@ -411,7 +411,7 @@ static void test_shipped_defaults(void)
     if (!cut) return;
     snprintf(cut, sizeof path - (size_t)(cut - path), "src/main.c");
     FILE *f = fopen(path, "rb");
-    CHECKF(f != NULL, "cannot read %s", path);
+    CHECKF(f != NULL, "cannot read %.200s", path);
     if (!f) return;
     src[fread(src, 1, sizeof src - 1, f)] = '\0';
     fclose(f);
@@ -443,6 +443,25 @@ static void test_shipped_defaults(void)
     CHECKF(n >= 9, "found only %d actions", n);
     CHECK(host_action_find("turbo") >= 0 && host_action_find("pause") >= 0);
     CHECK(g_game_defaults == 0);
+}
+
+/* A --keymap from before the action existed keeps its key. */
+static void test_keymap_first(void)
+{
+    static const HostActionDef late = {
+        "late", "late label", "F10, Ctrl+F6", on_press, on_release,
+        (void *)"late", 1
+    };
+    setup();
+    keymap_add(&g_map, 0x44, 0x1C0D);           /* F10 -> Enter */
+    keymap_add(&g_map, 0x57, 0x1C0D);           /* F11, an old default */
+    int i = host_action_register(&late, g_err, sizeof g_err);
+    CHECK(i == COUNT && bound(i, "Ctrl+F6") && host_action_is_default(i));
+    CHECK(host_actions_match(key("F10")) == -1 && !down("F10"));
+    CHECK(host_actions_match(key("F11")) == FULL);
+    CHECK(host_action_assign(i, 0, key("F10"), g_err, sizeof g_err) == 0);
+    CHECK(host_actions_match(key("F10")) == i);
+    CHECK(host_action_reset(i, g_err, sizeof g_err) == 0 && bound(i, "Ctrl+F6"));
 }
 
 static void test_assign(void)
@@ -692,6 +711,7 @@ int main(void)
     test_dispatch();
     test_conflicts();
     test_shipped_defaults();
+    test_keymap_first();
     test_assign();
     test_capture();
     test_file();
