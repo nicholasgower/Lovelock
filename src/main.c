@@ -1200,6 +1200,19 @@ static int ui_display_refresh_hz(void)
     return g_ui_refresh_hz;
 }
 
+/* Asking the OS for window events costs about as much as thousands of guest
+ * instructions, and the guest polls far more often than a person can act. */
+#define UI_PUMP_INTERVAL_US 250ULL
+
+static int ui_pump_due(void)
+{
+    static unsigned long long last;
+    unsigned long long now = host_us();
+    if (last && now - last < UI_PUMP_INTERVAL_US) return 0;
+    last = now;
+    return 1;
+}
+
 /* Non-zero when the next display refresh interval has elapsed.  The deadline
  * advances by whole refresh periods so frames stay phase-locked to the display
  * rather than drifting with host_ms rounding and poll jitter; a long stall
@@ -3713,6 +3726,7 @@ void platform_ui_poll(CPU *cpu)
         ui_title_poll_headless(cpu);
         return;
     }
+    if (!ui_pump_due()) return;
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
@@ -4698,6 +4712,7 @@ void platform_ui_poll(CPU *cpu)
         ui_title_poll_headless(cpu);
         return;
     }
+    if (!ui_pump_due()) return;
     MSG msg;
     while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
