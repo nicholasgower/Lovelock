@@ -266,7 +266,7 @@ CHUNK_ROLES: dict[int, str] = {
     95: "dword (5169:0D00) OMEGA energy spent/accumulated counter reset 0 on scenario start; ovl26_2E626 adds cost and rejects when exceeding chunk96",
     96: "dword (5169:0D04) OMEGA energy budget/cap: initialized 0xFFFF/0x1388(5000)/0x7D0(2000) by fn_0BEF5 branch; checked by energy spend/regenerate code",
     97: "byte (5169:0D08) special-planet/event flag cleared by setup/load/fn_02311; observed 1 only Mars/Venus; read in fn_1563D branch; exact meaning open",
-    98: "word (4B2D:1F2B) history sample count/window: reset 31 by fn_0D9A2, decremented when history row 10 is sampled, bounds graph plotting (observed 7..31)",
+    98: "word (4B2D:1F2B) history sample count/window: reset 31 by fn_0D9A2, decremented when history row 10 is sampled, also below 0; signed, at most 31, bounds graph plotting",
     99: "18x32 word history sample buffer (3B2D:E731, 64-byte row stride): fn_0D9A2 shifts row left and appends scaled sample clamped 0..0xEF; 1D34 maps 15 categories to rows",
 }
 
@@ -476,12 +476,13 @@ def check_derived_relations(data: bytes, layout: list[dict]) -> list[dict]:
         "expected": [0, 8192],
         "actual": [land],
     })
-    hist_count = words(98)[0] if 98 in by_id else None
+    # Starts at 31 and keeps falling after 31 samples, so it can be negative.
+    hist_count = _s16(words(98)[0]) if 98 in by_id else None
     if hist_count is not None:
         out.append({
-            "name": "chunk98 (history sample count) in 0..31",
-            "ok": 0 <= hist_count <= 31,
-            "expected": [0, 31],
+            "name": "chunk98 (signed history sample count) at most 31",
+            "ok": hist_count <= 31,
+            "expected": [-0x8000, 31],
             "actual": [hist_count],
         })
     return out
@@ -792,7 +793,7 @@ def _print_fields() -> None:
     print("  chunks 63..81 == fn_159B9 transforms of chunk10 words: "
           + ", ".join(f"{cid}<-w{src}:{tr}" for cid, (src, tr) in sorted(PARAM_MIRROR_SPECS.items())))
     print(f"  chunk39 == {SEA_LEVEL_FORMULA}; chunk40 copy of chunk39 or 0xFFFF")
-    print("  chunk55 land-cell count in 0..8192; chunk98 history count in 0..31")
+    print("  chunk55 land-cell count in 0..8192; chunk98 signed history count at most 31")
     print("Verified grid/layout contracts:")
     print(f"  primary grid: chunk 1 3B2D:06BD {PRIMARY_GRID['width']}x{PRIMARY_GRID['height']}"
           f" words, {PRIMARY_GRID['index']}")
@@ -890,6 +891,14 @@ def _selftest() -> int:
     assert history_samples(hist)["Population"] == list(range(101, 132))
     hist[c98:c98 + 2] = (31).to_bytes(2, "little")
     assert history_samples(hist)["Population"] == []
+    # The count is signed: real saves have values such as -9 and -412.
+    for count, good in ((31, True), (0, True), (-9, True), (-412, True),
+                        (32, False), (239, False)):
+        hist[c98:c98 + 2] = (count & 0xFFFF).to_bytes(2, "little")
+        rel = [r for r in validate_save(bytes(hist))["derived_relations"]
+               if r["name"].startswith("chunk98")]
+        assert len(rel) == 1 and rel[0]["ok"] == good, (count, rel)
+        assert rel[0]["actual"] == [count], rel
     c10 = by_id[10]["file_offset"]
     c82 = by_id[82]["file_offset"]
     c83 = by_id[83]["file_offset"]

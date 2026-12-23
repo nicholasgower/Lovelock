@@ -5537,9 +5537,9 @@ linear = 0x4D1FB
 segment = 0x4B2D
 offset = 0x1F2B
 size = 2
-purpose = "History sample count/window word 4B2D:1F2B (save chunk 98): reset to 31 by fn_0D9A2 when row arg is 0xFFFF, decremented whenever history row 0xA is sampled, and used by graph renderers to bound plotted samples (<31); observed 7..31."
+purpose = "History sample count/window word 4B2D:1F2B (save chunk 98): reset to 31 by fn_0D9A2 when row arg is 0xFFFF, decremented whenever history row 0xA is sampled, and used by graph renderers to bound plotted samples; signed, at most 31, and falls below 0 after 31 samples."
 confidence = "high"
-evidence = ["docs/SAVE_FORMAT.md chunk 98", "src/recomp/gen/recomp_003.c fn_0D9A2 sets 0x1F2B=31 on arg -1 and decrements on di==0xA", "src/recomp/gen/recomp_003.c fn_0D850/fn_0DC66/fn_0DD86 graph bounds use 0x1F2B", "concrete saves show 7..31 values"]
+evidence = ["docs/SAVE_FORMAT.md chunk 98", "src/recomp/gen/recomp_003.c fn_0D9A2 sets 0x1F2B=31 on arg -1 and decrements on di==0xA", "src/recomp/gen/recomp_003.c fn_0DC13/fn_0DC66/fn_0DD86 graph bounds compare 0x1F2B as signed (jge/jle)", "concrete saves show values from -412 to 31"]
 
 [[data]]
 id = "history_sample_buffer"

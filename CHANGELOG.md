@@ -172,6 +172,8 @@
   0 gave Moderate and 3 gave Uncapped.
 - **Crash report names the error (`docs/CRASH.md`):** a stack overflow in the game was
   sometimes reported only as "exit code 255".
+- **Shorter output on quit:** quitting the game normally no longer prints a list of
+  the last 4096 internal calls to the console.
 - **Slow trace logs:** with `SIMEARTH_TRACE=1`, SDL2 builds on Windows start much
   faster, because each log line is written in one go.
 - **AppImage on systems without glibc:** on Alpine or NixOS the AppImage now says
