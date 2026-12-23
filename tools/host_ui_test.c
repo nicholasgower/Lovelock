@@ -176,6 +176,12 @@ static void test_classification(void)
         { "gamepad", HOST_TAB_INPUT, 0 },
         { "gamepad_speed", HOST_TAB_INPUT, 0 },
         { "gamepad_deadzone", HOST_TAB_INPUT, 0 },
+        { "sticky_modifiers", HOST_TAB_INPUT, 0 },
+        { "toggle_right_click", HOST_TAB_INPUT, 0 },
+        { "drag_lock", HOST_TAB_INPUT, 0 },
+        { "double_click", HOST_TAB_INPUT, 0 },
+        { "key_repeat", HOST_TAB_INPUT, 0 },
+        { "key_repeat_delay", HOST_TAB_INPUT, 0 },
         { "keymap", HOST_TAB_INPUT, 1 },
         { "window_state", HOST_TAB_DISPLAY, 0 },    /* hidden */
     };

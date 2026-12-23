@@ -213,6 +213,7 @@ add status history or counts here; put details in the topic doc.
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |
 | Gamepads | `docs/GAMEPAD.md` |
 | Extension packs | `docs/EXTENSION_PACKS.md` |
+| Sticky keys, held buttons, key repeat, double-click time | `docs/ACCESSIBILITY.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
 | Autosaves, listing autosaves and backups | `docs/AUTOSAVE.md` |

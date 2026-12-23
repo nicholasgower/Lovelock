@@ -65,6 +65,22 @@ static const HostReferenceEntry g_entries[] = {
       "controller joystick steam deck xbox stick pointer mouse button",
       "click right_click cancel edit_window map_window switch_view",
       "docs/GAMEPAD.md" },
+    { "accessible_input", HOST_REF_LOVELOCK, "Easier keys and clicks",
+      "The settings ({settings}), on the Input tab, have help if you cannot hold "
+      "keys or buttons, or press them quickly.  All of it is off at first.\n\n"
+      "Sticky modifiers: press Shift, Ctrl or left Alt once for the next key or "
+      "click, twice to lock it, and once more to release it.\n\n"
+      "Toggle right click: one click holds the right button, and the next lets "
+      "go.  Drag lock does this for the left button once you have held it for "
+      "the time you set.\n\n"
+      "Double-click gives you more time for the second click.  Key repeat lets "
+      "a held key repeat in the game's text fields.\n\n"
+      "Two functions without a shortcut at first hold a mouse button or let it "
+      "go: \"Hold or let go of left button\" and the same for the right one.  "
+      "Give them a key under Keyboard shortcuts.",
+      "accessibility sticky toggle hold drag lock double-click repeat one hand "
+      "modifier shift ctrl alt", "hold_click hold_right_click",
+      "docs/ACCESSIBILITY.md" },
     { "keymap", HOST_REF_LOVELOCK, "Remapping game keys",
       "A keymap file makes a key on your keyboard act as another key in the "
       "game.  Choose the file in the settings ({settings}), on the Input tab.  "

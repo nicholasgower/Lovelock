@@ -1096,6 +1096,97 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line = "# gamepad_deadzone = 20  # 0..60 percent of a stick's travel\n",
         .apply = host_apply_gamepad_deadzone,
     },
+    [HOST_UI_SET_STICKY_MODIFIERS] = {
+        .key = "sticky_modifiers", .label = "Sticky modifiers",
+        .help = "Press Shift, Ctrl or left Alt once and it stays down for the next "
+                "key or click.  Press it twice to lock it, and again to release it.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_STICKY_MODIFIERS",
+        .cli_on = "--sticky-modifiers", .cli_off = "--no-sticky-modifiers",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --sticky-modifiers / --no-sticky-modifiers\n"
+        "                          Shift, Ctrl and Alt stay down for the next\n"
+        "                          key (default off; env\n"
+        "                          SIMEARTH_STICKY_MODIFIERS)\n",
+        .prefs_line = "# sticky_modifiers = off # Shift, Ctrl, Alt stay down for the next key\n",
+        .apply = host_apply_sticky_modifiers,
+    },
+    [HOST_UI_SET_TOGGLE_RIGHT_CLICK] = {
+        .key = "toggle_right_click", .label = "Toggle right click",
+        .help = "The right mouse button stays down after a click, until you click "
+                "again.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_TOGGLE_RIGHT_CLICK",
+        .cli_on = "--toggle-right-click", .cli_off = "--no-toggle-right-click",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --toggle-right-click / --no-toggle-right-click\n"
+        "                          a right click holds the button until the next\n"
+        "                          click (default off; env\n"
+        "                          SIMEARTH_TOGGLE_RIGHT_CLICK)\n",
+        .prefs_line = "# toggle_right_click = off # right button stays down until the next click\n",
+        .apply = host_apply_toggle_right_click,
+    },
+    [HOST_UI_SET_DRAG_LOCK] = {
+        .key = "drag_lock", .label = "Drag lock (ms)",
+        .help = "Hold the left mouse button this long and it stays down when you let "
+                "go, until you click again.  0 turns this off.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_INT,
+        .def = "0", .min = 0, .max = 3000, .step = 100,
+        .env = "SIMEARTH_DRAG_LOCK", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--drag-lock", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --drag-lock 0..3000     SIMEARTH_DRAG_LOCK=<ms>: left button stays down\n"
+        "                          once held this long (default 0 = off)\n",
+        .prefs_line = "# drag_lock = 0          # ms; left button stays down once held this long\n",
+        .apply = host_apply_drag_lock,
+    },
+    [HOST_UI_SET_DOUBLE_CLICK] = {
+        .key = "double_click", .label = "Double-click (ms)",
+        .help = "Longest time for a double-click on Map icons, the Globe and in file "
+                "lists.  0 keeps the game's limit, a third of a second.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_INT,
+        .def = "0", .min = 0, .max = 3000, .step = 100,
+        .env = "SIMEARTH_DOUBLE_CLICK", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--double-click", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --double-click 0..3000  SIMEARTH_DOUBLE_CLICK=<ms>: time for a second\n"
+        "                          click (default 0 = the game's own limit)\n",
+        .prefs_line = "# double_click = 0       # ms for a double-click; 0 = the game's own limit\n",
+        .apply = host_apply_double_click,
+    },
+    [HOST_UI_SET_KEY_REPEAT] = {
+        .key = "key_repeat", .label = "Key repeat",
+        .help = "How often a held key repeats per second when you type in the game, "
+                "for example to delete a name.  0 turns this off.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_INT,
+        .def = "0", .min = 0, .max = 30, .step = 1,
+        .env = "SIMEARTH_KEY_REPEAT", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--key-repeat", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --key-repeat 0..30      SIMEARTH_KEY_REPEAT=<per second> for a held key\n"
+        "                          in the game's text fields (default 0 = off)\n",
+        .prefs_line = "# key_repeat = 0         # 0..30 per second in the game's text fields\n",
+        .apply = host_apply_key_repeat,
+    },
+    [HOST_UI_SET_KEY_REPEAT_DELAY] = {
+        .key = "key_repeat_delay", .label = "Repeat delay (ms)",
+        .help = "How long you hold a key before it repeats.  Only with Key repeat.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_INT,
+        .def = "500", .min = 100, .max = 3000, .step = 100,
+        .env = "SIMEARTH_KEY_REPEAT_DELAY", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--key-repeat-delay", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --key-repeat-delay 100..3000\n"
+        "                          SIMEARTH_KEY_REPEAT_DELAY=<ms> (default 500)\n",
+        .prefs_line = "# key_repeat_delay = 500 # 100..3000 ms before a held key repeats\n",
+        .apply = host_apply_key_repeat_delay,
+    },
     [HOST_UI_SET_KEYMAP] = {
         .key = "keymap", .label = "Keymap",
         .help = "File that maps keys on your keyboard to game keys.  Leave it "

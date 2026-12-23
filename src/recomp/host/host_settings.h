@@ -87,6 +87,12 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_GAMEPAD,
     HOST_UI_SET_GAMEPAD_SPEED,
     HOST_UI_SET_GAMEPAD_DEADZONE,
+    HOST_UI_SET_STICKY_MODIFIERS,
+    HOST_UI_SET_TOGGLE_RIGHT_CLICK,
+    HOST_UI_SET_DRAG_LOCK,
+    HOST_UI_SET_DOUBLE_CLICK,
+    HOST_UI_SET_KEY_REPEAT,
+    HOST_UI_SET_KEY_REPEAT_DELAY,
     HOST_UI_SET_KEYMAP,
     HOST_UI_SET_WINDOW_STATE,   /* hidden; last, so a reset clears it after
                                    the settings that resize the window */
@@ -237,6 +243,12 @@ struct HostSetting {
     X(host_apply_gamepad) \
     X(host_apply_gamepad_speed) \
     X(host_apply_gamepad_deadzone) \
+    X(host_apply_sticky_modifiers) \
+    X(host_apply_toggle_right_click) \
+    X(host_apply_drag_lock) \
+    X(host_apply_double_click) \
+    X(host_apply_key_repeat) \
+    X(host_apply_key_repeat_delay) \
     X(host_apply_map_inspector) \
     X(host_apply_device_volumes) \
     X(host_apply_pause_while_open) \
