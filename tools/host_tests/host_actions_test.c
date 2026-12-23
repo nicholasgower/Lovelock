@@ -769,7 +769,8 @@ static void test_gamepad(void)
     /* Capture for the gamepad slot. */
     CHECK(host_capture_start(TURBO, 2) == 0);
     CHECK(down("F7") && c->state == HOST_CAPTURE_LISTEN && c->error);
-    CHECK(pad(HOST_PAD_UP, 1) && c->state == HOST_CAPTURE_LISTEN && c->error);
+    CHECK(pad(HOST_PAD_UP, 1) && c->state == HOST_CAPTURE_OFF && !c->saved);
+    host_capture_start(TURBO, 2);
     CHECK(pad(HOST_PAD_B, 1) && c->saved && bound(TURBO, "Pad:B"));
     host_capture_start(TURBO, 2);
     CHECK(pad(HOST_PAD_START, 1) && c->state == HOST_CAPTURE_ASK);

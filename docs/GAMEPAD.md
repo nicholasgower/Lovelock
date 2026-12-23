@@ -60,9 +60,19 @@ All three are on the **Input** tab (Ctrl+F9) and take effect at once.
 Raise the deadzone if the pointer drifts by itself.
 
 **Changing buttons.**  The buttons, except the directional pad, are
-[host shortcuts](QOL.md#host-shortcuts) and saved in the same profiles.  The Keyboard
-shortcuts page does not show them yet, but you can write them in the shortcuts file.
-A function has one button:
+[host shortcuts](QOL.md#host-shortcuts) and saved in the same profiles.  Open the
+settings, **Input** tab, **Keyboard shortcuts...**, and choose the last column.  The
+gamepad can do all of it:
+
+| Gamepad on that page | Does |
+|---|---|
+| Up, down | Choose a function |
+| LB, RB | Choose one of its two keys or its button |
+| A | Change it: press the new button.  The directional pad cancels |
+| X, Y | Clear it; reset the function |
+| A or B, when asked about a button in use | Move it here, or keep it |
+
+A function has one button.  In the shortcuts file:
 
 ```ini
 [default]

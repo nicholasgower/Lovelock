@@ -1039,6 +1039,12 @@ static void capture_key(HostBinding b, int down, int repeat)
         g_cap.error = 1;
         return;
     }
+    /* It cannot be bound, so it is the way out for a player without a keyboard. */
+    if (pad_slot && b.code >= HOST_PAD_UP && b.code <= HOST_PAD_RIGHT &&
+        b.kind == HOST_BIND_PAD) {
+        host_capture_cancel();
+        return;
+    }
     if (b.kind == HOST_BIND_NONE) {     /* SDL has no scan code for it */
         if (g_cap.state != HOST_CAPTURE_LISTEN) return;
         snprintf(g_cap.message, sizeof g_cap.message, "%s", unnamed_refusal());

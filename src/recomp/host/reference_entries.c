@@ -59,8 +59,8 @@ static const HostReferenceEntry g_entries[] = {
       "In Lovelock's own pages, the left stick or directional pad moves, A "
       "chooses, B goes back, and LB and RB change tabs.\n\n"
       "The settings ({settings}), on the Input tab, have the pointer speed, the "
-      "stick deadzone and a switch to turn gamepads off.  The buttons above "
-      "are functions like any other, so you can give them keys too.",
+      "stick deadzone and a switch to turn gamepads off.  The buttons can be "
+      "changed there under Keyboard shortcuts, in the last column.",
       "controller joystick steam deck xbox stick pointer mouse button",
       "click right_click cancel edit_window map_window switch_view",
       "docs/GAMEPAD.md" },

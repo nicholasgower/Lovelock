@@ -2223,7 +2223,7 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_game_key, ui_action_game_key_end, (void *)&g_ui_game_key[1], 0 },
     { "map_window", "Map window", "Pad:LB",
       ui_action_game_key, ui_action_game_key_end, (void *)&g_ui_game_key[2], 0 },
-    { "switch_view", "Switch between Edit and Map", "Pad:Back",
+    { "switch_view", "Switch Edit and Map", "Pad:Back",
       ui_action_switch_view, ui_action_switch_view_end, NULL, 0 },
 };
 

@@ -495,11 +495,12 @@ File > Quit asks in the game's own way.  On macOS, Cmd+Q closes without asking. 
 script never ask; `SIMEARTH_ASK_BEFORE_CLOSE=1` or `0` overrides that for tests.
 
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
-shortcuts...**.  Each function can have two shortcuts.
+shortcuts...**.  Each function can have two shortcuts and one
+[gamepad](GAMEPAD.md#settings) button.
 
 | Key on that page | Does |
 |---|---|
-| Up/Down, Left/Right | choose a function and one of its two shortcuts |
+| Up/Down, Left/Right | choose a function and one of its shortcuts, or its gamepad button |
 | Enter | change it: press the new keys, or Esc to keep the old ones |
 | Delete | clear it |
 | Backspace | reset the function to its default |

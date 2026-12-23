@@ -687,7 +687,7 @@ class BootSuite:
             return out
 
         def case(name: str, steps: list[str], want: list[str], args=(),
-                 body: str = "# c\n") -> None:
+                 body: str = "# c\n", shortcuts: str | None = None) -> None:
             for way, env in ways:
                 script = ";".join(f"{900 + 80 * i}:{e}" for i, e in enumerate(steps))
                 r = self.run("gamepad_" + name + way, [*g, *args], prefs_body=body,
@@ -703,6 +703,10 @@ class BootSuite:
                     on = "--no-gamepad" not in args
                     if n != (steps.count("pad:connect") if on else 0):
                         fails.append(f"SDL connected {n} gamepads")
+                saved = r["dir"] / "prefs.shortcuts.ini"
+                text = saved.read_text(encoding="ascii") if saved.is_file() else ""
+                if shortcuts is not None and not text.endswith(shortcuts):
+                    fails.append(f"shortcuts file {text!r}")
                 self.check("gamepad_" + name + way, fails)
 
         a = ["click", "down0", "up0"]
@@ -737,6 +741,21 @@ class BootSuite:
         case("with_mouse", ["pad:connect", "pad:down:A", "click:100:100",
                             "press:RIGHT", "pad:up:A", "click:100:100"],
              ["click", "down0", "+4D", "-4D", "up0", "down0", "up0"])
+        # Give Edit window's button to Toggle fullscreen on the shortcuts page,
+        # with the gamepad (End has no button).  A run without a window logs the action
+        # and does nothing else.
+        case("rebind", ["pad:connect", "pad:press:Start",
+                        *["pad:press:Down"] * len(menu), "pad:press:A",
+                        "pad:press:RB", "pad:press:RB", "key:END",
+                        *["pad:press:Up"] * overlay_rows.ups_from_end("SHORTCUTS"),
+                        "pad:press:A",
+                        *["pad:press:Down"] * overlay_rows.shortcut_downs("fullscreen"),
+                        "pad:press:LB", "snap:page", "pad:press:A", "pad:press:Y",
+                        "pad:press:A", "pad:press:B", "pad:press:B", "pad:press:B",
+                        "pad:press:Y"],
+             ["overlay", "menu_open", "open", "close", "menu_close", "fullscreen"],
+             shortcuts="[default]\nedit_window = none, Pad:none\n"
+                       "fullscreen = F11, Alt+Enter, Pad:Y\n")
         case("off", ["pad:connect", "pad:down:A", "pad:up:A"], [], ["--no-gamepad"])
 
     def run_shortcut_cases(self) -> None:
