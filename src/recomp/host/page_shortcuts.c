@@ -384,7 +384,7 @@ static int page_mouse(void *user, const HwMouse *m, HwView view)
     if (row < 0) return HOST_UI_EVENT_HANDLED;
     g.row = row;
     show_result(0, "");
-    for (int s = 0; s < (row ? HOST_ACTION_SLOTS : 1); s++) {
+    for (int s = 0; s < (row ? HOST_ACTION_KEY_SLOTS : 1); s++) {
         HwRect r;
         slot_rect(&g.list, &lo, row, s, &r);
         if (!hw_rect_contains(&r, m->x, m->y)) continue;
@@ -494,7 +494,7 @@ static void page_render(void *user, HwCtx *c)
                 row ? host_action_label(row - 1) :
                       host_text("shortcuts.profile", "Profile"), lo.label_cols,
                 hw_color(c, sel ? HW_COL_TEXT_SELECTED : HW_COL_TEXT));
-        for (int s = 0; s < (row ? HOST_ACTION_SLOTS : 1); s++) {
+        for (int s = 0; s < (row ? HOST_ACTION_KEY_SLOTS : 1); s++) {
             HwRect box;
             slot_rect(&g.list, &lo, row, s, &box);
             HwColor col = HW_COL_TEXT_VALUE;
