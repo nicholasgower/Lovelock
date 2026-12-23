@@ -205,7 +205,8 @@ paths over 260 characters work for saves, loads chosen in the host dialog, and
 backups.  Text that is not valid UTF-8 is read in the system code page.  One path
 may be 4,095 bytes long; a longer one is refused, never cut.
 
-**Backups** (`src/recomp/host/save_backup.c`) are written the same way: a
+**Backups** (`src/recomp/host/save_backup.c`; browsing and restoring them:
+[SAVE_MANAGER.md](SAVE_MANAGER.md#backups)) are written the same way: a
 temporary name, a flush, then a rename that never replaces a file.  A crash can
 leave a `.lvtmp` file, which a backup made a day later removes, but not a short `.pla`.
 `save_backup_make()` also reports the full path a backup came from.  Nothing
@@ -213,8 +214,8 @@ stores that yet; the backup's name alone does not tell.
 
 **Test hook.**  `SIMEARTH_SAVE_FAULT` injects one failure into every save:
 `temp` (temp file cannot be created), `short:N` (partial write at byte N),
-`full:N` (nothing written past byte N), `flush`, `publish` (rename fails) or
-`kill:N` (exit with code 9 at byte N).  `backup` makes the backup's copy fail half
+`full:N` (nothing written past byte N), `flush`, `publish` (rename fails),
+`publish-kill` (exit with code 9 just before it) or `kill:N` (exit at byte N).  `backup` makes the backup's copy fail half
 way and `backup-kill` exits there.  `read` and `read-online` make
 reading a planet fail, the second as for an online-only file.  `load-pause` waits
 1.5 s after a load was checked.  It is for tests only.

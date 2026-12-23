@@ -1936,7 +1936,11 @@ int crash_report_test_requested(const char *name)
 
 void crash_report_test_hook_guest(void)
 {
-    const char *t = getenv("SIMEARTH_CRASH_TEST");
+    crash_report_test_crash(getenv("SIMEARTH_CRASH_TEST"));
+}
+
+void crash_report_test_crash(const char *t)
+{
     if (!t || !*t) return;
     if (!strcmp(t, "segv") || !strcmp(t, "recursion")) {
         volatile int *p = (volatile int *)(uintptr_t)0;

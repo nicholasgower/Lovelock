@@ -21,12 +21,14 @@ static struct {
     SaveEntry **old;                    /* the list before, during a scan */
     int old_n;
     const char *current;                /* during a scan */
+    SaveIndex index;                    /* of the folder being listed */
 } g;
 
 static void free_entry(SaveEntry *e)
 {
     if (!e) return;
     free(e->path);
+    free(e->origin);
     free(e->map);
     free(e);
 }
@@ -52,6 +54,23 @@ static SaveEntry *take_old(SaveKind kind, const char *path, const HostStat *st)
         return e;
     }
     return NULL;
+}
+
+/* What Lovelock wrote down about a copy, or what its name says. */
+static void copy_facts(SaveEntry *e)
+{
+    char stem[128];
+    const char *name = host_path_base(e->path);
+    const SaveIndexEntry *x = save_index_find(&g.index, name);
+    if (!x) {
+        (void)save_backup_parse_name(name, stem, sizeof stem, &e->when);
+        return;
+    }
+    e->when = x->mtime;
+    e->why = x->why;
+    if (!x->origin[0]) return;
+    e->origin = (char *)malloc(strlen(x->origin) + 1);
+    if (e->origin) strcpy(e->origin, x->origin);
 }
 
 void save_catalog_add(SaveKind kind, const char *path)
@@ -83,7 +102,8 @@ void save_catalog_add(SaveKind kind, const char *path)
         e->id = g.last_id;
         e->kind = kind;
         e->size = st.size;
-        e->mtime = st.mtime;
+        e->mtime = e->when = st.mtime;
+        if (kind == SAVE_KIND_BACKUP || kind == SAVE_KIND_AUTOSAVE) copy_facts(e);
         e->online_only = st.online_only;
         e->read = st.online_only;
     }
@@ -128,7 +148,12 @@ static int list_builtin(SaveKind kind)
     };
     char dir[HOST_PATH_MAX], other[HOST_PATH_MAX];
     if (!save_dir_path(dirs[kind], dir, sizeof dir)) return -1;
+    if (kind == SAVE_KIND_BACKUP || kind == SAVE_KIND_AUTOSAVE)
+        (void)save_index_read(dir, &g.index);
     int rc = save_catalog_add_folder(kind, dir);
+    save_index_free(&g.index);
+    /* The Save folder is on a drive that is gone; Lovelock never makes it again. */
+    if (kind == SAVE_KIND_PLANET && host_path_kind(dir) == HOST_PATH_ABSENT) rc = -1;
     /* Players may keep planets elsewhere, such as in a synced folder. */
     if (kind == SAVE_KIND_PLANET && g.current && *g.current &&
         host_path_dir(g.current, other, sizeof other) && !same_folder(dir, other))
@@ -243,29 +268,53 @@ const char *save_entry_problem(const SaveEntry *e)
     return e && e->read ? pla_load_error_text(e->errors) : "";
 }
 
-void save_entry_label(const SaveEntry *e, char *out, size_t n)
+/* Is this file in the folder of the quick slots? */
+static int in_quick_folder(const char *path)
 {
-    const char *base = host_path_base(e->path);
+    char abs[HOST_PATH_MAX], dir[HOST_PATH_MAX], quick[HOST_PATH_MAX], full[HOST_PATH_MAX];
+    return host_path_abs(path, abs, sizeof abs) && host_path_dir(abs, dir, sizeof dir) &&
+           save_dir_path(SAVE_DIR_QUICK, quick, sizeof quick) &&
+           host_path_abs(quick, full, sizeof full) && !strcmp(dir, full);
+}
+
+void save_file_label(const char *path, char *out, size_t n)
+{
+    const char *base = host_path_base(path);
     int slot, end = 0;
-    if (e->kind == SAVE_KIND_QUICK && sscanf(base, "slot_%d.pla%n", &slot, &end) == 1 &&
-        end && !base[end])
+    if (sscanf(base, "slot_%d.pla%n", &slot, &end) == 1 && end && !base[end] &&
+        in_quick_folder(path))
         snprintf(out, n, host_text("save.slot", "Slot %d"), slot);
     else
         snprintf(out, n, "%s", base);
 }
 
-void save_entry_clock(const SaveEntry *e, char *out, size_t n)
+void save_entry_label(const SaveEntry *e, char *out, size_t n)
+{
+    char stem[128];
+    int64_t when;
+    if ((e->kind == SAVE_KIND_BACKUP || e->kind == SAVE_KIND_AUTOSAVE) && !e->origin &&
+        save_backup_parse_name(host_path_base(e->path), stem, sizeof stem, &when))
+        snprintf(out, n, "%s%s", stem, e->kind == SAVE_KIND_BACKUP ? ".pla" : "");
+    else
+        save_file_label(e->origin ? e->origin : e->path, out, n);
+}
+
+void save_meta_clock(const PlaMeta *m, char *out, size_t n)
 {
     GuestState s;
-    if (n) out[0] = '\0';
-    if (!save_entry_loadable(e) || e->online_only) return;
     memset(&s, 0, sizeof s);
     s.planet_loaded = 1;
-    s.timescale = e->meta.scene_selector;
-    s.time_age = e->meta.clock_age;
-    s.time_fraction = e->meta.clock_fraction;
-    s.time_digit = e->meta.clock_digit;
+    s.timescale = m->scene_selector;
+    s.time_age = m->clock_age;
+    s.time_fraction = m->clock_fraction;
+    s.time_digit = m->clock_digit;
     guest_state_format_clock(&s, out, n);
+}
+
+void save_entry_clock(const SaveEntry *e, char *out, size_t n)
+{
+    if (n) out[0] = '\0';
+    if (save_entry_loadable(e) && !e->online_only) save_meta_clock(&e->meta, out, n);
 }
 
 const char *save_entry_scenario(const SaveEntry *e)

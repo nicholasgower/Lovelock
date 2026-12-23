@@ -1,7 +1,7 @@
 /*
  * save_archive.h - the planet files that Lovelock keeps by itself: autosaves
  * and the backups of replaced saves.  The player's own saves and the quick
- * slots are never listed or removed here.  See docs/AUTOSAVE.md.
+ * slots are never listed here.  To remove old ones, see save_retention.h.  See docs/AUTOSAVE.md.
  *
  *     SaveArchiveList list;
  *     save_archive_list(SAVE_ARCHIVE_AUTOSAVE | SAVE_ARCHIVE_BACKUP, 1, &list);
@@ -14,6 +14,7 @@
 #define LOVELOCK_SAVE_ARCHIVE_H
 
 #include "pla_file.h"
+#include "save_index.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -23,12 +24,28 @@ typedef enum SaveArchiveKind {
     SAVE_ARCHIVE_BACKUP = 2
 } SaveArchiveKind;
 
+/* What cleaning up does with a file; only from save_retention_preview(). */
+typedef enum SaveFate {
+    SAVE_FATE_KEEP = 0,     /* within the limits */
+    SAVE_FATE_REMOVE,
+    SAVE_FATE_FOREIGN,      /* not made by Lovelock, or changed since, or older
+                             * than the index: never removed */
+    SAVE_FATE_LATEST,       /* the newest that can be loaded */
+    SAVE_FATE_NEEDED,       /* the save it was copied from cannot be loaded */
+    SAVE_FATE_IN_USE,       /* the planet being played, or just written */
+    SAVE_FATE_RECENT        /* younger than the days to keep all */
+} SaveFate;
+
 typedef struct SaveArchiveItem {
     SaveArchiveKind kind;
     char *path;             /* UTF-8, as save_dir_path() gives the folder */
     const char *name;       /* the file name in path */
     char group[80];         /* start of the name: made from the planet's name for
                              * an autosave, from the save's file name for a backup */
+    const char *origin;     /* a backup: absolute path of the save it was copied
+                             * from, "" if not known */
+    int recorded;           /* in the index and unchanged since */
+    SaveFate fate;
     int64_t time_utc;       /* when it was made */
     uint64_t size;
     int online_only;        /* a cloud file; not read, so checked is 0 */
@@ -51,14 +68,7 @@ typedef struct SaveArchiveList {
 int save_archive_list(unsigned kinds, int read_files, SaveArchiveList *out);
 void save_archive_free(SaveArchiveList *list);
 
-/* Is this "<group>_<YYYYMMDD-HHMMSS-mmm>-<seq>.pla"?  Gives the length of the
- * group, or 0. */
-size_t save_archive_group_len(const char *name);
-
-/* Remove the oldest autosaves of the group that FRESH belongs to, so that keep
- * (at least 1) are left.  FRESH, the autosave just written, always stays, and so
- * does one that was changed since: the player saved over it.
- * Returns how many were removed. */
-int save_archive_rotate(const char *fresh, int keep);
+/* Fill the fields that need the file, if that has not been done. */
+void save_archive_read(SaveArchiveItem *it);
 
 #endif /* LOVELOCK_SAVE_ARCHIVE_H */

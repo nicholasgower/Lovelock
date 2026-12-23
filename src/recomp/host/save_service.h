@@ -145,6 +145,8 @@ int save_service_autosave_due(const struct CPU *cpu);
 /* How many times the player has saved, from the game's menus or through a
  * request without SAVE_KEEP_UNSAVED.  Only good for noticing a change. */
 unsigned save_service_player_saves(void);
+/* The file of the newest of these, or "" if it is not known. */
+const char *save_service_player_saved(void);
 
 /* Changes with every planet that is started or loaded. */
 uint32_t save_service_planet(void);

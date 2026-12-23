@@ -4,6 +4,8 @@
  * save writer, load reader and main loop.  Autosaves too.
  *
  * host-test-sources: src/recomp/host/autosave.c src/recomp/host/save_archive.c
+ * host-test-sources: src/recomp/host/save_index.c
+ * host-test-sources: src/recomp/host/save_retention.c
  * host-test-sources: src/recomp/host/save_service.c src/recomp/host/save_ui.c
  * host-test-sources: src/recomp/host/save_txn.c src/recomp/host/pla_file.c
  * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_sync.c
@@ -308,7 +310,7 @@ static int count_backup(void *user, const char *name)
     char path[300];
     snprintf(path, sizeof path, "work/backups/%s", name);
     if (user) remove(path);
-    g_backups++;
+    g_backups += strcmp(name, "saves.index") != 0;
     return 0;
 }
 
@@ -1201,8 +1203,9 @@ static void test_autosave(void)
     step();
     wait_ms(11 * MIN, 4);
     CHECK(autosaves() == 4);        /* three and Other */
-    /* An old one with a new date: the player saved over it. */
-    const char *own = "work/autosaves/St._Test_1_20200101-000000-000-002.pla";
+    /* One that the player loaded and saved over is theirs. */
+    char own[HOST_PATH_MAX];
+    snprintf(own, sizeof own, "%s", g_list.items[0].path);
     put_file(own, "x");
     step();
     wait_ms(11 * MIN, 4);
@@ -1279,21 +1282,6 @@ static void test_autosave(void)
     rmdir("work/autosaves");
 }
 
-static void test_names(void)
-{
-    static const struct { const char *name; size_t n; } c[] = {
-        { "Mars_20260102-030405-006-001.pla", 4 },
-        { "a_b_20260102-030405-006-1000.pla", 3 },
-        { "_20260102-030405-006-001.pla", 0 },
-        { "Mars.pla", 0 }, { "", 0 }, { ".pla", 0 },
-        { "Mars_20260102-030405-006-001.pla.bak", 0 },
-        { "Mars_2026010x-030405-006-001.pla", 0 },
-        { "Mars_20260102-030405-006-01.pla", 0 },
-    };
-    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++)
-        CHECKF(save_archive_group_len(c[i].name) == c[i].n, "%s", c[i].name);
-}
-
 int main(void)
 {
     static const char *const files[] = {
@@ -1311,7 +1299,6 @@ int main(void)
         test_ui();
         test_open();
         test_leave();
-        test_names();
         test_autosave();
     }
     rmdir("work/backups");

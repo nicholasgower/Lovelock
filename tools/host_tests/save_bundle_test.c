@@ -6,6 +6,8 @@
  * host-test-sources: src/recomp/host/host_path.c src/recomp/host/save_paths.c
  * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_txn.c
  * host-test-sources: src/recomp/host/save_sync.c src/recomp/host/export_file.c
+ * host-test-sources: src/recomp/host/save_archive.c src/recomp/host/save_index.c
+ * host-test-sources: src/recomp/host/guest_state.c
  * host-test-sources: src/recomp/host/pla_file.c src/recomp/host/host_error.c
  * host-test-sources: src/recomp/host/page_bundle.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
@@ -88,17 +90,21 @@ static int files_in(const char *dir)
     return n;
 }
 
-/* Only planets in ".", which also has a few folders. */
+/* Only planets: "." also has folders, and backups have their index. */
 static int pla_one(void *n, const char *name)
 {
     *(int *)n += strstr(name, ".pla") || strstr(name, ".PLA") || strstr(name, "lvtmp");
     return 0;
 }
-static int planets(void)
+static int planets_in(const char *dir)
 {
     int n = 0;
-    (void)host_list_dir(".", pla_one, &n);
+    (void)host_list_dir(dir, pla_one, &n);
     return n;
+}
+static int planets(void)
+{
+    return planets_in(".");
 }
 
 static SaveBundle *sample(void)
@@ -161,7 +167,7 @@ static void test_round_trip(void)
     CHECK(!r.copied && r.same == 3 && planets() == 3);
     r = import_all(b, SAVE_BUNDLE_REPLACE);
     CHECK(r.copied == 1 && r.replaced == 1 && holds("Earth.pla", pla("Earth", 1)));
-    CHECK(files_in("work/backups") == 2);           /* one of them is "Mine" */
+    CHECK(planets_in("work/backups") == 2);           /* one of them is "Mine" */
     CHECK(host_stat("Earth.pla", &st) && st.mtime == WHEN);
 
     /* A backup is never replaced. */
@@ -450,7 +456,7 @@ static void test_page(int w, int h)
     polls(1);
     press(BUNDLE_GO);
     polls(3);
-    CHECK(!bundle_page_importing() && planets() == 4 && files_in("work/backups") == 1);
+    CHECK(!bundle_page_importing() && planets() == 4 && planets_in("work/backups") == 1);
     CHECK(holds("Earth.pla", pla("Mine", 9)) && holds("Earth (2).pla", pla("Earth", 1)));
     CHECK(strstr(bundle_page_message(), "imported: 3") != NULL);
 
@@ -463,7 +469,7 @@ static void test_page(int w, int h)
     press(BUNDLE_GO);
     key(HOST_UI_KEY_ESCAPE);            /* closing finishes what was started */
     CHECK(!is_open() && holds("Earth.pla", pla("Earth", 1)));
-    CHECK(files_in("work/backups") == 2);
+    CHECK(planets_in("work/backups") == 2);
 
     empty("work/backups");
     (void)remove_one((void *)".", "Earth (2).pla");

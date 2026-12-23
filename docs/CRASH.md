@@ -61,6 +61,9 @@ main host UI and can later be routed through shared host UI:
   reviews and submits the GitHub form.
 - **Close** (or window close): exits with the original fatal exit status.
 
+When it is closed, a page of its own offers autosaves and backups that are newer than
+the last save, if there are any ([RECOVERY.md](RECOVERY.md)).
+
 In headless mode (`SIMEARTH_HEADLESS=1`) no window is opened and execution does
 not block: console output and exit codes are preserved, `work/crash_report.txt`
 is written, and a concise `[CRASH] ...` / `report written to ...` marker is

@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "save_backup.h"
+#include "save_index.h"
 #include "save_paths.h"
 #include "save_sync.h"
 #include "save_txn.h"
@@ -15,6 +16,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
+
+static unsigned g_made;
+static char g_last[HOST_PATH_MAX];
 
 #define TAIL_MAX 24     /* "-9999.pla" */
 
@@ -77,8 +81,31 @@ static int copy_all(FILE *in, FILE *out, uint64_t *size)
     return !ferror(in);
 }
 
+int save_backup_parse_name(const char *name, char *stem, size_t n, int64_t *utc)
+{
+    size_t len = save_archive_group_len(name);
+    struct tm t;
+    memset(&t, 0, sizeof t);
+    if (!len || sscanf(name + len, "_%4d%2d%2d-%2d%2d%2d", &t.tm_year, &t.tm_mon,
+                       &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec) != 6) return 0;
+    t.tm_year -= 1900;
+    t.tm_mon -= 1;
+    t.tm_isdst = -1;
+    time_t when = mktime(&t);
+    if (when == (time_t)-1) return 0;
+    snprintf(stem, n, "%.*s", (int)len, name);
+    *utc = (int64_t)when;
+    return 1;
+}
+
 int save_backup_make(const char *src, const char *game_dir,
                      SaveBackupRecord *rec, char *err, size_t err_n)
+{
+    return save_backup_make_for(SAVE_BACKUP_SAVED, src, game_dir, rec, err, err_n);
+}
+
+int save_backup_make_for(SaveBackupWhy made_for, const char *src, const char *game_dir,
+                         SaveBackupRecord *rec, char *err, size_t err_n)
 {
     char dir[HOST_PATH_MAX], dest[HOST_PATH_MAX], temp[HOST_PATH_MAX];
     char stem[80], stamp[48], why[200];
@@ -134,12 +161,20 @@ int save_backup_make(const char *src, const char *game_dir,
         }
         return 0;
     }
+    char origin[HOST_PATH_MAX];
+    if (!host_path_abs(src, origin, sizeof origin))
+        snprintf(origin, sizeof origin, "%s", src);
+    (void)save_index_add(dest, origin, made_for);
+    snprintf(g_last, sizeof g_last, "%s", dest);
+    g_made++;
     if (rec) {
-        if (!host_path_abs(src, rec->origin, sizeof rec->origin))
-            snprintf(rec->origin, sizeof rec->origin, "%s", src);
+        snprintf(rec->origin, sizeof rec->origin, "%s", origin);
         snprintf(rec->path, sizeof rec->path, "%s", dest);
         rec->time_utc = utc;
         rec->size = size;
     }
     return 1;
 }
+
+unsigned save_backup_count(void) { return g_made; }
+const char *save_backup_last(void) { return g_last; }
