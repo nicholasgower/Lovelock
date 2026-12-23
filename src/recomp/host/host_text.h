@@ -1,9 +1,13 @@
 /*
- * host_text.h - lookup point for user-visible host UI strings.
+ * host_text.h - every text Lovelock's own pages show (docs/LOCALIZATION.md).
  *
- * Every string an overlay shows goes through host_text() with a stable dotted
- * key.  Today it returns the English text unchanged; localization (issue #75)
- * replaces the lookup without touching the pages.
+ * host_text("save.title", "Save the planet") returns the text in the player's
+ * language, or the English text where there is no translation.  Use it for all
+ * text a player reads, with a stable dotted key; both arguments must be string
+ * literals.  Then run tools/host_text_catalog.py --update.
+ *
+ * Do not translate ids, keys of settings, paths, file names, logs, console output
+ * or anything the game compares.  Main thread only.
  */
 #ifndef LOVELOCK_HOST_TEXT_H
 #define LOVELOCK_HOST_TEXT_H
@@ -14,9 +18,32 @@
 extern "C" {
 #endif
 
-/* UTF-8.  The result stays valid for the life of the process when english is
- * a string literal.  Never pass user data as either argument. */
+/* UTF-8.  The result stays valid for the life of the process, also after a
+ * change of language, when english is a string literal.  Never pass user data as
+ * either argument. */
 const char *host_text(const char *key, const char *english);
+
+/* "auto" (the system's language), "en" or the code of a catalog.  Works at once:
+ * the pages ask for their text each time they are drawn. */
+void host_text_set_language(const char *setting);
+const char *host_text_language(void);           /* code in use */
+
+/* Use a catalog file for this run, whatever the setting says.  Returns the number
+ * of texts, or -1 if it cannot be read.  SIMEARTH_LANGUAGE_FILE does the same, so
+ * translators can try their work without a build. */
+int host_text_load(const char *path);
+
+/* Code of the system's language, "en" if unknown.  Headless runs get "en", so
+ * tests do not depend on the computer; SIMEARTH_SYSTEM_LANGUAGE replaces it. */
+void host_text_system_language(char *out, size_t outsz);
+
+/* Whether a translation has the same printf conversions, in the same order, and
+ * the same {names}.  host_text() shows English instead of one that does not. */
+int host_text_compatible(const char *english, const char *translation);
+
+/* An English text shown since the last call because the language in use has no
+ * translation, or NULL.  For tests. */
+const char *host_text_missing(void);
 
 /* Inline message for f->note; "" when there is nothing to report. */
 const char *host_text_field_note(const HwTextField *f);

@@ -5855,15 +5855,23 @@ static int host_ui_resolve_rel(const char *text, char *out, size_t outsz)
     return 0;
 }
 
+/* A translation in the system code page, for messages with paths in it.  Valid
+ * until the next call. */
+static const char *native_text(const char *text)
+{
+    static char out[600];
+    return host_path_to_native(text, out, sizeof out) ? out : text;
+}
+
 static int host_resolve_checked(const char *text, const char *what,
                                 char resolved[1200], char *err, size_t errsz)
 {
     if (strlen(text) >= 1024) {
-        snprintf(err, errsz, "%s path too long", what);
+        snprintf(err, errsz, host_text("settings.error.path_long", "%s path too long"), what);
         return -1;
     }
     if (host_ui_resolve_rel(text, resolved, 1200) != 0) {
-        snprintf(err, errsz, "invalid %s path", what);
+        snprintf(err, errsz, host_text("settings.error.path", "invalid %s path"), what);
         return -1;
     }
     return 0;
@@ -5906,20 +5914,20 @@ int host_validate_game_dir(const char *text, char *err, size_t errsz)
         if (host_find_file_ci(host_builtin_game_dir(), "SIMEARTH.EXE", found,
                               sizeof found) == 0)
             return 0;
-        snprintf(err, errsz, "the game cannot start without it");
+        snprintf(err, errsz, host_text("settings.error.needed", "the game cannot start without it"));
         return -1;
     }
     if (!*text) return 0;       /* clears the prefs key */
-    if (host_resolve_checked(text, "game directory", resolved, err, errsz) != 0)
+    if (host_resolve_checked(text, host_text("settings.path.game", "game directory"), resolved, err, errsz) != 0)
         return -1;
     if (host_find_file_ci(resolved, "SIMEARTH.EXE", found, sizeof found) != 0) {
-        snprintf(err, errsz, "no SIMEARTH.EXE in that directory");
+        snprintf(err, errsz, host_text("settings.error.no_exe", "no SIMEARTH.EXE in that directory"));
         return -1;
     }
     host_next_dir(HOST_UI_SET_SAVE_DIR, "", saves);
     if (g_host_ui.s[HOST_UI_SET_SAVE_DIR].source != HOST_UI_SRC_DEFAULT && saves[0] &&
         host_dir_in_game(saves, resolved) > 0) {
-        snprintf(err, errsz, "your save folder is in there; change Save folder first");
+        snprintf(err, errsz, host_text("settings.error.saves_inside", "your save folder is in there; change Save folder first"));
         return -1;
     }
     return 0;
@@ -5929,23 +5937,23 @@ int host_validate_save_dir(const char *text, char *err, size_t errsz)
 {
     char resolved[1200], game[1200];
     if (!text) {        /* a reset; the planets would seem to be gone */
-        snprintf(err, errsz, "it has your planets");
+        snprintf(err, errsz, host_text("settings.error.planets", "it has your planets"));
         return -1;
     }
     host_next_dir(HOST_UI_SET_GAME_DIR, sim_runtime_game_dir(), game);
     if (!*text) {       /* the folder Lovelock is started in */
         if (!host_dir_in_game(g_restart_cwd[0] ? g_restart_cwd : ".", game)) return 0;
-        snprintf(err, errsz, "needed, because Lovelock starts in the game folder");
+        snprintf(err, errsz, host_text("settings.error.needed_here", "needed, because Lovelock starts in the game folder"));
         return -1;
     }
-    if (host_resolve_checked(text, "save folder", resolved, err, errsz) != 0)
+    if (host_resolve_checked(text, host_text("settings.path.saves", "save folder"), resolved, err, errsz) != 0)
         return -1;
     if (host_dir_in_game(resolved, game) > 0) {
-        snprintf(err, errsz, "use a folder outside the game folder");
+        snprintf(err, errsz, host_text("settings.error.outside", "use a folder outside the game folder"));
         return -1;
     }
     if (!host_dir_writable(resolved)) {
-        snprintf(err, errsz, "cannot write to that folder");
+        snprintf(err, errsz, host_text("settings.error.folder", "cannot write to that folder"));
         return -1;
     }
     return 0;
@@ -5955,11 +5963,11 @@ int host_validate_exe(const char *text, char *err, size_t errsz)
 {
     char resolved[1200];
     if (!text || !*text) return 0;      /* automatic */
-    if (host_resolve_checked(text, "executable", resolved, err, errsz) != 0)
+    if (host_resolve_checked(text, host_text("settings.path.exe", "executable"), resolved, err, errsz) != 0)
         return -1;
     FILE *f = fopen(resolved, "rb");
     if (!f) {
-        snprintf(err, errsz, "cannot read executable file");
+        snprintf(err, errsz, host_text("settings.error.exe", "cannot read executable file"));
         return -1;
     }
     fclose(f);
@@ -5971,12 +5979,13 @@ int host_validate_keymap(const char *text, char *err, size_t errsz)
     char resolved[1200], why[256];
     struct KeyMap km;
     if (!text || !*text) return 0;      /* none */
-    if (host_resolve_checked(text, "keymap", resolved, err, errsz) != 0)
+    if (host_resolve_checked(text, host_text("settings.path.keymap", "keymap"), resolved, err, errsz) != 0)
         return -1;
     keymap_init(&km);
     why[0] = '\0';
     if (keymap_load_file(resolved, &km, why, sizeof why) != 0) {
-        snprintf(err, errsz, "%s", why[0] ? why : "invalid keymap file");
+        snprintf(err, errsz, "%s", why[0] ? why :
+                 host_text("settings.error.keymap", "invalid keymap file"));
         return -1;
     }
     return 0;
@@ -5986,7 +5995,7 @@ int host_validate_enhance(const char *text, char *err, size_t errsz)
 {
     if (!text) return 0;
     if (strlen(text) >= host_setting(HOST_UI_SET_ENHANCE)->max_text) {
-        snprintf(err, errsz, "enhancement list too long");
+        snprintf(err, errsz, host_text("settings.error.enhance", "enhancement list too long"));
         return -1;
     }
     if (enhancements_check_spec(text) != 0) {
@@ -6293,6 +6302,22 @@ int host_apply_screenshot_format(const HostSettingValue *v, char *err,
     (void)err;
     (void)errsz;
     g_host_screenshot_format = (ScreenshotFormat)v->i;
+    return 0;
+}
+
+static void ui_language_update(int choice)
+{
+    host_text_set_language(host_setting(HOST_UI_SET_LANGUAGE)->choices[choice].name);
+    if (strcmp(host_text_language(), "en") && trace_enabled())
+        trace_log("[HOST] language=%s\n", host_text_language());
+}
+
+int host_apply_language(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    ui_language_update(v->i);
+    host_pages_invalidate(host_ui_pages(&g_host_ui));
     return 0;
 }
 
@@ -6967,7 +6992,7 @@ static void record_guest_exit(const char *game_dir)
     if (host_find_file_ci(".", "SIMEARTH.CFG", path, sizeof path) != 0 &&
         host_find_file_ci(game_dir, "SIMEARTH.CFG", path, sizeof path) != 0)
         snprintf(path, sizeof path, "%s/SIMEARTH.CFG", game_dir);
-    host_error_report_native(code, path, "SimEarth stopped: %s", line);
+    host_error_report_native(code, path, native_text(host_text("error.cause.stopped", "SimEarth stopped: %s")), line);
     if (!preboot_available()) return;
 #ifdef SIMEARTH_USE_SDL2
     if (g_sdl_win) SDL_HideWindow(g_sdl_win);
@@ -7348,12 +7373,12 @@ static int data_dir_prepare(char data_dir[1024])
 {
     char data_abs[1024], logs_dir[1100];
     if (host_make_abs(data_dir, data_abs, sizeof data_abs) != 0) {
-        host_error_print_native(HOST_ERR_DATA_DIR, data_dir, "cannot resolve --data-dir '%s'\n", data_dir);
+        host_error_print_native(HOST_ERR_DATA_DIR, data_dir, native_text(host_text("error.cause.data_dir", "cannot resolve --data-dir '%s'\n")), data_dir);
         return -1;
     }
     snprintf(data_dir, 1024, "%s", data_abs);
     if (host_mkdir_p(data_dir) != 0) {
-        host_error_print_native(HOST_ERR_DATA_DIR, data_dir, "cannot create data directory '%s'\n", data_dir);
+        host_error_print_native(HOST_ERR_DATA_DIR, data_dir, native_text(host_text("error.cause.data_dir_create", "cannot create data directory '%s'\n")), data_dir);
         return -1;
     }
     snprintf(logs_dir, sizeof logs_dir, "%s/logs", data_dir);
@@ -7464,6 +7489,7 @@ int main(int argc, char **argv)
         }
     }
 #endif
+    host_text_set_language("auto");     /* until the settings are read */
     if (cli.data_dir_set) {
         if (!cli.data_dir[0]) {
             fprintf(stderr, "--data-dir requires a directory argument\n");
@@ -7477,7 +7503,8 @@ int main(int argc, char **argv)
         if (!env_data || !*env_data) env_data = getenv("LOVELOCK_DATA");
         if (env_data && *env_data) {
             if (strlen(env_data) >= sizeof data_dir) {
-                host_error_print_native(HOST_ERR_DATA_DIR, NULL, "data directory path is too long\n");
+                host_error_print_native(HOST_ERR_DATA_DIR, NULL, "%s\n",
+                    native_text(host_text("error.cause.data_dir_long", "data directory path is too long")));
                 return startup_error(2);
             }
             snprintf(data_dir, sizeof data_dir, "%s", env_data);
@@ -7565,6 +7592,7 @@ int main(int argc, char **argv)
     }
     if (host_settings_export_env(hs) != 0) return 2;
     const HostSettingValue *val = hs->value;
+    ui_language_update(val[HOST_UI_SET_LANGUAGE].i);
 
     const char *game_dir = val[HOST_UI_SET_GAME_DIR].text;
     if (val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_DEFAULT) {
@@ -7587,13 +7615,14 @@ int main(int argc, char **argv)
     }
     if (!game_dir || !*game_dir) {
         host_error_print_native(HOST_ERR_GAME_EXE_MISSING, NULL,
+                         "%s\n", native_text(host_text("error.cause.no_game_dir",
                          "no game folder is set; use --game-dir <dir>, SIMEARTH_DIR or "
-                         "game_dir in the host prefs file\n");
+                         "game_dir in the host prefs file")));
         return startup_error(1);
     }
     char game_dir_abs[1024];
     if (host_make_abs(game_dir, game_dir_abs, sizeof game_dir_abs) != 0) {
-        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, game_dir, "cannot resolve game directory '%s'\n", game_dir);
+        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, game_dir, native_text(host_text("error.cause.game_dir", "cannot resolve game directory '%s'\n")), game_dir);
         return startup_error(2);
     }
 #ifndef __WIIU__
@@ -7621,9 +7650,10 @@ int main(int argc, char **argv)
             if (rc == 0) return 0;
             if (rc < 0) {
                 host_error_print_native(HOST_ERR_DISPLAY, NULL,
+                    "%s\n", native_text(host_text("error.cause.in_game_dir",
                     "Lovelock was started in the game folder, where nothing is saved, and "
                     "could not ask for a save folder; use --data-dir <dir> or save_dir in "
-                    "the host prefs file\n");
+                    "the host prefs file")));
                 return startup_error(2);
             }
         }
@@ -7649,12 +7679,14 @@ int main(int argc, char **argv)
             char used[HOST_PATH_MAX];
             host_error_to_utf8(data_dir, used, sizeof used);
             snprintf(save_notice, sizeof save_notice,
+                     host_text("error.cause.save_folder_safe",
                      "the save folder '%s' cannot be used: %s.  Until you close the "
-                     "game, planets are saved in '%s'", saved, why, used);
+                     "game, planets are saved in '%s'"), saved, why, used);
             fprintf(stderr, "safe mode: %s\n", save_notice);
         } else if (why) {
             host_error_print(HOST_ERR_SAVE_FOLDER, saved,
-                             "the save folder '%s' cannot be used: %s\n", saved, why);
+                             host_text("error.cause.save_folder",
+                             "the save folder '%s' cannot be used: %s\n"), saved, why);
             return startup_error(2);
         }
         if (data_dir_prepare(data_dir) != 0) return startup_error(2);
@@ -7685,7 +7717,9 @@ int main(int argc, char **argv)
         if (keymap_load_file(keymap_path, &g_host_keymap,
                              km_err, sizeof km_err) != 0) {
             host_error_print_native(HOST_ERR_KEYMAP, keymap_path, "error: %s\n",
-                             km_err[0] ? km_err : "invalid keymap file");
+                             km_err[0] ? km_err :
+                             native_text(host_text("settings.error.keymap",
+                                                   "invalid keymap file")));
             return startup_error(2);
         }
     }
@@ -7762,7 +7796,7 @@ int main(int argc, char **argv)
     char exe_arg_abs[1024];
     if (exe_arg) {
         if (host_make_abs(exe_arg, exe_arg_abs, sizeof exe_arg_abs) != 0) {
-            host_error_print_native(HOST_ERR_GAME_EXE_MISSING, exe_arg, "cannot resolve executable path '%s'\n", exe_arg);
+            host_error_print_native(HOST_ERR_GAME_EXE_MISSING, exe_arg, native_text(host_text("error.cause.exe", "cannot resolve executable path '%s'\n")), exe_arg);
             return startup_error(2);
         }
         exe_arg = exe_arg_abs;
@@ -7787,7 +7821,8 @@ int main(int argc, char **argv)
         }
     }
     if (path_n < 0 || (size_t)path_n >= sizeof exe_path) {
-        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, NULL, "game directory or executable path is too long (max %u chars)\n",
+        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, NULL, native_text(host_text("error.cause.path_long",
+                "game directory or executable path is too long (max %u chars)\n")),
                 (unsigned)(sizeof exe_path - 1));
         return startup_error(2);
     }
@@ -7796,11 +7831,11 @@ int main(int argc, char **argv)
     if (!host_path_from_native(game_dir, game_dir_utf8, sizeof game_dir_utf8) ||
         !host_path_from_native(exe_path, exe_utf8, sizeof exe_utf8)) {
         host_error_print_native(HOST_ERR_GAME_EXE_MISSING, game_dir,
-                         "cannot use the game directory '%s'\n", game_dir);
+                         native_text(host_text("error.cause.game_dir_use", "cannot use the game directory '%s'\n")), game_dir);
         return startup_error(2);
     }
     if (data_dir_set && host_chdir(data_dir) != 0) {
-        host_error_print_native(HOST_ERR_DATA_DIR, data_dir, "cannot enter data directory '%s'\n", data_dir);
+        host_error_print_native(HOST_ERR_DATA_DIR, data_dir, native_text(host_text("error.cause.data_dir_enter", "cannot enter data directory '%s'\n")), data_dir);
         return startup_error(2);
     }
 #ifdef __WIIU__

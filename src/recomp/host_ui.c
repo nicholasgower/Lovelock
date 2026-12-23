@@ -301,7 +301,7 @@ static int ui_apply_live(HostUi *ui, HostUiSettingId id,
     HostSettingValue v = { st->i, st->text, HOST_UI_SRC_PREFS };
     err[0] = '\0';
     if (host_setting_apply(s, &v, err, errsz) != 0) {
-        if (!err[0]) snprintf(err, errsz, "apply failed");
+        if (!err[0]) snprintf(err, errsz, host_text("settings.error.apply", "apply failed"));
         ui_log(ui, "[UI] error id=%s apply failed: %s", s->key, err);
         return -1;
     }
@@ -328,7 +328,7 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     char err[256];
     err[0] = '\0';
     if (desc->validate && desc->validate(persist, err, sizeof err) != 0) {
-        if (!err[0]) snprintf(err, sizeof err, "invalid value");
+        if (!err[0]) snprintf(err, sizeof err, host_text("settings.error.value", "invalid value"));
         ui_status(ui, 1, "%s: %s", ui_label(desc), err);
         ui_log(ui, "[UI] error id=%s value=%s: %s", desc->key, persist, err);
         return -1;
@@ -371,7 +371,7 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
                                      desc->key, own ? volumes : persist,
                                err, sizeof err);
     if (wrc != 0) {
-        if (!err[0]) snprintf(err, sizeof err, "cannot update prefs");
+        if (!err[0]) snprintf(err, sizeof err, host_text("settings.error.prefs", "cannot update prefs"));
         ui_status(ui, 1, "%s: %s", ui_label(desc), err);
         ui_log(ui, "[UI] error id=%s value=%s: %s", desc->key, persist, err);
         return -1;
@@ -700,7 +700,7 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
      * back, so a reset in safe mode has only the live part to do. */
     int no_file = !ui->host.prefs_path || !*ui->host.prefs_path;
     if (no_file && !ui->safe_mode) {
-        snprintf(err, errsz, "no host prefs file configured");
+        snprintf(err, errsz, host_text("settings.error.no_prefs", "no host prefs file configured"));
         return -1;
     }
     if ((s->validate && s->validate(NULL, err, errsz) != 0) ||
@@ -1514,20 +1514,27 @@ static void ui_build_help(const HostUi *ui, int row, char *out, size_t outsz)
     char def_text[256];
     ui_default_state(row, &def);
     ui_value_text(row, &def, def_text, sizeof def_text);
-    snprintf(out, outsz, "%s\n%s  %s%s.  %s", help,
-             ui->s[row].session ?
+    const char *source = ui->s[row].session ?
              host_text("settings.source.session", "This session only.") :
              ui->s[row].source == HOST_UI_SRC_PREFS ?
              host_text("settings.source.prefs", "From your settings file.") :
-             host_text("settings.source.default", "Using the default."),
-             host_text("settings.default_is", "Default: "), def_text,
-             ui->safe_mode && s->restart_required ?
+             host_text("settings.source.default", "Using the default.");
+    const char *when = ui->safe_mode && s->restart_required ?
              host_text("settings.when.safe", "Fixed in safe mode.") :
              !s->restart_required ?
              host_text("settings.when.live", "Changes apply at once.") :
              ui->s[row].pending_restart ?
              host_text("settings.when.pending", "Waiting for Restart game.") :
-             host_text("settings.when.restart", "Needs Restart game."));
+             host_text("settings.when.restart", "Needs Restart game.");
+    char state[512];
+    snprintf(state, sizeof state, "%s%s.  %s",
+             host_text("settings.default_is", "Default: "), def_text, when);
+    /* A long translation: the default shows by itself that it is in use. */
+    if (ui->s[row].source == HOST_UI_SRC_DEFAULT && !ui->s[row].session &&
+        hw_text_cols(source) + 2 + hw_text_cols(state) > 68)       /* one line */
+        snprintf(out, outsz, "%s\n%s", help, state);
+    else
+        snprintf(out, outsz, "%s\n%s  %s", help, source, state);
     if (row == HOST_UI_SET_MUTE && ui_silent_source(ui)) {
         size_t n = strlen(out);
         snprintf(out + n, outsz - n, "\n%s", ui_silent_text(ui_silent_source(ui)));
@@ -1725,12 +1732,12 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
     }
 
     char hint[160], keys[80];
-    snprintf(hint, sizeof hint,
-             ui_compact(c->view) ?
-             host_text("settings.hint.short", "Tab tabs  Left/Right change  %s") :
-             host_text("settings.hint", "Tab next tab  Up/Down select  "
-                                        "Left/Right change  %s close"),
-             ui_close_keys(ui, "/", keys, sizeof keys));
+    ui_close_keys(ui, "/", keys, sizeof keys);
+    snprintf(hint, sizeof hint, host_text("settings.hint", "Tab next tab  "
+             "Up/Down select  Left/Right change  %s close"), keys);
+    if (hw_text_cols(hint) > foot_cols)
+        snprintf(hint, sizeof hint, host_text("settings.hint.short",
+                 "Tab tabs  Left/Right change  %s"), keys);
     const char *foot = ui->status[0] && !in_help ? ui->status : hint;
     hw_text(c, lo.footer.x, lo.footer.y, lo.font, foot,
             foot_cols, hw_color(c, in_help ? HW_COL_TEXT_MUTED : foot_col));

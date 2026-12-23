@@ -105,7 +105,12 @@ static void layout(HwView v, Layout *lo)
     area.h = n.y - 4 - area.y;
     HwRect left = area, right = area;
     if (both) {
-        left.w = 28 * HW_FONT_W;
+        int cols = 25;                      /* the longest title */
+        for (int i = 0; i < g.row_n; i++) {
+            int n = g.rows[i] < 0 ? 0 : hw_text_cols(host_reference_title(g.rows[i]));
+            if (n > cols) cols = n;
+        }
+        left.w = ((cols < 36 ? cols : 36) + 3) * HW_FONT_W;
         right.x += left.w + 8;
         right.w -= left.w + 8;
     }

@@ -14,6 +14,7 @@
 #include "contrast.h"
 #include "host_test.h"
 #include "recomp/host/host_pages.h"
+#include "recomp/host/host_text.h"
 #include <stdlib.h>
 
 #define LA_MAX 600
@@ -152,7 +153,11 @@ static void layout_check(HostPages *p, const char *what)
     int x = p->last_x, y = p->last_y;
     int w = p->client_w, h = p->client_h, modal = host_pages_modal_open(p);
     HwSurface s = { 0 };
-    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+    /* The pseudo language is a third longer.  That must fit a normal window; for
+     * smaller views the texts are as long as fits. */
+    const char *only = getenv("LOVELOCK_LAYOUT_ONLY");
+    size_t looks = only && !strcmp(only, "normal") ? 1 : sizeof c / sizeof c[0];
+    for (size_t i = 0; i < looks; i++) {
         memset(&la, 0, sizeof la);
         host_pages_set_theme(p, hw_theme(c[i].high, c[i].large));
         host_pages_set_client(p, c[i].w, c[i].h);
@@ -182,6 +187,9 @@ static void layout_check(HostPages *p, const char *what)
             }
         }
     }
+    /* In another language, the catalog has every text of the page. */
+    const char *missing = host_text_missing();
+    CHECKF(!missing, "%s: not in the catalog: \"%s\"", what, missing ? missing : "");
     host_pages_set_theme(p, theme);
     host_pages_set_client(p, w, h);
     p->last_x = x;

@@ -431,6 +431,9 @@ int hw_glyph_index(uint32_t cp)
     if (cp == 0x00B7) return 0xFA;      /* keymap.h folds it to '*' */
     for (int i = 1; i < 32; i++)
         if (g_cp437_low[i] == cp) return i;
+    if (cp == 0x00E3) return 'a';       /* the keymap has only their capitals */
+    if (cp == 0x00F5) return 'o';
+    if (cp == 0x00D7) return 'x';
     /* Exact CP437, then the closest base letter for the rest of Latin-1. */
     uint8_t dos = keymap_unicode_to_dos(cp);
     return dos && dos != '?' ? dos : HW_GLYPH_MISSING;
@@ -494,6 +497,11 @@ int hw_text_wrap_count(const char *utf8, int max_cols)
     HwLine line;
     while (hw_text_next_line(&utf8, max_cols, &line)) n++;
     return n;
+}
+
+const char *hw_text_pick(const char *text, const char *shorter, int cols)
+{
+    return hw_text_cols(text) <= cols ? text : shorter;
 }
 
 static void hw_glyph(HwCtx *c, int x, int y, HwFont font, int glyph,

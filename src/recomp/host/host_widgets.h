@@ -248,6 +248,8 @@ size_t hw_cp437_to_utf8(const char *cp437, char *out, size_t cap);
 int hw_glyph_index(uint32_t cp);
 
 int hw_text_cols(const char *utf8);     /* up to the terminator */
+/* text, or shorter if it does not fit; translations differ in length. */
+const char *hw_text_pick(const char *text, const char *shorter, int cols);
 
 /* One wrapped line: a byte range of the source text. */
 typedef struct HwLine { const char *start; size_t bytes; int cols; } HwLine;

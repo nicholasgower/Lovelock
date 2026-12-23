@@ -56,6 +56,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_SCREENSHOT_FORMAT,
     HOST_UI_SET_UI_CONTRAST,
     HOST_UI_SET_UI_TEXT_SIZE,
+    HOST_UI_SET_LANGUAGE,
     HOST_UI_SET_GAME_DIR,
     HOST_UI_SET_EXE,
     HOST_UI_SET_MOUSE_WHEEL,
@@ -192,6 +193,7 @@ struct HostSetting {
     X(host_apply_screenshot_format) \
     X(host_apply_ui_contrast) \
     X(host_apply_ui_text_size) \
+    X(host_apply_language) \
     X(host_apply_mouse_wheel) \
     X(host_apply_map_inspector) \
     X(host_apply_device_volumes) \

@@ -48,6 +48,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
+import host_text_catalog  # noqa: E402
 import overlay_rows  # noqa: E402
 import symbol_metadata  # noqa: E402
 import test_clock  # noqa: E402
@@ -160,8 +161,9 @@ def host_action_ids() -> list[str]:
     return ids
 
 
-def run_test(exe: Path) -> bool:
-    run_dir = BASE / "run" / exe.stem
+def run_test(exe: Path, catalog: Path | None = None) -> bool:
+    """Run one test program.  With a catalog only the layout checks count."""
+    run_dir = BASE / "run" / (exe.stem + (f"_{catalog.stem}" if catalog else ""))
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     env = os.environ.copy()
@@ -169,13 +171,17 @@ def run_test(exe: Path) -> bool:
         if k.upper().startswith("SIMEARTH_") or k.upper().startswith("SDL_"):
             env.pop(k, None)
     env["LOVELOCK_ACTION_IDS"] = " ".join(host_action_ids())
+    if catalog:
+        env["SIMEARTH_LANGUAGE_FILE"] = str(catalog)
+        env["LOVELOCK_LAYOUT_ONLY"] = "normal" if catalog.stem == "pseudo" else "all"
     p = subprocess.run([str(exe)], cwd=str(run_dir), env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     text = decode(p.stdout)
-    if text.strip():
+    if text.strip() and (not catalog or p.returncode):
         print(text, end="" if text.endswith("\n") else "\n")
     if p.returncode != 0:
-        print(f"{exe.stem} failed (exit {p.returncode})", file=sys.stderr)
+        print(f"{exe.stem} failed (exit {p.returncode}{f', {catalog.stem}' if catalog else ''})",
+              file=sys.stderr)
     return p.returncode == 0
 
 
@@ -204,13 +210,19 @@ def run_c_selftests(compiler: str, only: str | None, verbose: bool) -> bool:
     for page in unaudited_pages():
         print(f"{page}: no test calls layout_check() for this page", file=sys.stderr)
         ok = False
+    BASE.mkdir(parents=True, exist_ok=True)
+    catalogs = [BASE / "pseudo.txt", *sorted(host_text_catalog.LANG.glob("*.txt"))]
+    host_text_catalog.write_pseudo(catalogs[0])
     for test in tests:
         exe = compile_test(test, compiler, verbose)
         if exe is None:
             print(f"host_ui_test: {test.name} did not compile", file=sys.stderr)
             ok = False
-        elif not run_test(exe):
-            ok = False
+        else:
+            ok = run_test(exe) and ok
+            if "layout_check(" in test.read_text(encoding="utf-8"):
+                for catalog in catalogs:
+                    ok = run_test(exe, catalog) and ok
     return ok
 
 

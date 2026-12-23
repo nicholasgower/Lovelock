@@ -2,6 +2,7 @@
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
+#include "host_text.h"
 #include "save_backup.h"
 #include "save_paths.h"
 #include "save_sync.h"
@@ -85,18 +86,18 @@ int save_backup_make(const char *src, const char *game_dir,
     int64_t utc;
     uint64_t size = 0;
     if (!save_dir_path(SAVE_DIR_BACKUPS, dir, sizeof dir)) {
-        snprintf(err, err_n, "the backup folder's path is too long");
+        snprintf(err, err_n, host_text("backup.path_long", "the backup folder's path is too long"));
         return 0;
     }
     char reason[HOST_PATH_MAX + 200];
     FILE *in = host_fopen_wait(src, "rb");
     if (!in) {
         save_read_problem(src, errno, reason, sizeof reason);
-        snprintf(err, err_n, "cannot read it: %s", reason);
+        snprintf(err, err_n, host_text("backup.read", "cannot read it: %s"), reason);
         return 0;
     }
     if (!save_dir_prepare(dir, game_dir, why, sizeof why)) {
-        snprintf(err, err_n, "cannot use '%s': %s", dir, why);
+        snprintf(err, err_n, host_text("backup.use", "cannot use '%s': %s"), dir, why);
         fclose(in);
         return 0;
     }
@@ -128,9 +129,9 @@ int save_backup_make(const char *src, const char *game_dir,
         if (out) (void)host_remove(temp);
         if (unread) {
             save_read_problem(src, e, reason, sizeof reason);
-            snprintf(err, err_n, "cannot read it: %s", reason);
+            snprintf(err, err_n, host_text("backup.read", "cannot read it: %s"), reason);
         } else {
-            snprintf(err, err_n, "cannot write to '%s' (%s)", dir, strerror(e));
+            snprintf(err, err_n, host_text("backup.write", "cannot write to '%s' (%s)"), dir, strerror(e));
         }
         return 0;
     }
