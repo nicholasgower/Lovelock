@@ -3240,6 +3240,7 @@ static void ui_soft_snapshot(const char *name)
     if (rgb && px) {
         HostPresentView v = ui_present_view(cw, ch, g_ui_headless_full);
         video_render_rgb(g_cpu, g_ui_rgb);
+        host_present_colors(&g_present, &g_present_cfg, g_ui_rgb, g_ui_w, g_ui_h);
         host_present_compose(&g_present, &g_present_cfg, &v, g_ui_rgb, rgb);
         if (ui_overlay_update(cw, ch))
             hw_surface_composite_rgb24(&g_ovl_surface, rgb);
@@ -4229,6 +4230,7 @@ static void sdl_draw_frame(void)
     HostPresentImage img;
     SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
     HostPresentView v = ui_present_view(rw, rh, g_sdl_fullscreen);
+    host_present_colors(&g_present, &g_present_cfg, g_ui_rgb, g_ui_w, g_ui_h);
     if (host_present_rect(&g_present_cfg, &v, &r) &&
         (r.w != g_sdl_filter_w || r.h != g_sdl_filter_h))
         g_sdl_filter_failed = 0;
@@ -5694,6 +5696,7 @@ static void win32_compose(int cw, int chh, int fullscreen)
         FillRect(mdc, &full, (HBRUSH)GetStockObject(BLACK_BRUSH));
     }
     SetStretchBltMode(mdc, COLORONCOLOR);
+    host_present_colors(&g_present, &g_present_cfg, g_ui_rgb, g_ui_w, g_ui_h);
     if (host_present_filter(&g_present, &g_present_cfg, &v, g_ui_rgb, &img)) {
         bmi.bmiHeader.biWidth = r.w;
         bmi.bmiHeader.biHeight = -r.h;
@@ -6562,7 +6565,7 @@ int host_apply_guide_seen(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
-#define HOST_APPLY_MIXER(name, call) \
+#define HOST_APPLY(name, call) \
     int host_apply_##name(const HostSettingValue *v, char *err, size_t errsz) \
     { \
         (void)err; \
@@ -6570,15 +6573,22 @@ int host_apply_guide_seen(const HostSettingValue *v, char *err, size_t errsz)
         call; \
         return 0; \
     }
-HOST_APPLY_MIXER(gain_speaker, audio_set_source_gain(AUDIO_SRC_SPEAKER, v->i))
-HOST_APPLY_MIXER(gain_adlib, audio_set_source_gain(AUDIO_SRC_OPL2, v->i))
-HOST_APPLY_MIXER(gain_covox, audio_set_source_gain(AUDIO_SRC_AY, v->i))
-HOST_APPLY_MIXER(gain_tandy, audio_set_source_gain(AUDIO_SRC_TANDY, v->i))
-HOST_APPLY_MIXER(balance, audio_set_balance(v->i))
-HOST_APPLY_MIXER(mono, audio_set_mono(v->i))
-HOST_APPLY_MIXER(limiter, audio_set_limiter(v->i))
-HOST_APPLY_MIXER(speaker_tone, audio_set_speaker_tone(v->i))
-HOST_APPLY_MIXER(speaker_cutoff, audio_set_speaker_cutoff(v->i))
+HOST_APPLY(gain_speaker, audio_set_source_gain(AUDIO_SRC_SPEAKER, v->i))
+HOST_APPLY(gain_adlib, audio_set_source_gain(AUDIO_SRC_OPL2, v->i))
+HOST_APPLY(gain_covox, audio_set_source_gain(AUDIO_SRC_AY, v->i))
+HOST_APPLY(gain_tandy, audio_set_source_gain(AUDIO_SRC_TANDY, v->i))
+HOST_APPLY(balance, audio_set_balance(v->i))
+HOST_APPLY(mono, audio_set_mono(v->i))
+HOST_APPLY(limiter, audio_set_limiter(v->i))
+HOST_APPLY(speaker_tone, audio_set_speaker_tone(v->i))
+HOST_APPLY(speaker_cutoff, audio_set_speaker_cutoff(v->i))
+HOST_APPLY(crt_scanlines, g_present_cfg.scanlines = v->i)
+HOST_APPLY(crt_mask, g_present_cfg.mask = v->i)
+HOST_APPLY(crt_softness, g_present_cfg.softness = v->i)
+HOST_APPLY(crt_curvature, g_present_cfg.curvature = v->i)
+HOST_APPLY(crt_vignette, g_present_cfg.vignette = v->i)
+HOST_APPLY(brightness, g_present_cfg.brightness = v->i)
+HOST_APPLY(gamma, g_present_cfg.gamma = v->i)
 
 int host_apply_screenshot_format(const HostSettingValue *v, char *err,
                                  size_t errsz)
@@ -6794,6 +6804,13 @@ static const HostUiSettingId g_display_reset[] = {
     HOST_UI_SET_DISPLAY_FILTER,
     HOST_UI_SET_DISPLAY_ASPECT,
     HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_CRT_SCANLINES,
+    HOST_UI_SET_CRT_MASK,
+    HOST_UI_SET_CRT_SOFTNESS,
+    HOST_UI_SET_CRT_CURVATURE,
+    HOST_UI_SET_CRT_VIGNETTE,
+    HOST_UI_SET_BRIGHTNESS,
+    HOST_UI_SET_GAMMA,
     HOST_UI_SET_WINDOW_STATE,
 };
 #define DISPLAY_RESET_N (sizeof g_display_reset / sizeof g_display_reset[0])
@@ -8035,6 +8052,13 @@ int main(int argc, char **argv)
     g_present_cfg.filter = (HostFilter)val[HOST_UI_SET_DISPLAY_FILTER].i;
     g_present_cfg.aspect = (HostAspect)val[HOST_UI_SET_DISPLAY_ASPECT].i;
     g_present_cfg.fit = (HostFit)val[HOST_UI_SET_DISPLAY_SCALING].i;
+    g_present_cfg.scanlines = val[HOST_UI_SET_CRT_SCANLINES].i;
+    g_present_cfg.mask = val[HOST_UI_SET_CRT_MASK].i;
+    g_present_cfg.softness = val[HOST_UI_SET_CRT_SOFTNESS].i;
+    g_present_cfg.curvature = val[HOST_UI_SET_CRT_CURVATURE].i;
+    g_present_cfg.vignette = val[HOST_UI_SET_CRT_VIGNETTE].i;
+    g_present_cfg.brightness = val[HOST_UI_SET_BRIGHTNESS].i;
+    g_present_cfg.gamma = val[HOST_UI_SET_GAMMA].i;
 #endif
     guest_wheel_set_enabled(val[HOST_UI_SET_MOUSE_WHEEL].i);
     /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
@@ -8089,11 +8113,12 @@ int main(int argc, char **argv)
                       hs->prefs_problems);
         trace_log("[HOST] sound=%s\n", sound_name);
         for (int id = HOST_UI_SET_DISPLAY_FILTER;
-             id <= HOST_UI_SET_DISPLAY_SCALING; id++) {
+             id <= HOST_UI_SET_GAMMA; id++) {
             const HostSetting *s = host_setting(id);
+            char now[16];
             if (val[id].source != HOST_UI_SRC_DEFAULT)
                 trace_log("[HOST] %s=%s source=%s\n", s->key,
-                          s->choices[val[id].i].name,
+                          host_setting_format(s, val[id].i, NULL, now, sizeof now),
                           host_ui_source_name(val[id].source));
         }
         trace_log("[HOST] screenshot_format=%s source=%s\n",

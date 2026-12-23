@@ -137,8 +137,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .key = "display_filter", .label = "Filter",
         .help = DISPLAY_HELP(
                 "Nearest shows exact pixels.  Sharp evens out odd window "
-                "sizes.  CRT adds scanlines and a colour mask."),
-        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+                "sizes.  CRT looks like an old monitor; tune it below."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_ENUM,
         .def = "nearest", .choices = g_display_filter_choices,
         .env = "SIMEARTH_DISPLAY_FILTER",
         .cli_value = "--display-filter", .cli_needs = "a value",
@@ -188,6 +188,125 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# display_scaling = auto # auto | integer | fit\n"
         "\n",
         .apply = host_apply_display_scaling,
+    },
+    [HOST_UI_SET_CRT_SCANLINES] = {
+        .key = "crt_scanlines", .label = "Scanlines",
+        .help = DISPLAY_HELP(
+                "For the CRT filter: dark lines between the rows; 0 is off.  "
+                "Needs a picture at least twice the original size."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "40", .min = 0, .max = 100, .step = 5,
+        .env = "SIMEARTH_CRT_SCANLINES",
+        .cli_value = "--crt-scanlines", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --crt-scanlines 0..100  dark lines of the crt filter (default 40;\n"
+        "                          0 = off; env SIMEARTH_CRT_SCANLINES)\n",
+        .prefs_line =
+        "# crt_scanlines = 40     # 0..100, crt filter only\n",
+        .apply = host_apply_crt_scanlines,
+    },
+    [HOST_UI_SET_CRT_MASK] = {
+        .key = "crt_mask", .label = "Colour mask",
+        .help = DISPLAY_HELP(
+                "For the CRT filter: red, green and blue stripes; 0 is off.  "
+                "Needs a picture at least twice the original size."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "20", .min = 0, .max = 100, .step = 5,
+        .env = "SIMEARTH_CRT_MASK",
+        .cli_value = "--crt-mask", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --crt-mask 0..100       colour stripes of the crt filter (default 20;\n"
+        "                          0 = off; env SIMEARTH_CRT_MASK)\n",
+        .prefs_line =
+        "# crt_mask = 20          # 0..100, crt filter only\n",
+        .apply = host_apply_crt_mask,
+    },
+    [HOST_UI_SET_CRT_SOFTNESS] = {
+        .key = "crt_softness", .label = "Softness",
+        .help = DISPLAY_HELP(
+                "For the CRT filter: how much pixels blend into their neighbours.  0 "
+                "keeps hard edges."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "100", .min = 0, .max = 100, .step = 10,
+        .env = "SIMEARTH_CRT_SOFTNESS",
+        .cli_value = "--crt-softness", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --crt-softness 0..100   blended pixels of the crt filter (default 100;\n"
+        "                          0 = hard edges; env SIMEARTH_CRT_SOFTNESS)\n",
+        .prefs_line =
+        "# crt_softness = 100     # 0..100, crt filter only\n",
+        .apply = host_apply_crt_softness,
+    },
+    [HOST_UI_SET_CRT_CURVATURE] = {
+        .key = "crt_curvature", .label = "Curvature",
+        .help = DISPLAY_HELP(
+                "For the CRT filter: bend the picture like an old monitor.  The mouse "
+                "follows it.  0 is flat."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "0", .min = 0, .max = 100, .step = 10,
+        .env = "SIMEARTH_CRT_CURVATURE",
+        .cli_value = "--crt-curvature", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --crt-curvature 0..100  bent screen of the crt filter (default 0 = flat;\n"
+        "                          env SIMEARTH_CRT_CURVATURE)\n",
+        .prefs_line =
+        "# crt_curvature = 0      # 0..100, crt filter only\n",
+        .apply = host_apply_crt_curvature,
+    },
+    [HOST_UI_SET_CRT_VIGNETTE] = {
+        .key = "crt_vignette", .label = "Dark edges",
+        .help = DISPLAY_HELP(
+                "For the CRT filter: darken the picture towards its edges.  0 is off."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "0", .min = 0, .max = 100, .step = 10,
+        .env = "SIMEARTH_CRT_VIGNETTE",
+        .cli_value = "--crt-vignette", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --crt-vignette 0..100   darker edges of the crt filter (default 0 = off;\n"
+        "                          env SIMEARTH_CRT_VIGNETTE)\n",
+        .prefs_line =
+        "# crt_vignette = 0       # 0..100, crt filter only\n",
+        .apply = host_apply_crt_vignette,
+    },
+    [HOST_UI_SET_BRIGHTNESS] = {
+        .key = "brightness", .label = "Brightness",
+        .help = DISPLAY_HELP(
+                "Percent above or below normal, with every filter.  Screenshots keep "
+                "the original colours."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "0", .min = -50, .max = 50, .step = 5,
+        .env = "SIMEARTH_BRIGHTNESS",
+        .cli_value = "--brightness", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --brightness -50..50    percent above or below normal (default 0;\n"
+        "                          env SIMEARTH_BRIGHTNESS)\n",
+        .prefs_line =
+        "# brightness = 0         # -50..50 percent, any filter\n",
+        .apply = host_apply_brightness,
+    },
+    [HOST_UI_SET_GAMMA] = {
+        .key = "gamma", .label = "Gamma",
+        .help = DISPLAY_HELP(
+                "Above 0 lightens dark colours, below 0 darkens them; black and white "
+                "stay.  Works with every filter."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "0", .min = -50, .max = 100, .step = 10,
+        .env = "SIMEARTH_GAMMA",
+        .cli_value = "--gamma", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --gamma -50..100        lighten (+) or darken (-) middle tones\n"
+        "                          (default 0; env SIMEARTH_GAMMA)\n",
+        .prefs_line =
+        "# gamma = 0              # -50..100, any filter\n"
+        "\n",
+        .apply = host_apply_gamma,
     },
     [HOST_UI_SET_VOLUME] = {
         .key = "volume", .label = "Volume",
@@ -837,6 +956,7 @@ static const struct { const char *name, *label; } g_tabs[HOST_TAB_COUNT] = {
     [HOST_TAB_SAVES] = { "saves", "Saves" },
     [HOST_TAB_ENHANCEMENTS] = { "enhancements", "Enhancements" },
     [HOST_TAB_ADVANCED] = { "advanced", "Advanced" },
+    [HOST_TAB_PICTURE] = { "picture", "Picture" },
 };
 
 /* ---- --help and the generated prefs file --------------------------------- */
