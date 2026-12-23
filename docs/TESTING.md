@@ -768,7 +768,7 @@ tail targets outside a function's linear slice and jump-table switch arms
 outside `valid_addrs` to forced entries; `2812B`, `27DA7` and `0E086` are
 tracked in `analysis/lift_misses.txt`.  At that point re-lift gave 1,551
 functions (intermediate count; current `analysis/lift_report.txt` reports
-1,565 = 1,254 resident + 311 overlay, 21 chunks, 0 errors, 3 unresolved far
+1,566 = 1,255 resident + 311 overlay, 21 chunks, 0 errors, 2 unresolved far
 stubs) and the Globe path logs 0 misses.  Regression:
 `tools/playtest.py --only window_globe` (uses the new `window_globe` scenario)
 and `tools/real_window_smoke.py --only globe` (real mouse/OS window).
@@ -953,7 +953,7 @@ Host: WSL2 Ubuntu 24.04.5 (gcc 13.3.0, CMake 3.28.3, Ninja, libsdl2-dev
 2.30.0), WSLg active (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`, X0 socket,
 PulseAudio `RDP Sink`).  Sources were lifted on the Windows side into
 `src/recomp/gen` (1,387 functions, 0 errors at this workstream baseline;
-current lift totals are 1,565 functions/21 chunks/3 unresolved stubs in
+current lift totals are 1,566 functions/21 chunks/2 unresolved stubs in
 `analysis/lift_report.txt`).
 
 ```bash

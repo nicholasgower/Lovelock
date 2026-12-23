@@ -12,7 +12,7 @@ link here from other documents.
 
 | Item | Value | Source |
 |---|---|---|
-| Lifted functions | 1,565 (1,254 resident + 311 overlay) | `analysis/lift_report.txt` |
+| Lifted functions | 1,566 (1,255 resident + 311 overlay) | `analysis/lift_report.txt` |
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |

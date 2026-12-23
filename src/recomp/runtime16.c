@@ -3301,6 +3301,11 @@ static void dos_int21_impl(CPU *cpu)
         case 0x02:
             trace_log("[DOS] char out '%c'\n", (char)cpu->dl);
             break;
+        case 0x06:              /* the game only beeps with it, in text fields */
+            if (cpu->dl == 0xFF) trace_log("[DOS] unhandled INT 21h AH=06 input\n");
+            else trace_log("[DOS] char out %02X\n", cpu->dl);
+            cpu->al = cpu->dl == 0xFF ? 0 : cpu->dl;
+            break;
         case 0x09: {
             char buf[1024];
             read_dos_string(cpu, cpu->ds, cpu->dx, buf, sizeof buf);
