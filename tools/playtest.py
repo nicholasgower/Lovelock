@@ -3795,8 +3795,8 @@ def scenario_event_log(args, verbose):
     shown = [r.text.count('[HOST] osd "') for r in runs]
     c.note(f"toasts {shown}")
     c.need(shown[0] > 2 >= shown[2] > 0, f"toasts {shown}")
-    c.need([e["text"] for e in check_events(c, runs[2], False)] ==
-           [e["text"] for e in events], "reduced motion changes the log")
+    # The log is traced as it is written: nothing waits, with the same dates.
+    c.need(check_events(c, runs[2], False) == events, "reduced motion changes the log")
 
     # 5. The page, then a new planet in the same session.
     def page(t, *extra):

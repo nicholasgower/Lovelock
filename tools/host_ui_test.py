@@ -681,14 +681,15 @@ class BootSuite:
         self.check("mouse_wheel_live", fails)
 
         # Reduced motion: follows the system at start, then the setting, at once.
-        for name, still, first in (("still", "0", "on"), ("moving", "1", "off")):
+        for name, still, want in (
+                ("still", "0", ["on (system)", "off", "on (system)", "off"]),
+                ("moving", "1", ["on", "off"])):     # and nothing at start
             script = ("300:press:CTRL+F9;340:key:BACKTAB;" +
                       overlay_rows.downs("reduce_motion", 380) +
                       "500:key:RIGHT;540:key:RIGHT;580:key:RIGHT;620:key:LEFT;660:key:ESC")
             r = self.run("motion_" + name, g, prefs_body="# c\n", ui_script=script,
                          env_extra={"SIMEARTH_UI_OS_MOTION": still})
             got = re.findall(r"\[HOST\] reduced motion (.+)", r["text"])
-            want = [f"{first} (system)", "on", "off", f"{first} (system)", "off"]
             fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
             if [x.strip() for x in got] != want:
                 fails.append(f"{got}, expected {want}")

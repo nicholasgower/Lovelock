@@ -763,8 +763,9 @@ who are distracted or made unwell by moving things on screen.  When it is on:
 - the sound level meters on the Audio tab are not shown.  The volume meter also turns red
   when the sound is too loud and distorts, so that warning is missing too;
 - short messages in the status line stay for at least 4 seconds;
-- new events there ([event log](EVENT_LOG.md)) and "Autosaved" come at least 30 seconds
-  apart.  All events are still in the log.  Errors show at once.
+- if new events are shown there ([event log](EVENT_LOG.md)), they come at least 30 seconds
+  apart, and only the newest of those that waited is shown.  The log itself still lists
+  every event at once.  Errors, questions and other messages never wait for this.
 
 `auto`, the default, follows the system when Lovelock starts and when the setting is
 changed:
@@ -775,6 +776,9 @@ changed:
 | KDE Plasma | Animation speed at "Instant" |
 | Other Linux desktops | `gtk-enable-animations` in `~/.config/gtk-4.0/settings.ini` or `gtk-3.0` |
 | GNOME, macOS, Wii U | not detected: choose `on` |
+
+If the system does not ask for less motion, or Lovelock cannot tell, `auto` changes
+nothing.
 
 It never changes the game: its own animations, such as the turning globe, its speed,
 sound and saves stay the same.  To calm the game, use its own menus, for example a
@@ -1477,7 +1481,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 `tools/settings_golden_test.py` compares every option's help, messages, exit
-codes and precedence with a recorded baseline (589 cases).
+codes and precedence with a recorded baseline (603 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
 `tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 69,169 game-free C checks

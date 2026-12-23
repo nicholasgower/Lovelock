@@ -352,8 +352,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     },
     [HOST_UI_SET_REDUCE_MOTION] = {
         .key = "reduce_motion", .label = "Reduce motion",
-        .help = "Fewer moving parts in Lovelock's own pages and messages.  Auto "
-                "follows Windows, KDE or GTK.  The game itself does not change.",
+        .help = "Fewer moving parts in Lovelock's pages and messages, not in the "
+                "game.  Auto follows Windows, KDE or GTK; on GNOME choose On.",
         .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_ENUM,
         .def = "auto", .choices = g_motion_choices,
         .env = "SIMEARTH_REDUCE_MOTION",

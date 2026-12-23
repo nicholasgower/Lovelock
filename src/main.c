@@ -3332,7 +3332,10 @@ static void ui_views_init(void)
 /* Setting reduce_motion.  Auto asks the system again each time it is set. */
 static void ui_motion_set(int setting)
 {
+    static int now;
     int on = host_motion_reduced(setting);
+    if (on == now) return;
+    now = on;
     host_osd_set_calm(on);
     host_ui_set_still(&g_host_ui, on);
     if (trace_enabled())
@@ -3353,7 +3356,7 @@ static void ui_events_poll(void)
     events_page_poll();
     if (seen == event_log_latest()) return;
     /* A message about a save, for example, keeps its time on screen. */
-    if (g_event_toast && host_osd_busy(host_ms())) return;
+    if (g_event_toast && host_osd_event_waits(host_ms())) return;
     /* Of several at once the newest is enough.  Map events are too many. */
     for (uint32_t s = seen; g_event_toast && (e = event_log_next(s)); s = e->serial)
         if (e->notice.kind != GUEST_NOTICE_MAP) show = e;
@@ -3361,7 +3364,7 @@ static void ui_events_poll(void)
     if (!show || host_pages_modal_open(host_ui_pages(&g_host_ui))) return;
     char text[160];
     event_log_text(show, text, sizeof text);
-    host_osd_show_minor(text, UI_TOAST_MS, host_ms());
+    host_osd_show_event(text, UI_TOAST_MS, host_ms());
     if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", text);
 }
 

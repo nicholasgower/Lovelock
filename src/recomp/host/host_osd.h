@@ -26,12 +26,15 @@ int host_osd_init(HostPages *pages);
 void host_osd_show(const char *text, unsigned long ms, unsigned long now_ms);
 /* The same for a brief text that can wait.  Ask host_osd_busy() first. */
 void host_osd_show_minor(const char *text, unsigned long ms, unsigned long now_ms);
-/* Reduced motion (issue #64): a brief text stays for at least HOST_OSD_CALM_MS, and
- * minor ones start at least HOST_OSD_CALM_GAP_MS apart.  Off at first. */
-void host_osd_set_calm(int on);
-/* 1 while a minor text has to wait: a brief text from host_osd_show() has time
- * left or, if calm, the last minor one was a short time ago. */
+/* 1 while a brief text from host_osd_show() has time left. */
 int host_osd_busy(unsigned long now_ms);
+/* A minor text about an event in the game.  Ask host_osd_event_waits() first. */
+void host_osd_show_event(const char *text, unsigned long ms, unsigned long now_ms);
+int host_osd_event_waits(unsigned long now_ms);
+/* Reduced motion (issue #64): a brief text stays for at least HOST_OSD_CALM_MS, and
+ * events start at least HOST_OSD_CALM_GAP_MS apart.  No other text waits for that.
+ * Off at first. */
+void host_osd_set_calm(int on);
 void host_osd_hide(void);           /* both texts */
 /* End the lasting text; a brief one covering it stays for its time. */
 void host_osd_drop_lasting(void);
