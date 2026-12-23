@@ -498,6 +498,43 @@ static void safe_sample(const char *prefs)
 #define DEV_B "{0.0.1}.{bbbb} Headphones"
 #define DV HOST_UI_SET_DEVICE_VOLUMES
 
+/* The device opens again, as it does when the latency changes. */
+static void reopen_a(void) { host_ui_set_output_device(&g_ui, DEV_A); }
+
+/* No old volume is left, on this device or for later. */
+static void test_device_volume_reset(void)
+{
+    HostUiSettingState *vol = &g_ui.s[HOST_UI_SET_VOLUME];
+    static const char SAVED[] = "volume = 40\naudio_latency = high\n"
+                                "device_volumes = 100 {0.0.1}.{aaaa}\n";
+    for (int k = 0; k < 8; k++) {
+        int save = k & 1, all = k & 2, own = k & 4 ? 80 : 100;
+        char text[64];
+        snprintf(text, sizeof text, "%d {0.0.1}.{aaaa}", own);
+        open_ui(SAVED, 640, 350);
+        set(DV, text, HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_AUDIO_LATENCY, "high", HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_AUDIO_DEVICE, DEV_A, HOST_UI_SRC_CLI);
+        host_ui_set_output_device(&g_ui, DEV_A);
+        CHECK(vol->i == own);
+        host_apply_audio_latency_call.then = reopen_a;
+        settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+        settings_goto(&g_ui, all ? HOST_UI_ROW_RESET_ALL : HOST_UI_ROW_RESET_TAB);
+        key(HOST_UI_KEY_ENTER);
+        key(save ? HOST_UI_KEY_RIGHT : HOST_UI_KEY_LEFT);
+        CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+        CHECK(host_apply_audio_latency_call.count == 1);
+        CHECKF(vol->i == 100 && host_apply_volume_call.i == 100, "case %d: volume %d", k,
+               vol->i);
+        CHECK(!strcmp(get(), save ? "" : SAVED));
+        host_ui_set_output_device(&g_ui, "");
+        CHECKF(vol->i == 100, "case %d: main volume %d", k, vol->i);
+        host_ui_set_output_device(&g_ui, DEV_A);
+        CHECKF(vol->i == 100, "case %d: again %d", k, vol->i);
+    }
+}
+
 /* The volume row, file and output all follow the device that plays. */
 static void test_device_volume(void)
 {
@@ -562,6 +599,21 @@ static void test_device_volume(void)
     g_ui.host.prefs_path = "";
     host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -1);
     CHECK(vol->i == 100 && g_ui.status_is_error && !g_ui.s[DV].text[0]);
+
+    /* More devices than fit: each can still be changed, and the oldest goes. */
+    open_ui("# x\n", 640, 350);
+    for (int i = 0; i < 40; i++) {
+        char id[80], want[80];
+        snprintf(id, sizeof id,
+                 "{0.0.0.00000000}.{00000000-0000-0000-0000-%012d} N", i);
+        snprintf(want, sizeof want, "%d {0.0.0.00000000}.{00000000-0000-0000-0000-%012d}\n",
+                 i & 1 ? 95 : 90, i);
+        host_ui_set_output_device(&g_ui, id);
+        host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, i & 1 ? -1 : -2);
+        CHECKF(!g_ui.status_is_error && strstr(get(), want), "device %d: %s", i,
+               g_ui.status);
+    }
+    CHECK(!strstr(get(), "-000000000000}") && strstr(get(), "-000000000030}"));
 
     /* Reset: all of them. */
     for (int here = 0; here < 2; here++) {
@@ -1054,6 +1106,7 @@ int main(void)
     test_reset_session();
     test_reset_session_hidden();
     test_device_volume();
+    test_device_volume_reset();
     test_safe_mode();
     test_clipboard_on_every_tab();
     test_audio_tab();

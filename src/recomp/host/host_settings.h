@@ -28,6 +28,8 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_DISPLAY_FILTER,
     HOST_UI_SET_DISPLAY_ASPECT,
     HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_DEVICE_VOLUMES, /* hidden; before all that can reopen the sound
+                                   device, so a reset does not use them again */
     HOST_UI_SET_VOLUME,
     HOST_UI_SET_MUTE,
     HOST_UI_SET_MUTE_MINIMIZED,
@@ -54,7 +56,6 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_EXE,
     HOST_UI_SET_MOUSE_WHEEL,
     HOST_UI_SET_KEYMAP,
-    HOST_UI_SET_DEVICE_VOLUMES, /* hidden; after the volume, for a reset */
     HOST_UI_SET_WINDOW_STATE,   /* hidden; last, so a reset clears it after
                                    the settings that resize the window */
     HOST_UI_SET_COUNT

@@ -118,6 +118,7 @@ static void test_classification(void)
         { "display_filter", HOST_TAB_DISPLAY, 0 },
         { "display_aspect", HOST_TAB_DISPLAY, 0 },
         { "display_scaling", HOST_TAB_DISPLAY, 0 },
+        { "device_volumes", HOST_TAB_AUDIO, 0 },    /* hidden */
         { "volume", HOST_TAB_AUDIO, 0 },
         { "mute", HOST_TAB_AUDIO, 0 },
         { "mute_minimized", HOST_TAB_AUDIO, 0 },
@@ -144,7 +145,6 @@ static void test_classification(void)
         { "exe", HOST_TAB_ADVANCED, 1 },
         { "mouse_wheel", HOST_TAB_INPUT, 0 },
         { "keymap", HOST_TAB_INPUT, 1 },
-        { "device_volumes", HOST_TAB_AUDIO, 0 },    /* hidden */
         { "window_state", HOST_TAB_DISPLAY, 0 },    /* hidden */
     };
     CHECK(sizeof expect / sizeof expect[0] == HOST_UI_SET_COUNT);

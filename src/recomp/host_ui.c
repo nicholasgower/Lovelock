@@ -742,7 +742,9 @@ static int ui_reset_session(HostUi *ui)
             continue;
         }
         int is_hidden = (s->flags & HOST_SET_HIDDEN) != 0;
-        if (strcmp(was, now) == 0 && !is_hidden) continue;
+        /* A device's own volume can hide a main one that is not the default. */
+        int main_differs = id == HOST_UI_SET_VOLUME && ui->main_volume != def.i;
+        if (strcmp(was, now) == 0 && !is_hidden && !main_differs) continue;
         if (ui_apply_live(ui, (HostUiSettingId)id, &def, err, sizeof err) != 0) {
             if (!failed++)
                 snprintf(first_err, sizeof first_err, "%s: %s", ui_label(s), err);
