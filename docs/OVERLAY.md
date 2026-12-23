@@ -34,7 +34,7 @@ its own layout and some have tabs of their own.
 | Back to the game | closes the menu |
 | Pause / Unpause the planet | the same as the Pause key; the menu stays open |
 | Save planet..., Save planet as... | the game's own Save Planet and Save As |
-| Load planet... | asks for a file, then loads it like a [quick-load](SAVE_SERVICE.md), with a question if progress is unsaved.  If the system has no file window, the game's own Load Planet opens, and the menu asks first |
+| Load planet... | asks for a file, then loads it like a [quick-load](SAVE_SERVICE.md), with a question if progress is unsaved.  If the system has no file window, the game's own Load Planet opens after the same question.  After map edits only the game asks |
 | Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md) | open that page above the menu |
 | Restart game... | asks, then restarts Lovelock |
 | Quit... | leaves; asks first if there is unsaved progress ([SAVE_SERVICE.md](SAVE_SERVICE.md#leaving)) |
@@ -495,6 +495,9 @@ host_pages_open(host_ui_pages(&g_host_ui), "hello");
   `hw_tabs_*`, `HwTextField` and the line chart in `host_chart.h`.  Bound any region with `hw_clip_push/pop`.
 - **Redraws.**  Pages redraw after input, open/close and size changes only.
   Call `host_pages_invalidate()` when something else changes, such as live data.
+- **Questions.**  A page that asks something calls `host_pages_question()` when the
+  question appears.  Clicks in the next 0.4 seconds are ignored, so a double-click on
+  the control that opened it cannot answer it.  Make Cancel the default.
 - A drag always ends with a button-up.  If the window loses the focus or the mouse
   capture first, the backend sends one with `host_pages_release_buttons()`.
 - **Colors** come from the `HwTheme` table by role (`hw_color(c, HW_COL_...)`),
@@ -656,7 +659,7 @@ values with `tools/golden/host_settings.json`, recorded before the settings move
 into the table and extended for each option added since.
 
 With `--exe` the runner also boots the game headlessly: 14 settings, prefs,
-reset and restart cases, 18 shortcut and menu cases (below), 5 mute cases that send
+reset and restart cases, 20 shortcut and menu cases (below), 5 mute cases that send
 focus and minimize events in every order, then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
 SDL's invisible `dummy` video driver at scales 1x to 3x, 4 that check
@@ -683,7 +686,8 @@ reloading them, keys that stay held, a file from a newer version, and that `SIME
 
 In the menu cases, a run opens each kind of entry and checks which page is on top and
 which keys the game gets; another picks Save without a planet, Quit while Help is in
-the way, and Quit again, which must exit with code 0.  The `lovelock_menu` playtest
+the way, and Quit again, which must exit with code 0.  Two more click where Restart
+will be, too soon after its question opens and later.  The `lovelock_menu` playtest
 covers a running planet: time stops and goes on, the player's pause stays, and Save,
 Load with its question and Quit go through.
 

@@ -61,6 +61,9 @@ typedef struct HostPages {
     int last_x, last_y;         /* last modal pointer position, client px */
     unsigned held;              /* bit n: button n went down on a page */
     int held_x, held_y;         /* last pointer position, client px */
+    unsigned long now_ms;       /* host_pages_tick(); 0 = no clock */
+    unsigned long question_ms;
+    int question;               /* one opened at question_ms */
     int dirty;
     unsigned long frame;        /* bumps on every redraw */
 } HostPages;
@@ -99,6 +102,15 @@ int host_pages_char(HostPages *p, uint32_t cp);
 int host_pages_key_repeats(HostUiKey key);
 int host_pages_mouse(HostPages *p, HwMouseType type, int client_x,
                      int client_y, int button, int wheel);
+
+/* A question has just opened where the player clicked: ignore button presses for
+ * HOST_PAGES_QUESTION_MS, so that a double-click does not answer it.  Every page
+ * that asks something calls this when it does.  Without a clock nothing is
+ * ignored. */
+#define HOST_PAGES_QUESTION_MS 400ul
+void host_pages_question(HostPages *p);
+/* The time, from every UI poll. */
+void host_pages_tick(HostPages *p, unsigned long now_ms);
 
 /* Let go of buttons held on a page, where the pointer was last.  For backends
  * that lose the release: focus or mouse capture went elsewhere. */

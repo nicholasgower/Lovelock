@@ -193,6 +193,15 @@ static int port_call(CPU *cpu, GuestCmdCall fn, void *user)
     return rc;
 }
 
+static unsigned g_menu_command;     /* last one posted, plus 1 */
+
+static uint8_t port_post(struct CPU *cpu, unsigned command)
+{
+    (void)cpu;
+    g_menu_command = command + 1;
+    return (uint8_t)command;
+}
+
 /* One pass of the main loop and of the UI poll. */
 static void pass(void)
 {
@@ -202,7 +211,7 @@ static void pass(void)
     save_ui_poll(g_now);
     if (guest.busy) return;
     enter(0x0D85, "fn_04CA4", 0, NULL);
-    GuestCmdPort port = { &g_cpu, get16(DG(0x0ABE)) != 0, 1, NULL, port_call };
+    GuestCmdPort port = { &g_cpu, get16(DG(0x0ABE)) != 0, 1, port_post, port_call };
     guest_command_pump(&port, g_now);
 }
 
@@ -656,6 +665,43 @@ static void test_ui(void)
     CHECKF(strstr(osd(), "time scale") && !host_pages_modal_open(&g_pages), "%s",
            osd());
 
+    /* The game's own Load Planet, where there is no file window. */
+    for (int i = 0; i < 4; i++) {
+        step();
+        g_menu_command = 0;
+        g_cpu.mem[DG(0x138E)] = i == 3;     /* then the game asks */
+        CHECK(save_ui_load_in_game(&g_cpu));
+        CHECK(host_pages_is_open(&g_pages, SAVE_UI_PAGE) == (i < 3));
+        if (i < 3) {
+            CHECK(!save_ui_load_in_game(&g_cpu));       /* one at a time */
+            passes();
+            CHECK(!g_menu_command);
+            if (i == 2) host_pages_key(&g_pages, HOST_UI_KEY_TAB, 0);
+            host_pages_key(&g_pages, i == 1 ? HOST_UI_KEY_F9 : HOST_UI_KEY_ENTER, 0);
+        }
+        passes();
+        CHECKF(g_menu_command == (i < 2 ? 0 : GUEST_CMD_LOAD_PLANET + 1),
+               "case %d posted %u", i, g_menu_command);
+        CHECK(!host_pages_modal_open(&g_pages));
+        if (g_menu_command) guest_command_entered((uint8_t)(g_menu_command - 1));
+        passes();
+    }
+    g_cpu.mem[DG(0x138E)] = 0;
+    /* A double-click on what opened the question does not answer it. */
+    host_pages_tick(&g_pages, 5000);
+    g_menu_command = 0;
+    CHECK(save_ui_load_in_game(&g_cpu) && save_ui_button(1, &r));
+    host_pages_tick(&g_pages, 5300);
+    host_pages_mouse(&g_pages, HW_MOUSE_DOWN, r.x + 4, r.y + 4, 0, 0);
+    passes();
+    CHECK(host_pages_is_open(&g_pages, SAVE_UI_PAGE) && !g_menu_command);
+    host_pages_tick(&g_pages, 5400);
+    host_pages_mouse(&g_pages, HW_MOUSE_DOWN, r.x + 4, r.y + 4, 0, 0);
+    passes();
+    CHECK(g_menu_command == GUEST_CMD_LOAD_PLANET + 1);
+    guest_command_entered((uint8_t)(g_menu_command - 1));
+    passes();
+
     /* Drawn whole at every size. */
     static const int size[][2] = { { 320, 200 }, { 640, 350 }, { 2560, 1440 } };
     HwSurface s = { NULL, 0, 0, 0 };
@@ -863,6 +909,7 @@ static void test_leave(void)
     CHECK(save_ui_load("asked.pla", "x"));
     passes();
     CHECK(host_pages_is_open(&g_pages, SAVE_UI_PAGE));
+    host_pages_tick(&g_pages, 7000);
     CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 0);
     passes();
     for (int i = 0; i < 3; i++) {
@@ -872,8 +919,12 @@ static void test_leave(void)
             CHECK(save_ui_button(b, &r) && r.x >= 0 && r.x + r.w <= size[i][0]);
     }
     CHECK(save_ui_button(1, &r));
-    host_pages_mouse(&g_pages, HW_MOUSE_DOWN, r.x + 4, r.y + 4, 0, 0);
-    pass();
+    for (int i = 0; i < 2; i++) {       /* a double-click must not discard it */
+        host_pages_tick(&g_pages, i ? 7400 : 7300);
+        host_pages_mouse(&g_pages, HW_MOUSE_DOWN, r.x + 4, r.y + 4, 0, 0);
+        pass();
+        CHECK(host_pages_is_open(&g_pages, SAVE_UI_PAGE) == !i);
+    }
     CHECK(save_ui_leave_ready() == SAVE_UI_CLOSE && !save_ui_leave_ready());
 
     /* And a confirmed load that still waits for the game. */

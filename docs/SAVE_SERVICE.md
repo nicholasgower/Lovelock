@@ -106,7 +106,10 @@ not a new planet.  "Any" answers `save_service_autosave_due()`.
 
 `save_ui_load()` is the one way to load a file for the player.  It checks the
 file, asks if there is unsaved progress (Cancel is the default), and then loads.
-A damaged file is reported without asking.
+A damaged file is reported without asking.  Without a file window,
+`save_ui_load_in_game()` asks the same and opens the game's own Load Planet; if
+`138E` is set it leaves the question to the game.
+
 Extra bytes after the planet are ignored, as in the game's own Load.  If a sync
 program has left a second version beside the file, the note about it appears after
 the load ([CLOUD_SAVES.md](CLOUD_SAVES.md)).

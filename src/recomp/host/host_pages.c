@@ -245,9 +245,24 @@ static int pages_mouse(HostPages *p, HwMouseType type, int client_x,
     return HOST_UI_EVENT_IGNORED;
 }
 
+void host_pages_question(HostPages *p)
+{
+    p->question = p->now_ms != 0;
+    p->question_ms = p->now_ms;
+}
+
+void host_pages_tick(HostPages *p, unsigned long now_ms)
+{
+    p->now_ms = now_ms;
+    if (p->question && now_ms - p->question_ms >= HOST_PAGES_QUESTION_MS)
+        p->question = 0;
+}
+
 int host_pages_mouse(HostPages *p, HwMouseType type, int client_x,
                      int client_y, int button, int wheel)
 {
+    if (type == HW_MOUSE_DOWN && p->question && host_pages_modal_open(p))
+        return HOST_UI_EVENT_HANDLED;
     unsigned bit = button == 1 ? 2u : 1u;
     p->held_x = client_x;
     p->held_y = client_y;

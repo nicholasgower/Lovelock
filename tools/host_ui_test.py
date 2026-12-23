@@ -739,6 +739,23 @@ class BootSuite:
             fails.append(f"host actions {ids}")
         self.check("menu_pages", fails)
 
+        # Clicks on where Restart will be: too soon after the question opened,
+        # like the second half of a double-click, and then again.  The dialog is
+        # 420x146 in the middle, its buttons 120x18 inset 12,10.
+        x, y = 320 + 210 - 12 - 60, 175 + 73 - 10 - 9
+        def click(t: int) -> str:
+            return f"{t}:mouse:{x}:{y}:0:1;{t + 20}:mouse:{x}:{y}:0:0"
+
+        for name, last, want in (("double_click", 0, 0), ("slow_click", 2200, 1)):
+            r = self.run("menu_restart_" + name, g, timeout=20, ui_script=script(
+                1000, *(f"key:{k}" for k in entry("restart"))) + ";" +
+                click(1000 + 60 * len(entry("restart"))) +
+                (";" + click(last) if last else ""), seconds=3)
+            n = r["text"].count("[UI] restart_requested")
+            self.check("menu_restart_" + name, [] if n == want and
+                       "[UI] restart_confirm" in r["text"] else
+                       [f"{n} restarts, expected {want}"])
+
         # No planet yet, and Help is in front: neither can be done, and the menu
         # stays open.  Then the game's own Quit, once Help is closed.
         r = self.run("menu_quit", g, env_extra={
@@ -1026,9 +1043,9 @@ class BootSuite:
                 f"1100:mouse:{cx}:{mute}:0:1;1150:mouse:{cx}:{mute}:0:0;"
                 f"1250:snap:list;1400:key:END;1500:mouse:{cx}:{restart}:0:1;"
                 f"1550:mouse:{cx}:{restart}:0:0;1650:snap:confirm;"
-                f"1900:mouse:{cancel_x}:{cancel_y}:0:1;"
-                f"1950:mouse:{cancel_x}:{cancel_y}:0:0;"
-                f"2050:key:F9;2150:snap:after")
+                f"2000:mouse:{cancel_x}:{cancel_y}:0:1;"
+                f"2050:mouse:{cancel_x}:{cancel_y}:0:0;"
+                f"2100:key:F9;2200:snap:after")
 
     def check_client(self, name: str, r: dict, size: tuple[int, int],
                      scale: int, guest: tuple[int, int, int]) -> None:

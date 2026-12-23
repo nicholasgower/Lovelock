@@ -62,7 +62,9 @@ typedef enum GuestSpeedNoticeKind {
     GUEST_SPEED_NOTICE_PAUSED,      /* speed = the one used after resuming */
     GUEST_SPEED_NOTICE_TURBO,       /* true while guest_speed_turbo_on() */
     GUEST_SPEED_NOTICE_NO_PLANET,
-    GUEST_SPEED_NOTICE_BUSY         /* a game dialog is in the way */
+    GUEST_SPEED_NOTICE_BUSY,        /* a game dialog is in the way */
+    GUEST_SPEED_NOTICE_HELD         /* only the host still pauses; speed = the one
+                                     * used after that */
 } GuestSpeedNoticeKind;
 
 typedef struct GuestSpeedNotice {

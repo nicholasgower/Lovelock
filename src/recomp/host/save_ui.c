@@ -1,6 +1,7 @@
 /* save_ui.c - see save_ui.h. */
 #include "save_ui.h"
 
+#include "guest_command.h"
 #include "host_osd.h"
 #include "host_path.h"
 #include "host_text.h"
@@ -14,7 +15,7 @@
 
 #define ERROR_MS 5000ul         /* longer than HOST_OSD_BRIEF_MS: more to read */
 
-typedef enum Question { ASK_NOTHING, ASK_LOAD, ASK_LEAVE } Question;
+typedef enum Question { ASK_NOTHING, ASK_LOAD, ASK_LOAD_IN_GAME, ASK_LEAVE } Question;
 
 /* Buttons of each question. */
 enum { LOAD_CANCEL, LOAD_LOAD, LOAD_BUTTONS };
@@ -51,6 +52,8 @@ static struct {
     char label[96];
     char planet[SAVE_PLANET_MAX];   /* in the file; "" if not known yet */
 } g;
+
+static void drop(SaveOp op, const char *label);
 
 /* ---- the question ------------------------------------------------------- */
 
@@ -123,6 +126,7 @@ static void layout(HwView v, Layout *lo)
 static void page_open(void *user)
 {
     (void)user;
+    host_pages_question(g.pages);
     g.focus = g.choice = cancel_button();
     g.hover = -1;
 }
@@ -139,6 +143,9 @@ static void page_render(void *user, HwCtx *c)
         snprintf(s, sizeof s, "%s", g.leave_how == SAVE_UI_RESTART ?
                  host_text("save.restart_title", "Save before restarting?") :
                  host_text("save.close_title", "Save before closing?"));
+    else if (g.asking == ASK_LOAD_IN_GAME)
+        snprintf(s, sizeof s, "%s", host_text("save.confirm_any",
+                                              "Load another planet?"));
     else
         snprintf(s, sizeof s, host_text("save.confirm_title", "Load %s?"),
                  target_text());
@@ -150,9 +157,28 @@ static void page_render(void *user, HwCtx *c)
                   (g.focus == i ? HW_FOCUSED : 0) | (g.hover == i ? HW_HOVERED : 0));
 }
 
+static void ask(Question q)
+{
+    g.asking = q;
+    host_pages_open(g.pages, SAVE_UI_PAGE);
+    if (trace_enabled())
+        trace_log("[HOST] %s question: open\n", q == ASK_LEAVE ? "leave" : "load");
+}
+
+/* Ahead of a resume, so that a pause held for the pages lasts until the game's
+ * dialog is done. */
+static int open_in_game(void)
+{
+    return guest_command_submit(GUEST_CMD_LOAD_PLANET, GUEST_CMD_FIRST, 0) != 0;
+}
+
 static int choose(int button)
 {
     g.choice = button;
+    /* Now, not in save_ui_poll(): see open_in_game(). */
+    if (g.asking == ASK_LOAD_IN_GAME && button == LOAD_LOAD && !g.leaving &&
+        !open_in_game())
+        drop(SAVE_OP_LOAD, g.label);
     host_pages_close(g.pages, SAVE_UI_PAGE);    /* save_ui_poll() goes on */
     return HOST_UI_EVENT_HANDLED;
 }
@@ -315,6 +341,20 @@ int save_ui_load(const char *path, const char *label)
     return 0;
 }
 
+int save_ui_load_in_game(const struct CPU *cpu)
+{
+    const char *label = host_text("save.in_game", "Load Planet");
+    if (!unfinished() && set_target("-", label)) {
+        if (g.pages && save_service_unsaved(cpu) && !save_service_game_asks(cpu)) {
+            ask(ASK_LOAD_IN_GAME);
+            return 1;
+        }
+        if (open_in_game()) return 1;
+    }
+    drop(SAVE_OP_LOAD, label);
+    return 0;
+}
+
 int save_ui_init(HostPages *pages)
 {
     memset(&g, 0, sizeof g);
@@ -400,14 +440,6 @@ SaveUiLeave save_ui_leave_ready(void)
     return g.leave_how;
 }
 
-static void ask(Question q)
-{
-    g.asking = q;
-    host_pages_open(g.pages, SAVE_UI_PAGE);
-    if (trace_enabled())
-        trace_log("[HOST] %s question: open\n", q == ASK_LOAD ? "load" : "leave");
-}
-
 /* Save to the planet's own file, or ask for one.  A file that somebody else has
  * changed may be a newer planet from another computer, so ask then too. */
 static void leave_save(unsigned long now)
@@ -462,7 +494,8 @@ void save_ui_poll(unsigned long now)
         show(g.note, HOST_OSD_BRIEF_MS, now);
     }
 
-    if (g.leaving == LEAVE_ASK && g.asking == ASK_LOAD)
+    if (g.leaving == LEAVE_ASK &&
+        (g.asking == ASK_LOAD || g.asking == ASK_LOAD_IN_GAME))
         host_pages_close(g.pages, SAVE_UI_PAGE);    /* as if cancelled */
     if (g.asking && !host_pages_is_open(g.pages, SAVE_UI_PAGE)) {
         Question q = g.asking;
@@ -475,7 +508,7 @@ void save_ui_poll(unsigned long now)
                 trace_log("[HOST] load question: %s\n", load ? "load" : "cancel");
             /* The player has decided, so wait as long as it takes: the game
              * may be showing an event notice behind the question. */
-            if (load) {
+            if (load && q == ASK_LOAD) {
                 if (!submit(SAVE_OP_LOAD, SAVE_DISCARD_UNSAVED, 0))
                     drop(SAVE_OP_LOAD, g.label);
                 g.hint_at = now + SAVE_UI_WAIT_MS;

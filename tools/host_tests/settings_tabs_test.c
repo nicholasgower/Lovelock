@@ -160,6 +160,21 @@ static void test_menu(void)
     host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_ACCEPT, &r);
     click(r);
     CHECK(host_ui_take_restart_request(&g_ui));
+    /* The second press of a double-click does not answer the question, also when
+     * the clock wraps. */
+    host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_ACCEPT, &r);
+    key(HOST_UI_KEY_F9);
+    key(HOST_UI_KEY_F9);
+    host_pages_tick(pages, (unsigned long)-100);
+    host_ui_ask_restart(&g_ui);
+    click(r);
+    CHECK(!host_ui_take_restart_request(&g_ui) && host_ui_is_open(&g_ui));
+    host_pages_tick(pages, 299);
+    click(r);
+    CHECK(!host_ui_take_restart_request(&g_ui));
+    host_pages_tick(pages, 300);
+    click(r);
+    CHECK(host_ui_take_restart_request(&g_ui));
     /* The settings are whole again afterwards. */
     key(HOST_UI_KEY_F9);
     key(HOST_UI_KEY_F9);
