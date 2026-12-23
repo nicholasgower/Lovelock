@@ -1631,9 +1631,11 @@ _SYNTHETIC_EXTRA_DATA_SPECS = (
     # Read by src/main.c for shortcut conflict warnings.
     ("hotkey_lookup_table", "table", 0x5ACD3, 0x5169, 0x9643, 18),
     ("menu_key_table", "table", 0x526E2, 0x5169, 0x1052, 128),
-    # Used by the queued commands in src/recomp/runtime16.c; a function in the
+    # Used by the queued commands in src/recomp/runtime16.c; functions in the
     # real catalog.
     ("main_loop", "word", 0x0D850, 0x0D85, 0x0000, 2),
+    ("new_planet_start_flow", "word", 0x0BEF5, 0x0BA9, 0x0465, 2),
+    ("load_planet_reader", "word", 0x2E550, 0x2E55, 0x0000, 2),
     # Read by the map-cell inspector in src/recomp/host/.
     ("biome_name_table", "table", 0x4B1D2, 0x3B2D, 0xFF02, 32),
     ("display_mode_code", "byte", 0x5B2F5, 0x5169, 0x9C65, 1),

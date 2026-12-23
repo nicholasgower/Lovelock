@@ -2148,6 +2148,35 @@ static void test_host_commands(void)
     CHECK(g_cpu.ax == 0xAAAA && g_cpu.bp == 0x3333 && g_cpu.ds == HC_DGROUP &&
           g_cpu.sp == 0x1000 && g_cpu.flags == 0x0602);
 
+    /* Work for a planet is dropped once File -> Load or New Planet replaces it,
+     * but not when other code calls the same functions. */
+    static const struct { const char *fn; uint16_t from, planet; int drops; }
+        entry[] = {
+        { "fn_037C3", SIMEARTH_SYM_LOAD_PLANET_READER_SEGMENT, 0, 1 },
+        { "fn_037C3", SIMEARTH_SYM_LOAD_PLANET_READER_SEGMENT, 1, 0 },
+        { "fn_037C3", 0x0357, 0, 0 },
+        { "fn_1C0D3", SIMEARTH_SYM_NEW_PLANET_START_FLOW_SEGMENT, 1, 1 },
+        { "fn_1C0D3", 0x0862, 1, 0 },
+    };
+    for (size_t i = 0; i < sizeof entry / sizeof entry[0]; i++) {
+        uint16_t seg = SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_SEGMENT;
+        uint16_t off = SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET;
+        GuestCmdReason why;
+        GuestCmdTicket t = guest_command_submit_call(hc_call, &ok,
+                                                     GUEST_CMD_NEEDS_PLANET, 0);
+        mem_write16(&g_cpu, seg, off, entry[i].planet);
+        mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), entry[i].from);
+        recomp_enter(entry[i].fn);
+        mem_write16(&g_cpu, seg, off, 1);
+        hc_enter(0x0D85);
+        CHECK(guest_command_state(t, &why) ==
+              (entry[i].drops ? GUEST_CMD_REJECTED : GUEST_CMD_FINISHED));
+        CHECK(!entry[i].drops || why == GUEST_CMD_OTHER_PLANET);
+        mem_write16(&g_cpu, seg, off, 0);
+        guest_command_reset();
+        guest_speed_reset();
+    }
+
     /* A menu command goes through ui_event_post(0xFD00 | n, 0, 0, 0, 0). */
     reset_dispatch();
     guest_command_submit(0x10, 0, 0);

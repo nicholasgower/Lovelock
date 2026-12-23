@@ -8,6 +8,7 @@ typedef struct Cmd {
     unsigned command, flags;
     GuestCmdCall fn;            /* a call when set, else a menu command */
     void *user;
+    uint32_t planet;            /* g_planet when submitted */
     unsigned long wait_ms, since_ms;
     int timed;                  /* since_ms is set */
     uint8_t raw;                /* number posted */
@@ -22,6 +23,7 @@ static Cmd g_cmd[GUEST_CMD_HISTORY];
 static GuestCmdTicket g_last;
 static int g_live;              /* not yet FINISHED or REJECTED */
 static int g_in_call, g_closed;
+static uint32_t g_planet;       /* planets loaded or started so far */
 
 static int is_live(const Cmd *c)
 {
@@ -75,6 +77,7 @@ static GuestCmdTicket submit(unsigned command, GuestCmdCall fn, void *user,
     c->fn = fn;
     c->user = user;
     c->flags = flags;
+    c->planet = g_planet;
     c->wait_ms = max_wait_ms;
     c->state = GUEST_CMD_PENDING;
     g_live++;
@@ -141,8 +144,10 @@ void guest_command_pump(const GuestCmdPort *port, unsigned long now_ms)
     if ((c = oldest(GUEST_CMD_DELIVERED)) != NULL)
         settle(c, GUEST_CMD_FINISHED, GUEST_CMD_OK);
     while ((c = oldest(GUEST_CMD_PENDING)) != NULL) {
-        if ((c->flags & GUEST_CMD_NEEDS_PLANET) && !port->planet_loaded) {
-            settle(c, GUEST_CMD_REJECTED, GUEST_CMD_NO_PLANET);
+        if ((c->flags & GUEST_CMD_NEEDS_PLANET) &&
+            (c->planet != g_planet || !port->planet_loaded)) {
+            settle(c, GUEST_CMD_REJECTED, port->planet_loaded
+                       ? GUEST_CMD_OTHER_PLANET : GUEST_CMD_NO_PLANET);
             continue;
         }
         if (c->fn) {
@@ -169,6 +174,8 @@ GuestCmdTicket guest_command_entered(uint8_t raw)
     return c->ticket;
 }
 
+void guest_command_planet_changed(void) { g_planet++; }
+
 int guest_command_busy(void) { return g_live > 0; }
 
 void guest_command_close(void)
@@ -183,5 +190,6 @@ void guest_command_reset(void)
 {
     memset(g_cmd, 0, sizeof g_cmd);
     g_last = 0;
+    g_planet = 0;
     g_live = g_in_call = g_closed = 0;
 }

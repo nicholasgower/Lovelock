@@ -3933,6 +3933,8 @@ def scenario_speed_hotkeys(args, verbose):
            f"a planet loaded while paused is running: {years}")
     d = diff_pixels(frames["loaded2"], frames["resumed"])
     c.need(d > 500, f"it did not resume (diff {d})")
+    planets = re.findall(r"^\[HOST\] planet (\w+)", run.text, re.M)
+    c.need(planets == ["start", "load"], f"planet changes seen: {planets}")
     order = read_speed_menu_order(frames["menu"])
     c.need(order == SPEED_MENU_ORDER, f"F7 did not open the Speed menu: {order}")
     marks = [sum(tuple(frames["menu"].rows[y][x * 3:x * 3 + 3]) == (0, 0, 170)

@@ -230,7 +230,7 @@ static int nests(void *user, struct CPU *cpu)
 static int load(void *user, struct CPU *cpu)
 {
     (void)cpu;
-    game.planet = 0;
+    guest_command_planet_changed();
     game.planet = *(int *)user;
     return !game.planet;
 }
@@ -367,6 +367,60 @@ static void test_load(void)
     loop(5);
     CHECK(game.mode == GUEST_SPEED_SLOW);
     CHECK(noticed(GUEST_SPEED_NOTICE_SPEED, GUEST_SPEED_SLOW));
+}
+
+/* Work for a planet does not reach the next one. */
+static GuestCmdTicket g_in_load;
+
+static int load_and_submit(void *user, struct CPU *cpu)
+{
+    int rc = load(user, cpu);
+    static int ok = 0;
+    g_in_load = guest_command_submit_call(saw_mode, &ok, GUEST_CMD_NEEDS_PLANET, 0);
+    return rc;
+}
+
+static void test_other_planet(void)
+{
+    static int yes = 1, no = 0, ok = 0;
+    GuestCmdReason why;
+    setup(GUEST_SPEED_FAST);
+    GuestCmdTicket before = guest_command_submit_call(saw_mode, &ok,
+                                                      GUEST_CMD_NEEDS_PLANET, 0);
+    guest_command_submit_call(load_and_submit, &yes, 0, 0);
+    GuestCmdTicket save = guest_command_submit(GUEST_CMD_SAVE_PLANET,
+                                               GUEST_CMD_NEEDS_PLANET, 0);
+    GuestCmdTicket any = guest_command_submit(0x10, 0, 0);
+    loop(6);
+    CHECK(guest_command_state(before, NULL) == GUEST_CMD_FINISHED);
+    CHECK(guest_command_state(save, &why) == GUEST_CMD_REJECTED &&
+          why == GUEST_CMD_OTHER_PLANET);
+    CHECK(guest_command_state(any, NULL) == GUEST_CMD_FINISHED);
+    CHECK(guest_command_state(g_in_load, NULL) == GUEST_CMD_FINISHED);
+    CHECK(!strcmp(game.log, "m0 10 m0 "));
+
+    /* The player loads one while the item waits. */
+    game.dialog = 1;
+    save = guest_command_submit_call(saw_mode, &ok, GUEST_CMD_NEEDS_PLANET, 0);
+    loop(2);
+    guest_command_planet_changed();
+    game.dialog = 0;
+    loop(1);
+    CHECK(guest_command_state(save, &why) == GUEST_CMD_REJECTED &&
+          why == GUEST_CMD_OTHER_PLANET);
+    guest_command_submit_call(load, &no, 0, 0);
+    save = guest_command_submit_call(saw_mode, &ok, GUEST_CMD_NEEDS_PLANET, 0);
+    loop(2);
+    CHECK(guest_command_state(save, &why) == GUEST_CMD_REJECTED &&
+          why == GUEST_CMD_NO_PLANET);
+
+    /* A speed change is not lost: it is sent again. */
+    setup(GUEST_SPEED_FAST);
+    guest_command_submit_call(load, &yes, 0, 0);
+    guest_command_submit_call(saw_mode, &ok, 0, 0);
+    step(1);
+    loop(8);
+    CHECK(game.mode == GUEST_SPEED_ULTRA_FAST);
 }
 
 /* ---- speed -------------------------------------------------------------- */
@@ -699,6 +753,7 @@ int main(void)
     test_queue();
     test_calls();
     test_load();
+    test_other_planet();
     test_unused();
     test_pause_and_steps();
     test_turbo();

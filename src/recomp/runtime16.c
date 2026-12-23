@@ -80,6 +80,7 @@ static int  g_host_wheel_pending;
 static void mouse_wheel_poll(CPU *cpu);
 static void host_command_point(CPU *cpu);
 static void host_command_menu(CPU *cpu);
+static void host_command_planet(CPU *cpu, const char *fn);
 static void canvas_repaint_poll(CPU *cpu, const char *fn);
 static void dialog_center_poll(CPU *cpu, const char *fn);
 void int_handler(CPU *cpu, int vec);
@@ -1137,6 +1138,7 @@ int recomp_enter(const char *fn) {
         host_command_point(g_cpu);
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME))
         host_command_menu(g_cpu);
+    if (g_cpu) host_command_planet(g_cpu, fn);
     if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
 #ifndef SIMEARTH_SELFTEST
     if (g_cpu && !strcmp(fn, "fn_1AF13")) idle_wait_throttle(g_cpu);
@@ -4081,6 +4083,27 @@ static void host_command_point(CPU *cpu)
     port.post = host_command_post;
     port.call = host_command_call;
     guest_command_pump(&port, host_ms());
+}
+
+/* Another planet replaces the current one, so work queued for that is stale.
+ *  - File -> Load: ovl24_2E550 has cleared scenario_selector_word and calls
+ *    fn_037C3 before reading the file.  A read error after this point still leaves
+ *    a different planet.  Overlay 23 also calls it from this segment, but only for
+ *    a running planet.
+ *  - New Planet: fn_0BEF5 calls fn_1C0D3 once, after the player's last Cancel.
+ * planet_state_load_sync would miss read errors and also runs when the player
+ * edits model settings. */
+static void host_command_planet(CPU *cpu, const char *fn)
+{
+    int load = !strcmp(fn, "fn_037C3");
+    if (!load && strcmp(fn, "fn_1C0D3") != 0) return;
+    uint16_t from = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2));
+    if (load ? from != SIMEARTH_SYM_LOAD_PLANET_READER_SEGMENT ||
+               mem_read16(cpu, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_SEGMENT,
+                          SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET) != 0
+             : from != SIMEARTH_SYM_NEW_PLANET_START_FLOW_SEGMENT) return;
+    guest_command_planet_changed();
+    if (trace_enabled()) trace_log("[HOST] planet %s\n", load ? "load" : "start");
 }
 
 /* Entry of fn_0BBB5, before the Speed numbers are translated back. */

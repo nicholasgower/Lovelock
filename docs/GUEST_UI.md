@@ -290,6 +290,10 @@ pending, delivered, finished or rejected, and why.
 guest routines directly.  `10D4` is 1 while it runs.  The header lists what such a
 function may rely on.
 
+With `GUEST_CMD_NEEDS_PLANET`, an item is dropped with `GUEST_CMD_OTHER_PLANET` when a
+planet is loaded or started after it was submitted.  `host_command_planet()` in
+`runtime16.c` detects both.
+
 One item starts per pass of the main loop, at the entry of `fn_04CA4`, when:
 
 - the caller is the main loop (return segment `0D85`) and DS is DGROUP.
