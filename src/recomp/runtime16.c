@@ -2148,16 +2148,16 @@ static void cwd_write_candidates(const char *name, char *primary,
     guest_path_utf8(name, norm, sizeof norm);
     for (char *q = norm; *q; q++) if (*q == '\\') *q = '/';
     const char *base = strip_dos_path(norm);
+    char planet[HOST_PATH_MAX];
+    int moved = 0;
     primary[0] = 0;
     if (has_pla_extension(base)) {
-        char planet[HOST_PATH_MAX];
         if (!save_player_path(base, planet, sizeof planet)) planet[0] = 0;
-        snprintf(fallback, fallback_n, "%s", planet);
-        if (strcmp(planet, base)) return;
+        moved = strcmp(planet, base) != 0;
     }
-    snprintf(fallback, fallback_n, "%s", base);
+    snprintf(fallback, fallback_n, "%s", moved ? planet : base);
     int has_drive = norm[0] && norm[1] == ':';
-    int safe_rel = norm[0] != 0 && norm[0] != '/' && !has_drive;
+    int safe_rel = !moved && norm[0] != 0 && norm[0] != '/' && !has_drive;
     for (const char *q = norm; safe_rel && *q; ) {
         const char *seg = q;
         while (*q && *q != '/') q++;
