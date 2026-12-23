@@ -603,7 +603,8 @@ script never ask; `SIMEARTH_ASK_BEFORE_CLOSE=1` or `0` overrides that for tests.
 
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
 shortcuts...**.  Each function can have two shortcuts and one
-[gamepad](GAMEPAD.md#settings) button.
+[gamepad](GAMEPAD.md#settings) button.  A shortcut is a key or the middle or a side mouse
+button (`Mouse:Middle`, `Mouse:Back`, `Mouse:Forward`); by default no mouse button is used.
 
 | Key on that page | Does |
 |---|---|
@@ -623,9 +624,11 @@ The mouse works too: click a shortcut to change it, or use the buttons.
   U, D or X runs a command).  It also treats every key that types a character, plus
   Enter, Tab, Backspace and the like, as used by the game.  With a `--keymap`, it
   checks the key the game would receive.
-- **Not allowed:** Esc, Alt+Tab, Alt+F4, and modifier or lock keys on their own.
+- **Not allowed:** Esc, Alt+Tab, Alt+F4, the left and right mouse button, and modifier or lock keys on their own.
 - **Profiles** are named sets of shortcuts, eight at most.  Select the Profile row,
-  then Left/Right switches, Enter makes a copy under a new name, Delete deletes and
+  then Left/Right switches, Enter makes a copy under a new name or (Tab)
+  a [ready-made one](ACCESSIBILITY.md#ready-made-profiles) for one hand, only a keyboard
+  or only a mouse, Delete deletes and
   Backspace resets all shortcuts in it.
 - **Extra modifiers.**  F9, F11, F12 and Enter also work with more modifiers held
   than the shortcut has, so Shift+F11 is F11, unless that is a shortcut of its own.  Other keys need an exact match.

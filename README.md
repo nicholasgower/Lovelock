@@ -289,7 +289,8 @@ Headless clean exits write `work/exit.bmp`.
   [docs/GAMEPAD.md](docs/GAMEPAD.md).
 - **Easier keys and clicks (off by default):** Shift, Ctrl and Alt that stay down for
   the next key, mouse buttons you do not have to hold, more time for double-clicks,
-  and key repeat.  See [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md).
+  and key repeat.  Ready-made profiles set this up for one hand, only a keyboard or only
+  a mouse.  See [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md).
 - **Host-only shortcuts (never sent to the guest):** **Alt+Enter** or **F11**
   toggles borderless/desktop fullscreen; **F12** saves the
   guest frame to a new `work/screenshot_<date>_<time>.png`, **Ctrl+F12** copies
