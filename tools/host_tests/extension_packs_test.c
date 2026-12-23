@@ -4,6 +4,7 @@
  *
  * host-test-sources: src/recomp/host/extension_packs.c src/recomp/host/page_packs.c
  * host-test-sources: src/recomp/host/reference_entries.c src/recomp/host/host_actions.c
+ * host-test-sources: src/recomp/host/host_gamepad.c src/recomp/host/host_pointer.c
  * host-test-sources: src/recomp/host/device_volumes.c src/recomp/host/host_path.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
@@ -47,7 +48,7 @@ static void press(void *user) { (void)user; }
 static const HostActionDef g_defs[] = {
     { "overlay", "Open or close the menu", "F9", press, NULL, NULL, 1 },
     { "pause", "Pause or resume", "Pause", press, NULL, NULL, 0 },
-    { "quick_save_1", "Quick-save to slot 1", "Ctrl+1", press, NULL, NULL, 0 },
+    { "quick_save_1", "Quick-save to slot 1", "Ctrl+1, Pad:Y", press, NULL, NULL, 0 },
     { "quick_load_1", "Quick-load slot 1", "Ctrl+Shift+1", press, NULL, NULL, 0 },
 };
 
@@ -200,7 +201,8 @@ static void test_sample(void)
     CHECK(packs_use_shortcuts(0, err, sizeof err) == 0);
     CHECK(host_profile_active() == 1 && !strcmp(host_profile_name(1), "Evening"));
     int save = host_action_find("quick_save_1");
-    CHECK(!strcmp(host_action_text(save, body, sizeof body), "Ctrl+1, Ctrl+F11"));
+    CHECK(!strcmp(host_action_text(save, body, sizeof body),
+                  "Ctrl+1, Ctrl+F11, Pad:Y"));      /* it names no gamepad button */
     CHECK(host_action_is_default(host_action_find("pause")));
     /* Again: the player's changes to the profile stay. */
     CHECK(host_action_reset(save, err, sizeof err) == 0);

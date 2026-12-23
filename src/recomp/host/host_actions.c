@@ -1182,7 +1182,7 @@ int host_profile_check(const char *name, const HostShortcut *list, int n, int *a
             }
         what[0] = '\0';
         if (strlen(list[i].keys) >= KEYS_MAX ||
-            bindings_parse(list[i].keys, all[i], rest, what, sizeof what) || rest[0]) {
+            bindings_parse(list[i].keys, all[i], NULL, rest, what, sizeof what) || rest[0]) {
             set_err(err, errsz, host_text("shortcuts.error.keys",
                     "Cannot use '%s' as a shortcut."), what[0] ? what : list[i].id);
             return -1;
@@ -1228,9 +1228,15 @@ int host_profile_add(const char *name, const HostShortcut *list, int n,
     g_prof.active = g_prof.n++;
     apply_profile();                    /* start from the defaults */
     for (i = 0; i < n; i++) {
-        HostBinding want[HOST_ACTION_SLOTS];
-        bindings_parse(list[i].keys, want, NULL, NULL, 0);
-        (void)store_bindings(host_action_find(list[i].id), want);  /* it fits */
+        HostBinding want[HOST_ACTION_SLOTS], def[HOST_ACTION_SLOTS];
+        int action = host_action_find(list[i].id), says;
+        bindings_parse(list[i].keys, want, &says, NULL, NULL, 0);
+        /* A list that only names keys leaves the gamepad alone, and the reverse. */
+        default_bindings(action, def);
+        for (int s = 0; s < HOST_ACTION_SLOTS; s++)
+            if (!(says & (s == HOST_ACTION_PAD_SLOT ? SAYS_PAD : SAYS_KEYS)))
+                want[s] = def[s];
+        (void)store_bindings(action, want);  /* it fits */
     }
     return change_commit(err, errsz);
 }
