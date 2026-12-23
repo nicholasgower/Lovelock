@@ -313,6 +313,15 @@ static const HostReferenceEntry g_entries[] = {
       "ocean flood ice coast water melt", NULL,
       "docs/SIMULATION.md, section 4, sea_level_recompute and "
       "ice_sea_level_offset_update" },
+    { "gaia", HOST_REF_PLANET, "Gaia",
+      "Gaia is the idea that living things and their planet shape each other, "
+      "and together can keep the planet fit for life.  The scientist James "
+      "Lovelock proposed it.  You can see such links in the game: rain changes "
+      "the biomes, and the biomes change the climate.\n\n"
+      "The game also has a Gaia window, in the Windows menu.",
+      "theory lovelock balance living planet", NULL,
+      "general knowledge; docs/SIMULATION.md, section 6; docs/GUEST_UI.md, "
+      "window 28" },
     { "daisyworld", HOST_REF_PLANET, "DaisyWorld",
       "DaisyWorld is a small experiment instead of a full planet.  Daisies grow "
       "on it while its temperature changes.  It has no rain, currents or "
