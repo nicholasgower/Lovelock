@@ -118,9 +118,6 @@ int save_service_autosave_due(const struct CPU *cpu);
 
 /* ---- driven by the runtime ---------------------------------------------- */
 
-/* backup is called with a file about to be replaced; 0 stops the save
- * (save_txn.h). */
-void save_service_init(int (*backup)(const char *path));
 /* At every lifted function entry, before other hooks.  Returns nonzero when
  * the guest function must be skipped; AX and SP are then already set. */
 int save_service_guest_enter(struct CPU *cpu, const char *fn);

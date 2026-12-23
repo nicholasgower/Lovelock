@@ -14,6 +14,7 @@
 #include "host_path.h"
 #include "host_text.h"
 #include "pla_file.h"
+#include "save_backup.h"
 #include "save_txn.h"
 #include "../runtime16.h"
 
@@ -66,8 +67,6 @@ typedef struct Progress {
 } Progress;
 
 static struct {
-    int (*backup)(const char *path);
-
     SaveTicket id;              /* unfinished request, or 0 */
     SaveTicket last_id;
     SaveOp op;
@@ -374,9 +373,18 @@ static int skip(CPU *cpu, uint16_t ax)
     return 1;
 }
 
+/* Nobody may be watching a host save, so unlike the player's own it does not
+ * replace a file that could not be backed up. */
 static int backup_old(const char *path)
 {
-    if (!g.backup || g.backup(path)) return 1;
+    static SaveBackupRecord rec;
+    char err[HOST_PATH_MAX + 300];
+    if (!save_backup_enabled()) return 1;
+    if (save_backup_make(path, sim_runtime_game_dir(), &rec, err, sizeof err)) {
+        fprintf(stderr, "[SAVE] backup '%s' -> '%s'\n", path, rec.path);
+        return 1;
+    }
+    fprintf(stderr, "[SAVE] no backup of '%s': %s\n", path, err);
     g.result = SAVE_FAIL_BACKUP;
     return 0;
 }
@@ -480,8 +488,6 @@ int save_service_guest_enter(CPU *cpu, const char *fn)
     }
     return stack_word(cpu, 1) == CS_SAVE_LOAD ? answer(cpu, fn) : 0;
 }
-
-void save_service_init(int (*backup)(const char *path)) { g.backup = backup; }
 
 void save_service_reset(void)
 {
