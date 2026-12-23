@@ -5159,6 +5159,9 @@ def scenario_open_files(args, verbose):
     c.need("[OPEN] other_start" in run.text and
            "Loaded: mars.pla (Random World)" in osd_texts(run),
            f"not handed over: {osd_texts(run)}")
+    return c, run
+
+
 def scenario_extension_packs(args, verbose):
     """The sample pack in the F9 menu, next to a broken one: turn it on, take over its
     shortcuts and picture, and find all that again after a new start."""
