@@ -93,6 +93,8 @@ quick_save_1 = Ctrl+1, Ctrl+F11
 `profile` has 1 to 24 letters, digits, spaces, `-` or `_`.  Then one line for each
 function, with one or two shortcuts or `none`.  Functions that are not named keep their
 defaults.  The names are those in the player's shortcuts file ([QOL.md](QOL.md)).
+A line that names only keys leaves the function's gamepad button as it is, and a line
+that names only a button (`Pad:Y`) leaves the keys.
 
 Refused: functions this Lovelock does not have, a shortcut given twice, keys that the
 game itself uses, and shortcuts reserved by Lovelock or the system.  Nobody is asked
