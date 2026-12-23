@@ -71,6 +71,9 @@ static const HostChoice g_screenshot_choices[] = {
 };
 
 /* In MapInspectorMode order. */
+static const HostChoice g_pointer_size_choices[] = {
+    { "normal", NULL }, { "large", NULL }, { "huge", NULL }, { NULL, NULL }
+};
 static const HostChoice g_inspector_choices[] = {
     { "off", NULL }, { "pointer", NULL }, { "pinned", NULL }, { NULL, NULL }
 };
@@ -946,6 +949,71 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line =
         "# mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map\n",
         .apply = host_apply_mouse_wheel,
+    },
+    [HOST_UI_SET_POINTER_SPEED] = {
+        .key = "pointer_speed", .label = "Pointer speed",
+        .help = "How far the pointer moves in the game, in percent of your "
+                "system's speed.  100 leaves it alone.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_INT,
+        .def = "100", .min = 25, .max = 400, .step = 25,
+        .env = "SIMEARTH_POINTER_SPEED", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--pointer-speed", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --pointer-speed 25..400 pointer speed in the game, in percent (default\n"
+        "                          100; env SIMEARTH_POINTER_SPEED)\n",
+        .prefs_line =
+        "# pointer_speed = 100    # 25..400 percent of the system's speed\n",
+        .apply = host_apply_pointer_speed,
+    },
+    [HOST_UI_SET_POINTER_ACCELERATION] = {
+        .key = "pointer_acceleration", .label = "Pointer accel.",
+        .help = "Move the pointer up to twice as far when you move the mouse "
+                "fast.  Comes on top of your system's own setting.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_POINTER_ACCELERATION",
+        .cli_on = "--pointer-acceleration", .cli_off = "--no-pointer-acceleration",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --pointer-acceleration / --no-pointer-acceleration\n"
+        "                          faster movements go further (default off; env\n"
+        "                          SIMEARTH_POINTER_ACCELERATION)\n",
+        .prefs_line =
+        "# pointer_acceleration = off # faster movements go further\n",
+        .apply = host_apply_pointer_acceleration,
+    },
+    [HOST_UI_SET_POINTER_HALO] = {
+        .key = "pointer_halo", .label = "Pointer ring",
+        .help = "Draw a black and white ring around the game's pointer, so that "
+                "you can find it.  Not in screenshots.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_POINTER_HALO",
+        .cli_on = "--pointer-halo", .cli_off = "--no-pointer-halo",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --pointer-halo / --no-pointer-halo\n"
+        "                          ring around the game's pointer (default off;\n"
+        "                          env SIMEARTH_POINTER_HALO)\n",
+        .prefs_line =
+        "# pointer_halo = off     # ring around the game's pointer\n",
+        .apply = host_apply_pointer_halo,
+    },
+    [HOST_UI_SET_POINTER_SIZE] = {
+        .key = "pointer_size", .label = "Pointer size",
+        .help = "Show the game's pointer at two or three times its size.  Not in "
+                "screenshots.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_ENUM,
+        .def = "normal", .choices = g_pointer_size_choices,
+        .env = "SIMEARTH_POINTER_SIZE",
+        .cli_value = "--pointer-size", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --pointer-size normal|large|huge\n"
+        "                          size of the game's pointer (default normal; env\n"
+        "                          SIMEARTH_POINTER_SIZE)\n",
+        .prefs_line =
+        "# pointer_size = normal  # normal | large | huge\n",
+        .apply = host_apply_pointer_size,
     },
     [HOST_UI_SET_KEYMAP] = {
         .key = "keymap", .label = "Keymap",

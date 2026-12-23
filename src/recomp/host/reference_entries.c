@@ -69,6 +69,15 @@ static const HostReferenceEntry g_entries[] = {
       "You can turn it off in the settings ({settings}), on the Input tab.  It "
       "still scrolls Lovelock's own pages.",
       "scroll zoom mouse input edit", NULL, "docs/QOL.md, Mouse wheel" },
+    { "pointer", HOST_REF_LOVELOCK, "Pointer speed and size",
+      "If the game's pointer is hard to see or to steer, open the settings "
+      "({settings}) and choose the Input tab.\n\n"
+      "Pointer speed is in percent of your system's speed.  Pointer accel. moves "
+      "the pointer further when you move the mouse fast.  Pointer ring draws a "
+      "ring around the pointer, and Pointer size makes it two or three times as "
+      "large.  Neither is in screenshots.",
+      "mouse cursor sensitivity acceleration halo ring large find input", NULL,
+      "docs/QOL.md, Pointer speed and visibility" },
     { "safe_mode", HOST_REF_LOVELOCK, "If Lovelock won't start",
       "Start Lovelock with the option --safe-mode.  It then ignores your saved "
       "settings and shortcuts and uses the defaults, so a bad setting cannot "

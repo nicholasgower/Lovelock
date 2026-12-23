@@ -155,9 +155,13 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  67,196 game-free C checks + 65 headless boot cases (108 on SDL2) for the tabbed Ctrl+F9 settings
+  69,169 game-free C checks + 70 headless boot cases (113 on SDL2) for the tabbed Ctrl+F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
-  `tools/settings_golden_test.py` matches 489 recorded option cases.
+  `tools/settings_golden_test.py` matches 529 recorded option cases.
+- **Pointer options (`docs/QOL.md`, #50):** speed, acceleration, ring and size work on
+  both builds with a simulated system pointer (941 C checks, 5 boot cases).  Speed
+  also works with real X11 pointer movement under Xvfb.  Not yet tried on a real
+  desktop or on Wayland.
 - **Lovelock menu (`docs/OVERLAY.md`, #25):** F9 opens pause, save, load, settings,
   the guide pages, restart and quit; time can stop while it is open.  Covered by
   `tools/host_tests/page_hub_test.c`, two boot cases and the `lovelock_menu` playtest.

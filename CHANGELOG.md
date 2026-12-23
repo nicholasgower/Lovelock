@@ -41,6 +41,10 @@
   Tune the CRT filter's scanlines, colour mask and softness, bend the screen, darken
   its edges, and change brightness and gamma with any filter.  Changes show at once,
   and the defaults look the same as before.
+- **Pointer speed and visibility (`docs/QOL.md`, #50):** the Input tab of the
+  settings has a pointer speed, an optional acceleration, a ring around the game's
+  pointer and a pointer two or three times as large.  The ring and the larger
+  pointer are not in screenshots.  All are off by default.
 
 ### Changed
 

@@ -250,6 +250,10 @@ value came from:
 | Picture | `brightness` | `--brightness -50..50` | CLI > env `SIMEARTH_BRIGHTNESS` > prefs > default (`0`) | **Hot-swappable** | The next frame uses a new colour table, with any filter. |
 | Picture | `gamma` | `--gamma -50..100` | CLI > env `SIMEARTH_GAMMA` > prefs > default (`0`) | **Hot-swappable** | As above. |
 | Input | `mouse_wheel` | `--mouse-wheel` / `--no-mouse-wheel` | CLI > env `SIMEARTH_MOUSE_WHEEL` > prefs > default (`on`) | **Hot-swappable** | `guest_wheel_set_enabled()`; the next wheel notch follows it.  Does not affect scrolling in the overlay. |
+| Input | `pointer_speed` | `--pointer-speed 25..400` | CLI > env `SIMEARTH_POINTER_SPEED` > prefs > default (`100`) | **Hot-swappable** | The next movement in the game is scaled ([QOL.md](QOL.md#pointer-speed-and-visibility)).  Does not affect the overlay. |
+| Input | `pointer_acceleration` | `--pointer-acceleration` / `--no-pointer-acceleration` | CLI > env `SIMEARTH_POINTER_ACCELERATION` > prefs > default (`off`) | **Hot-swappable** | As above. |
+| Input | `pointer_halo` | `--pointer-halo` / `--no-pointer-halo` | CLI > env `SIMEARTH_POINTER_HALO` > prefs > default (`off`) | **Hot-swappable** | Drawn from the next frame after the overlay closes. |
+| Input | `pointer_size` | `--pointer-size normal\|large\|huge` | CLI > env `SIMEARTH_POINTER_SIZE` > prefs > default (`normal`) | **Hot-swappable** | As above. |
 | Input | `keymap` | `--keymap FILE` | CLI > env `SIMEARTH_KEYMAP` > prefs > default (none) | **Restart required** | The remap file is validated and loaded into the host keymap at boot; validation parses the candidate with `keymap_load_file` before persisting. Clearing the text edit writes/removes the prefs key (`game_dir`/`exe`/`keymap` empty input = clear the prefs override back to default/auto/none; logging `[UI] cleared ...`). |
 
 Excluded intentionally:
@@ -608,6 +612,7 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `move:x:y` | pointer movement |
 | `wheel:x:y:n` | n notches, positive = up |
 | `click:x:y` | a left click through `ui_wndproc` or the SDL mouse handler; it reaches the game when no page is open |
+| `motion:dx:dy` | move a simulated system pointer by that much and send the event to the backend; it starts at the center.  Only without a window |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` `PAUSE` and arrows |
 | `window:focus` / `blur` / `minimize` / `restore` | that event through `ui_wndproc` or the SDL window handler; no window changes |
 | `window:start-unfocused` | SDL2 windows, including SDL's `dummy` driver: act as if the window opened without focus.  The time is ignored |
@@ -674,6 +679,8 @@ every C test it finds:
 | `tools/host_tests/window_state_test.c` | 970 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 | `tools/host_tests/host_dpi_test.c` | 590 | monitor scaling at 100 to 300% ([QOL.md](QOL.md#monitor-scaling)): sizes, moving there and back, units, pointer, placement |
 | `tools/host_tests/host_present_test.c` | 30698 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
+| `tools/host_tests/pointer_motion_test.c` | 421 | pointer speed and acceleration: exact distances, fractions, edges, leaving the window, a system that refuses |
+| `tools/host_tests/pointer_aid_test.c` | 520 | reading the game's pointer without writing, ring and larger pointer at 8 client sizes, when they are redrawn |
 | `tools/host_tests/log_line_test.c` | 30 | trace lines reach stderr in one write, at once and complete, also when long or from two threads |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
@@ -681,7 +688,7 @@ list the sources it links (or `none`) in a `host-test-sources:` comment.  Nothin
 registering.  A test that links `host_settings.c` includes `settings_stubs.h` for
 the callbacks named in the table.
 
-`tools/settings_golden_test.py` runs the finished program in 489 ways and
+`tools/settings_golden_test.py` runs the finished program in 529 ways and
 compares `--help`, the generated prefs file, messages, exit codes and merged
 values with `tools/golden/host_settings.json`, recorded before the settings moved
 into the table and extended for each option added since.
