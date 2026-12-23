@@ -30,6 +30,12 @@ int save_ui_init(HostPages *pages);
  * or question is unfinished. */
 int save_ui_load(const char *path, const char *label);
 
+/* The same for a file that did not come from a menu of the running game: dropped,
+ * --open, or picked from recent planets.  It closes the Lovelock pages, waits as long
+ * as the game is busy, also at its title, and leaves the game's copy-protection
+ * question to the player.  While it waits, a newer load takes its place. */
+int save_ui_open(const char *path, const char *label);
+
 /* Open the game's own Load Planet, for systems without a file window.  Asks the
  * same question first, unless the game will.  Returns 0 like save_ui_load(). */
 int save_ui_load_in_game(const struct CPU *cpu);

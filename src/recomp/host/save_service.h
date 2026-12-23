@@ -47,7 +47,10 @@ enum {
     SAVE_NO_BACKUP = 0x02u,
     /* Load: throw away unsaved progress.  Without it, a load with unsaved
      * progress ends in SAVE_FAIL_UNSAVED and changes nothing. */
-    SAVE_DISCARD_UNSAVED = 0x04u
+    SAVE_DISCARD_UNSAVED = 0x04u,
+    /* Load: let the game ask its copy-protection question if it has not been
+     * answered yet, as its own Load Planet does.  Without it, it is skipped. */
+    SAVE_ASK_PROTECTION = 0x08u
 };
 
 typedef struct SaveRequest {
@@ -143,6 +146,10 @@ typedef enum SaveFileChange {
     SAVE_FILE_SAME = 0, SAVE_FILE_CHANGED, SAVE_FILE_GONE
 } SaveFileChange;
 SaveFileChange save_service_file_change(void);
+
+/* Called with the path after the player saved to or loaded from a file, in the
+ * game's menus or through this service.  Autosaves do not count. */
+void save_service_on_file(void (*fn)(const char *path));
 
 /* ---- driven by the runtime ---------------------------------------------- */
 

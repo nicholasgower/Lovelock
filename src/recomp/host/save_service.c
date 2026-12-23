@@ -100,6 +100,15 @@ static struct {
     const char *seen[2][16];    /* hooks that have fired, for the trace */
 } g;
 
+static void (*g_on_file)(const char *path);
+
+void save_service_on_file(void (*fn)(const char *path)) { g_on_file = fn; }
+
+static void used_file(const char *path)
+{
+    if (g_on_file && path[0]) g_on_file(path);
+}
+
 /* ---- guest memory ------------------------------------------------------- */
 
 static uint32_t at(uint32_t seg, uint32_t off) { return seg * 16u + off; }
@@ -362,7 +371,10 @@ static void do_save(CPU *cpu)
             guest_cp437_to_utf8(meta.name, g.planet, sizeof g.planet);
         g.time_utc = (int64_t)time(NULL);
         g.any = progress_now(cpu);
-        if (!(g.flags & SAVE_KEEP_UNSAVED)) g.player = g.any;
+        if (!(g.flags & SAVE_KEEP_UNSAVED)) {
+            g.player = g.any;
+            used_file(g.path);
+        }
     }
     finish(ok ? SAVE_OK : g.result, 0, 0);
 }
@@ -400,7 +412,9 @@ static void do_load(CPU *cpu)
              g.pos == PLA_FILE_SIZE;
     if (!ok && !g.opened) {                 /* the planet was not touched */
         memcpy(name, old_name, sizeof old_name);
-        finish(SAVE_FAIL_READ, 0, 0);
+        /* The game asked its question, and it was not answered. */
+        finish((g.flags & SAVE_ASK_PROTECTION) && !cpu->mem[at(DGROUP, D_ANSWERED)] ?
+               SAVE_FAIL_CANCELLED : SAVE_FAIL_READ, 0, 0);
         return;
     }
     /* No current file: Save Planet asks for a name, so it cannot overwrite the
@@ -412,6 +426,7 @@ static void do_load(CPU *cpu)
     if (ok) {
         g.player = g.any = progress_now(cpu);
         save_service_report_copies(g.path);
+        used_file(g.path);
     } else wr16(cpu, at(DGROUP, D_PLANET), 0);    /* do not run half a planet */
     finish(ok ? SAVE_OK : SAVE_FAIL_READ, 0, !ok);
 }
@@ -534,7 +549,8 @@ static int answer(CPU *cpu, const char *fn)
         return skip(cpu, 0);
     if (!strcmp(fn, "fn_1AB70"))                /* 1: discard the changes */
         return skip(cpu, stack_word(cpu, 2) == D_UNSAVED_TEXT);
-    if (!strcmp(fn, "fn_1676C") && !cpu->mem[at(DGROUP, D_ANSWERED)])
+    if (!strcmp(fn, "fn_1676C") && !cpu->mem[at(DGROUP, D_ANSWERED)] &&
+        !(g.flags & SAVE_ASK_PROTECTION))
         return skip(cpu, 1);                    /* copy protection */
     return 0;
 }
@@ -561,6 +577,7 @@ static void remember_file(CPU *cpu, int loaded)
     else if (g.file[0]) (void)host_stat(g.file, &g.file_stat);
     g.opening[0] = 0;
     if (trace_enabled()) trace_log("[SERVICE] file '%s'\n", g.file);
+    used_file(g.file);
 }
 
 const char *save_service_current_file(void) { return g.file; }
