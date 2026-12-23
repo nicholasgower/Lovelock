@@ -3,9 +3,10 @@
 
 The baseline (tools/golden/host_settings.json) was captured from commit e779285,
 before the options moved to the descriptor table in src/recomp/host/
-host_settings.c.  It covers --help, the generated prefs file, all error messages
-and exit codes, the early --help/--version scan, and which of command line,
-environment, prefs and default wins for each option.
+host_settings.c, and has been extended for each option added since.  It covers
+--help, the generated prefs file, all error messages and exit codes, the early
+--help/--version scan, and which of command line, environment, prefs and default
+wins for each option.
 
 Most cases need no game files: they stop at a missing SIMEARTH.EXE, after the
 options were merged, and read the merged values from the trace and the crash
@@ -39,6 +40,7 @@ DEFAULT_GAME = os.environ.get("SIMEARTH_DIR", BUILTIN)
 MISSING = ["--game-dir", "missing"]
 
 VALUE_OPTIONS = ["--game-dir", "--exe", "--scale", "--volume", "--sound",
+                 "--display-filter", "--display-aspect", "--display-scaling",
                  "--screenshot-format", "--keymap", "--enhance",
                  "--map-inspector", "--prefs", "--data-dir"]
 FLAGS = ["--fullscreen", "--windowed", "--mute", "--no-mute", "--save-backups",
@@ -132,6 +134,12 @@ def build_cases() -> list[Case]:
         # name, prefs line, env, cli
         ("scale", "scale = 1", None, ["--scale", "3"]),
         ("fullscreen", "fullscreen = on", None, ["--windowed"]),
+        ("display_filter", "display_filter = sharp",
+         {"SIMEARTH_DISPLAY_FILTER": "nearest"}, ["--display-filter", "crt"]),
+        ("display_aspect", "display_aspect = 4:3",
+         {"SIMEARTH_DISPLAY_ASPECT": "square"}, ["--display-aspect", "stretch"]),
+        ("display_scaling", "display_scaling = fit",
+         {"SIMEARTH_DISPLAY_SCALING": "auto"}, ["--display-scaling", "integer"]),
         ("volume", "volume = 11", {"SIMEARTH_VOLUME": "22"}, ["--volume", "33"]),
         ("mute", "mute = on", {"SIMEARTH_MUTE": "0"}, ["--mute"]),
         ("save_backups", "save_backups = off", {"SIMEARTH_SAVE_BACKUPS": "yes"},
