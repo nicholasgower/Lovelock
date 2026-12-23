@@ -5733,7 +5733,8 @@ static void *tick_thread(void *unused)
 
 /* SIMEARTH_WATCHDOG_FROM=sound|video (tests): start counting when the sound driver
  * has set the timer or the game has set a graphics mode, so a slow boot does not
- * shorten the measured time.  A boot that takes too long is reported as such. */
+ * shorten the measured time.  A boot that takes too long is reported as such.
+ * The virtual clock does not need this and ignores it. */
 #ifndef __WIIU__
 #define WATCHDOG_BOOT_MS 15000
 static void watchdog_wait_boot(void)
