@@ -46,8 +46,8 @@ py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\save_format.py --selftest
-py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.6.0-Windows-x64 --game-dir "<SimEarth dir>"
-py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.6.0-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.6.1-Windows-x64 --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.6.1-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
 py -3.14 tools\audio_test.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
@@ -66,7 +66,7 @@ Latest results:
 
 | Check | Result |
 |---|---|
-| Builder GUI (`tools/builder_gui_test.py`, headless) | 35 game-free checks on Windows GUI-subsystem bootstrap / 37 on Linux SDL2 build (plus hosted CI compile + game-free run); full staged flow passes 57 checks on Windows and 59 on Linux (WSL2 Ubuntu 24.04, SDL dummy): picker queue/cancel, live 10-file checklist, text edit/Tab focus/config persistence, BMP 640x400 snapshots, worker build (`Built Lovelock` log, 100% progress, `ready.json`, uppercase game copy), Play hides menu (`window_visible=0`, buttons disabled), headless game watchdog exit 3, menu restored + `Lovelock exited (status 3).` log, already-built Play state; Linux no-args/no-TTY launch opens hidden GUI |
+| Builder GUI (`tools/builder_gui_test.py`, headless) | 47 game-free checks on Windows GUI-subsystem bootstrap / 49 on Linux SDL2 build (plus hosted CI compile + game-free run); full staged flow passes 69 checks on Windows and 71 on Linux (WSL2 Ubuntu 24.04, SDL dummy): picker queue/cancel, live 10-file checklist, text edit/Tab focus/config persistence, BMP 640x400 snapshots, worker build (`Built Lovelock` log, 100% progress, `ready.json`, uppercase game copy), Play hides menu (`window_visible=0`, buttons disabled), headless game watchdog exit 3, menu restored + `Lovelock exited (status 3).` log, already-built Play state; Linux no-args/no-TTY launch opens hidden GUI |
 | Lift (`tools/lift_simearth.py`) | 0 lift errors ([current numbers](STATUS.md#current-numbers)); includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No), Globe callback/table seeds (`2812B`, `27DA7`, `0E086`), `2C8A0` (Globe scroll fallthrough), `03F10` (longer simulation ticks) and `238F4` (disaster palette/Plague), plus self-modifying 8-bit blitter instruction sites; SMC emitted via `recomp_smc_exec8` |
 | Driver jump-table/SMC/tail test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base`; `ok: 2 SMC sites discovered/emitted (unsupported ignored)`; `ok: tail jumps use trampoline and direct calls drain it` |
 | Symbol metadata (`tools/check_symbols.py`) | `OK`: every catalog function, thunk, host symbol, emitted symbol and required runtime reference resolves; save-contract and `docs/MODULES.md` cross-checks pass; `--selftest` 24 positive/negative drift cases pass |

@@ -45,9 +45,9 @@ link here from other documents.
   Builds/play use worker threads over the existing `prepare()`/`play` paths
   with `logs/setup.log` still written and prepare env vars restored.
   Test-only `LOVELOCK_BUILDER_UI_SCRIPT` + `tools/builder_gui_test.py` cover
-  35 game-free headless checks on Windows / 37 on Linux (hosted CI compiles
-  the Linux bootstrap with `libsdl2-dev`) and full staged build/Play flows (57
-  Windows / 59 Linux WSL2 checks).  Linux payload staging now also copies nested
+  47 game-free headless checks on Windows / 49 on Linux (hosted CI compiles
+  the Linux bootstrap with `libsdl2-dev`) and full staged build/Play flows (69
+  Windows / 71 Linux WSL2 checks).  Linux payload staging now also copies nested
   `src/recomp/platform/font8x8.h` for the SDL2 crash window.
 - **Runtime / boot:** lifted MSC CRT startup, overlay manager, config/resource
   validation/loading, EGA mode 10h planar video, keyboard/mouse callbacks,
@@ -319,7 +319,7 @@ link here from other documents.
   `scripts/verify_release.ps1`,
   `scripts/package_release.ps1`, `docs/RELEASE.md` and the manual self-hosted
   `release-verify-selfhosted.yml` document/implement local or self-hosted full
-  verification with user-supplied game files (version 0.6.0; official
-  Lovelock releases v0.4.0 through v0.6.0 on `nicholasgower/Lovelock` with
+  verification with user-supplied game files (version 0.6.1; official
+  Lovelock releases v0.4.0 through v0.6.1 on `nicholasgower/Lovelock` with
   portable setup/play archives and source archive; historical local tags
   `v0.3.0` and `v0.4.0` remain on their original commits).

@@ -144,17 +144,17 @@ use `SDL_VIDEODRIVER=dummy`).  Commands are semicolon-separated:
 
 The script runs against the real widgets, validation, worker threads, config
 and log capture; it is inert unless the environment variable is set.
-`tools/builder_gui_test.py --exe <bootstrap>` runs 35 game-free checks on
-Windows and 37 on Linux (default
+`tools/builder_gui_test.py --exe <bootstrap>` runs 47 game-free checks on
+Windows and 49 on Linux (default
 paths, picker queue including cancel, checklist all-present/missing, text
 editing, Tab focus order, Quit button, config persistence, BMP snapshots,
 `--help`, and Linux no-args/no-TTY GUI detection).  With `--game-dir <real
 SimEarth folder>` on a staged release it also runs the full graphical build
 (`Built Lovelock` log/100% progress/`ready.json`) and Play flow (window hidden
 while the headless game runs with watchdog exit 3, window restored, already
-built Play on a second launch): 57 checks on Windows and 59 on Linux (the two
+built Play on a second launch): 69 checks on Windows and 71 on Linux (the two
 extra checks are the Linux no-args launch).  Hosted CI compiles the Linux
-bootstrap with `libsdl2-dev` and runs the 37 game-free checks.
+bootstrap with `libsdl2-dev` and runs the 49 game-free checks.
 
 The native OS folder picker dialogs (`SHBrowseForFolderW`, zenity/kdialog)
 are interactive-desktop dialogs and are not opened by the headless tests;
