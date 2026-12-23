@@ -3591,12 +3591,14 @@ def scenario_map_viewer(args, verbose):
         w, _, rgb = read_png(run.run_dir / path)
         colors: dict = {}
         for r in cells:
-            # One column, clear of grid lines, coasts and the letter that is in
-            # the middle of a 2x2 block.
-            dx = size - 4 if r[0] % 2 else 3
+            # Inside the cell, clear of grid lines and coasts.  Only letters are
+            # pure black or white.
             for dy in range(3, size - 3):
-                at = ((top + r[1] * size + dy) * w + left + r[0] * size + dx) * 3
-                colors.setdefault(key(r), set()).add(rgb[at:at + 3])
+                at = ((top + r[1] * size + dy) * w + left + r[0] * size + 3) * 3
+                row = rgb[at:at + (size - 6) * 3]
+                colors.setdefault(key(r), set()).update(
+                    {row[i:i + 3] for i in range(0, len(row), 3)}
+                    - {b"\0\0\0", b"\xff\xff\xff"})
         c.note(f"{layer}: {len(colors)} kinds of cell")
         c.need(len(colors) >= 3, f"{layer}: only {len(colors)} kinds of cell")
         c.need(all(len(v) <= 2 for v in colors.values()),

@@ -98,7 +98,7 @@ int mapview_sample(MapView *m, const uint8_t *mem, size_t mem_size);
 
 /* The whole planet with its legend as a top-down RGB24 image.  malloc()ed, or
  * NULL without a planet.  The map starts at MAPVIEW_PNG_X, MAPVIEW_PNG_Y. */
-#define MAPVIEW_PNG_CELL 12             /* px */
+#define MAPVIEW_PNG_CELL 20             /* px, room for a letter */
 #define MAPVIEW_PNG_X 68
 #define MAPVIEW_PNG_Y 92
 uint8_t *mapview_image(const MapView *m, int *w, int *h);

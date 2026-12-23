@@ -583,7 +583,7 @@ static void test_export(void)
     static const char prefix[] = "[UI] map view export saved: ";
     char path[2][512];
     HwRect r;
-    int w, h, bad = 0;
+    int w, h, bad = 0, blank = 0;
     new_planet();
     memcpy(g_copy, g_mem, MEM);
     start(640, 350);
@@ -597,12 +597,18 @@ static void test_export(void)
     for (int x = 0; rgb && x < 128; x++) {
         for (int y = 0; y < 64; y++) {
             MapStyle st = map_palette_style(g_m.grid.layer, g_m.grid.cell[x][y]);
-            uint32_t c = rgb_at(rgb, w, MAPVIEW_PNG_X + x * MAPVIEW_PNG_CELL + 6,
-                                MAPVIEW_PNG_Y + y * MAPVIEW_PNG_CELL + 6);
-            bad += c != st.color && c != st.ink;
+            int letter = 0;
+            for (int i = 3; i < MAPVIEW_PNG_CELL - 3; i++)
+                for (int j = 3; j < MAPVIEW_PNG_CELL - 3; j++) {
+                    uint32_t c = rgb_at(rgb, w, MAPVIEW_PNG_X + x * MAPVIEW_PNG_CELL + i,
+                                        MAPVIEW_PNG_Y + y * MAPVIEW_PNG_CELL + j);
+                    if (c == 0xFF000000u || c == 0xFFFFFFFFu) letter++;
+                    else bad += c != st.color && c != st.ink;
+                }
+            blank += letter < 8 || letter > 150;
         }
     }
-    CHECKF(bad == 0, "%d cells of the picture are wrong", bad);
+    CHECKF(bad == 0 && blank == 0, "%d px wrong, %d cells without a letter", bad, blank);
     for (int y = 0; rgb && y < h; y++)
         for (int x = MAPVIEW_PNG_X + 128 * MAPVIEW_PNG_CELL + 2; x < w; x++)
             for (int i = 0; i < g_m.grid.classes; i++)

@@ -86,7 +86,7 @@ the pointer moves or time passes.
 
 ## Export
 
-**Export PNG** writes `work/map_<date>_<time>.png`: always the whole planet, 12
+**Export PNG** writes `work/map_<date>_<time>.png`: always the whole planet, 20
 pixels per cell, with the title, date, numbers and full legend.  The grid follows
 the Grid button.  An existing file is never replaced, and nothing is written into
 the original game folder (see [exports](OVERLAY.md#planet-dashboard)).
