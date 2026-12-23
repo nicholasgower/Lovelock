@@ -4,6 +4,7 @@
  *
  * host-test-sources: src/recomp/host/save_catalog.c src/recomp/host/save_files.c
  * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_restore.c
+ * host-test-sources: src/recomp/host/save_index.c
  * host-test-sources: src/recomp/host/save_txn.c src/recomp/host/host_error.c
  * host-test-sources: src/recomp/host/save_trash.c src/recomp/host/save_paths.c
  * host-test-sources: src/recomp/host/save_sync.c src/recomp/host/export_file.c
@@ -349,12 +350,6 @@ static const SaveEntry *entry_at(const char *path)
     return NULL;
 }
 
-static int add_text(const char *path, const char *mode, const char *text)
-{
-    FILE *f = host_fopen(path, mode);
-    return f && fputs(text, f) >= 0 && fclose(f) == 0;
-}
-
 static void test_backup_facts(void)
 {
     static SaveBackupRecord a, b, c;
@@ -367,21 +362,16 @@ static void test_backup_facts(void)
     CHECK(save_backup_make_for(SAVE_BACKUP_RESTORED, "w \xC3\xA9.pla", "game", &b, g_err,
                                sizeof g_err));
     CHECK(save_backup_make("work/quick/slot_3.pla", "game", &c, g_err, sizeof g_err));
-    /* One without a line, one with two, and lines that make no sense. */
+    /* One without an entry, one that is damaged, and a file of the player. */
     CHECK(sf_write("kept/old_one_20200102-030405-006-001.pla", PLA_FILE_SIZE, 0));
-    CHECK(sf_write("kept/twice.pla", PLA_FILE_SIZE, 0));
     CHECK(sf_write("kept/mine.pla", PLA_FILE_SIZE, 1700000000));
     CHECK(sf_write("kept/bad_20200102-030405-006-001.pla", 500, 0));
-    CHECK(add_text("kept/" SAVE_BACKUP_INDEX, "ab",
-          "twice.pla\t5\tsave\t/a.pla\ntwice.pla\t6\tnew reason\t/b.pla\r\n"
-          "mine.pla\nmine.pla\tx\tsave\t/c.pla\nmine.pla\t9\tsave\tc.pla\n\n\t\t\t\n"
-          "mine.pla\t9\tsave\t/cut off"));
     save_catalog_scan("");
     read_all();
     const SaveEntry *e = entry_at(a.path);
     CHECK(host_path_abs("w \xC3\xA9.pla", full, sizeof full));
     CHECK(e && e->origin && !strcmp(e->origin, full) && e->why == SAVE_BACKUP_SAVED &&
-          e->when == a.time_utc && save_entry_loadable(e));
+          e->when - a.time_utc <= 2 && a.time_utc - e->when <= 2 && save_entry_loadable(e));
     save_entry_label(e, s, sizeof s);
     CHECK(!strcmp(s, "w \xC3\xA9.pla"));          /* the real name, not "w__" */
     e = entry_at(b.path);
@@ -389,8 +379,6 @@ static void test_backup_facts(void)
     e = entry_at(c.path);
     save_entry_label(e, s, sizeof s);
     CHECK(!strcmp(s, "Slot 3"));
-    e = entry_at("kept/twice.pla");
-    CHECK(e && e->when == 6 && !strcmp(e->origin, "/b.pla") && !e->why);
     e = entry_at("kept/mine.pla");
     CHECK(e && !e->origin && e->when == 1700000000);
     e = entry_at("kept/old_one_20200102-030405-006-001.pla");
@@ -403,9 +391,23 @@ static void test_backup_facts(void)
           !save_backup_parse_name("_20200102-030405-006-001.pla", s, sizeof s, &when) &&
           !save_backup_parse_name("a_20200102-030405-006-001.pla.x", s, sizeof s, &when));
 
-    /* The list cannot be written: the backup is made anyway. */
+    /* Autosaves are named after their planet, with or without an entry. */
+    CHECK(sf_write("work/autosaves/Mars_20200102-030405-006-001.pla", PLA_FILE_SIZE, 0));
+    CHECK(sf_write("work/autosaves/Venus_20200102-030405-006-002.pla", PLA_FILE_SIZE,
+                   1700000000));
+    CHECK(save_index_add("work/autosaves/Venus_20200102-030405-006-002.pla", "",
+                         SAVE_BACKUP_UNKNOWN));
+    save_catalog_scan("");
+    e = entry_at("work/autosaves/Mars_20200102-030405-006-001.pla");
+    save_entry_label(e, s, sizeof s);
+    CHECK(!strcmp(s, "Mars") && !e->origin && e->when < 1578096000);
+    e = entry_at("work/autosaves/Venus_20200102-030405-006-002.pla");
+    save_entry_label(e, s, sizeof s);
+    CHECK(!strcmp(s, "Venus") && !e->origin && e->when == 1700000000);
+
+    /* The index cannot be written: the backup is made anyway. */
     set_env("SIMEARTH_BACKUP_DIR", "kept2");
-    host_mkdir("kept2"); host_mkdir("kept2/" SAVE_BACKUP_INDEX);
+    host_mkdir("kept2"); host_mkdir("kept2/" SAVE_INDEX_NAME);
     CHECK(save_backup_make("a.pla", "game", &a, g_err, sizeof g_err) && sf_there(a.path));
     save_catalog_scan("");
     CHECK(count(SAVE_KIND_BACKUP) == 1 && !entry_at(a.path)->origin);

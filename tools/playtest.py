@@ -4479,15 +4479,17 @@ def scenario_backup_restore(args, verbose):
     loads = [r for op, r in service_results(run) if op == "load"]
     c.need(loads == [4, 0], f"load results {loads}")        # 4: unsaved progress
     folder = run.run_dir / "my backups"
-    rows = [x.split("\t") for x in
-            (folder / "backups.txt").read_text(encoding="utf-8").splitlines()] \
-        if (folder / "backups.txt").is_file() else []
+    index = folder / "saves.index"
+    rows = [x.split(" ", 4) for x in index.read_text(encoding="utf-8").splitlines()[1:]] \
+        if index.is_file() else []                  # date, size, reason, name, origin
     c.need([r[2] for r in rows] == ["save", "restore"], f"index {rows}")
-    c.need(sorted(r[0] for r in rows) == sorted(p.name for p in folder.glob("*.pla")),
+    c.need(sorted(r[3] for r in rows) == sorted(p.name for p in folder.glob("*.pla")),
            "the index does not match the backups")
+    c.need({p.name for p in folder.iterdir()} == {"saves.index", *(r[3] for r in rows)},
+           "other files in the backup folder")
     if len(rows) != 2:
         return c, run
-    first, second = ((folder / r[0]).read_bytes() for r in rows)
+    first, second = ((folder / r[3]).read_bytes() for r in rows)
     c.need(first != second, "both backups are the same planet")
     c.need(quick_slot(run, 1) == first, "the slot is not what the backup holds")
     c.need(not (run.run_dir / "work" / "backups").exists(), "used the default folder")
@@ -4801,6 +4803,168 @@ def scenario_quick_slots(args, verbose):
             encoding="utf-8", errors="replace")))
     c.need(len(hooks) > 10 and hooks == seen,
            f"hooks that never fired: {sorted(hooks - seen)}")
+    return c, run
+
+
+def scenario_autosaves(args, verbose):
+    """Rolling autosaves: while running, paused, next to the player's own Save
+    dialog, when the game ends, after a failure or a crash, and switched off."""
+    import save_format
+    c = Checker("autosaves", verbose)
+    on = {"SIMEARTH_AUTOSAVE": "1", "SIMEARTH_AUTOSAVE_QUIT": "0"}
+    old_name = "Random_World_20200101-000000-000-001.pla"
+
+    def files(run):
+        d = run.run_dir / "work" / "autosaves"
+        found = sorted(d.glob("*.pla")) if d.is_dir() else []
+        for p in found:
+            r = subprocess.run([sys.executable, save_format.__file__, str(p)],
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            c.need(r.returncode == 0, f"{run.name}: {p.name}: {r.stdout[-200:]}")
+        return found
+
+    def dismiss(start, end):
+        """Enter closes the game's notices, which an autosave waits for."""
+        return [(t, KEY_ENTER) for t in range(start, end, 3000)]
+
+    # 1. By the planet's years, so once a minute here, keeping two.
+    run = quick_run("autosaves", 200, [(198000, "quit")], args, extra={
+        **on, "SIMEARTH_AUTOSAVE_YEARS": "10", "SIMEARTH_AUTOSAVE_MINUTES": "0",
+        "SIMEARTH_AUTOSAVE_SLOTS": "2"},
+        keys=dismiss(20000, 197000))
+    common_boot_checks(c, run, expect_rc=(0,))
+    saves = files(run)
+    made = service_results(run)
+    c.need(len(saves) == 2 and made == [("save", 0)] * 3, f"kept {saves} of {made}")
+    c.need(osd_texts(run) == ["Autosaved"] * 3, f"texts {osd_texts(run)}")
+    c.need(all(p.name.startswith("Random_World_") for p in saves), f"names {saves}")
+    c.need(not (run.run_dir / "work" / "backups").exists(), "an autosave was backed up")
+    c.need(not list(run.run_dir.glob("*.pla")), "a save beside the player's")
+    if not saves:
+        return c, run
+    good = saves[-1].read_bytes()
+    c.need(good != saves[0].read_bytes(), "both autosaves are the same")
+
+    # The game's own loader takes one.
+    def own_file(d):
+        (d / "TEST.PLA").write_bytes(good)
+    mouse = drag_events(14000, 10, 8, *FILE_LOAD)
+    mouse += click_events(16500, *LOAD_DIALOG_ROW)
+    mouse += click_events(17500, *LOAD_DIALOG_LOAD)
+    run = quick_run("autosaves_load", 22, [(13000, "press:CTRL+F6")], args, mouse,
+                    prepare=own_file)
+    common_boot_checks(c, run)
+    c.need("[SERVICE] hook watch fn_094B3" in run.text, "the game did not load one")
+
+    def seed(d):
+        (d / "work" / "autosaves").mkdir(parents=True)
+        (d / "work" / "autosaves" / old_name).write_bytes(good)
+        then = int(time.mktime((2020, 1, 1, 0, 0, 0, 0, 0, -1)))
+        os.utime(d / "work" / "autosaves" / old_name, (then, then))
+        (d / "work" / "autosaves" / "saves.index").write_text(
+            f"lovelock-saves 1\n{then} {len(good)} - {old_name} \n", newline="\n")
+
+    # 2. Paused: one autosave of what was not saved yet, then nothing to do.
+    run = quick_run("autosaves_paused", 230, [(14000, "press:PAUSE"), (228000, "quit")],
+                    args, extra={**on, "SIMEARTH_AUTOSAVE_MINUTES": "1"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(len(files(run)) == 1, f"paused: {len(files(run))} autosaves")
+
+    # 3. Due while the player's own Save dialog is open: it waits, the typed name
+    # arrives whole, and the player's file is written first.
+    mouse = drag_events(60000, 10, 8, *FILE_SAVE)
+    mouse += click_events(62000, *SAVE_DIALOG_NAME)
+    mouse += click_events(100000, *SAVE_DIALOG_SAVE)
+    keys = [*dismiss(17000, 59000),
+            (90000, "1474"), (90400, "1265"), (90800, "1f73"), (91200, "1474"),
+            *dismiss(110000, 122000)]
+    run = quick_run("autosaves_dialog", 125, [(14000, "press:CTRL+F6"),
+                                              (123000, "quit")], args, mouse, keys,
+                    extra={**on, "SIMEARTH_AUTOSAVE_MINUTES": "1"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need((run.run_dir / "test.pla").is_file(), "dialog: the player's save is missing")
+    order = [run.text.find(s) for s in ("[SAVE] published 'test.pla'",
+                                        "[SAVE] autosaved")]
+    c.need(0 <= order[0] < order[1], f"dialog: order {order}")
+
+    # 4. Leaving: the game's own Quit, and the close button with Don't save.  After
+    # Save there is nothing left to keep.
+    quit_on = {"SIMEARTH_AUTOSAVE": "1"}
+    mouse = drag_events(14000, 10, 8, *FILE_QUIT) + click_events(16500, 408, 226)
+    run = quick_run("autosaves_quit", 22, [], args, mouse, extra=quit_on)
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(len(files(run)) == 1, f"quit: {len(files(run))} autosaves")
+    ui = [(14000, "close"), (14400, "key:TAB"), (14500, "key:TAB"),
+          (14600, "key:ENTER")]
+    run = quick_run("autosaves_close", 22, ui, args, prepare=seed, extra={
+        **quit_on, "SIMEARTH_ASK_BEFORE_CLOSE": "1", "SIMEARTH_AUTOSAVE_SLOTS": "1"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    left = files(run)
+    c.need(len(left) == 1 and left[0].name != old_name, f"close: {left}")
+    ui = [(14000, "close"), (14400, "key:TAB"), (14500, "key:ENTER")]
+    run = quick_run("autosaves_saved", 22, ui, args, extra={
+        **quit_on, "SIMEARTH_ASK_BEFORE_CLOSE": "1",
+        "SIMEARTH_FILE_DIALOG_SCRIPT": "save:kept.pla"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need((run.run_dir / "kept.pla").is_file() and not files(run),
+           "saved: an autosave although the planet was just saved")
+
+    # 5. A full disk, and a crash in the middle of the write: the previous
+    # autosave stays as it was, even when only one is kept.
+    for name, fault, rc in (("full", "full:20000", 0), ("killed", "kill:20000", 9)):
+        run = quick_run(f"autosaves_{name}", 80, [(78000, "quit")], args, prepare=seed,
+                        keys=dismiss(20000, 77000),
+                        extra={**on, "SIMEARTH_AUTOSAVE_MINUTES": "1",
+                               "SIMEARTH_AUTOSAVE_SLOTS": "1",
+                               "SIMEARTH_SAVE_FAULT": fault})
+        common_boot_checks(c, run, expect_rc=(rc,))
+        left = files(run)
+        c.need([p.name for p in left] == [old_name] and left[0].read_bytes() == good,
+               f"{name}: {left}")
+        want = ["Autosave: Not saved: the disk may be full. The old save is unchanged."]
+        c.need(rc or osd_texts(run) == want, f"{name}: texts {osd_texts(run)}")
+
+    # 6. Off is the default: no file, folder or message.
+    run = quick_run("autosaves_off", 200, [(198000, "close")], args)
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(not (run.run_dir / "work" / "autosaves").exists() and
+           not service_results(run) and not osd_texts(run),
+           "off: something was done")
+    return c, run
+
+
+def scenario_backup_retention(args, verbose):
+    """Old backups go after a new one, only those that Lovelock made, and with the
+    default settings none of a day's."""
+    c = Checker("backup_retention", verbose)
+    ui = [(t, "press:Ctrl+1") for t in range(14000, 19000, 900)]
+
+    def own(d):
+        (d / "work" / "backups").mkdir(parents=True)
+        (d / "work" / "backups" / "mine.pla").write_bytes(b"x")
+        (d / "slot_1.pla").write_bytes(b"y")
+
+    for name, extra, want in (
+            ("backup_retention_default", {}, 5),
+            ("backup_retention", {"SIMEARTH_BACKUP_KEEP": "2",
+                                  "SIMEARTH_BACKUP_DAYS": "0"}, 2)):
+        run = quick_run(name, 30, ui, args, extra=extra, prepare=own)
+        common_boot_checks(c, run)
+        c.need(service_results(run) == [("save", 0)] * 6,
+               f"{name}: saves {service_results(run)}")
+        d = run.run_dir / "work" / "backups"
+        left = sorted(p.name for p in d.glob("slot_1_*.pla"))
+        made = re.findall(r"\[SAVE\] backup '[^'\n]*' -> '[^'\n]*?([^'/\\\n]+)'", run.text)
+        c.need(len(made) == 5 and left == sorted(made)[-want:],
+               f"{name}: left {left} of {made}")
+        lines = (d / "saves.index").read_text(encoding="utf-8").splitlines()
+        c.need(lines[0] == "lovelock-saves 1" and
+               sorted(x.split()[3] for x in lines[1:]) == left, f"{name}: index {lines}")
+        c.need(run.text.count("[SAVE] cleaned up: 1 old removed") == 5 - want,
+               f"{name}: wrong reports")
+        c.need((d / "mine.pla").read_bytes() == b"x" and
+               (run.run_dir / "slot_1.pla").read_bytes() == b"y",
+               f"{name}: a file of the player was touched")
     return c, run
 
 
@@ -7002,6 +7166,8 @@ SCENARIOS = {
     "quick_slots": scenario_quick_slots,
     "save_manager": scenario_save_manager,
     "backup_restore": scenario_backup_restore,
+    "autosaves": scenario_autosaves,
+    "backup_retention": scenario_backup_retention,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
     "tool_palettes": scenario_tool_palettes,

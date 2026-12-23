@@ -3,7 +3,7 @@
  *
  * host-test-sources: src/recomp/host/host_path.c src/recomp/host/save_paths.c
  * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_txn.c
- * host-test-sources: src/recomp/host/save_sync.c
+ * host-test-sources: src/recomp/host/save_sync.c src/recomp/host/save_index.c
  * host-test-sources: src/recomp/host/export_file.c src/recomp/host/pla_file.c
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_error.c
  */
@@ -98,7 +98,7 @@ typedef struct Listing {
 static int on_name(void *user, const char *name)
 {
     Listing *l = (Listing *)user;
-    if (!strcmp(name, SAVE_BACKUP_INDEX)) return 0;
+    if (!strcmp(name, "saves.index")) return 0;     /* save_index.h */
     l->count++;
     l->temps += save_txn_is_temp_name(name);
     snprintf(l->last, sizeof l->last, "%s", name);
@@ -410,7 +410,7 @@ static void test_game_folder_gone(void)
         CHECKF(save_backup_make("safe/w.pla", "gone", &rec, g_err, sizeof g_err),
                "%.200s", g_err);
         CHECK(same_file(rec.path, "world", 5) && host_remove(rec.path));
-        CHECK(host_remove("safe/kept/" SAVE_BACKUP_INDEX) && rmdir("safe/kept") == 0);
+        CHECK(host_remove("safe/kept/saves.index") && rmdir("safe/kept") == 0);
         SaveTxn *t = save_txn_begin("safe/w.pla", "gone", 1, NULL);
         CHECK(t != NULL);
         if (t) save_txn_end(t);

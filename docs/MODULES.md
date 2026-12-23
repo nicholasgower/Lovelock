@@ -314,6 +314,7 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `copyprotect_question_builder` | `fn_1676C` | `1676:000C` / `0x1676C` | Builds one of ten Appendix C questions for New/Load Planet | `observe_only` |
 | `copyprotect_answer_compare` | `fn_261CC` | `2444:1D8C` / `0x261CC` | Case-insensitive answer comparison; existing `recomp_enter` auto-answer hook | `safe_hook` |
 | `new_planet_start_flow` | `fn_0BEF5` | `0BA9:0465` / `0x0BEF5` | New Planet/scenario-start flow: copy protection, dirty check, scenario selector/parameter block setup, calls `fn_159B9`/`fn_03D4C` | `observe_only` |
+| `quit_save_prompt` | `fn_0C629` | `0BA9:0B99` / `0x0C629` | File > Quit: the Save Changes window, then the save writer, on to quit, or back | `observe_only` |
 | `ui_enter_key_handler` | `fn_0BCE7` | `0BA9:0257` / `0x0BCE7` | Keyboard Enter handler on menu/dialog paths | `observe_only` |
 | `ui_digit_key_handler` | `fn_0BE70` | `0BA9:03E0` / `0x0BE70` | Digit keyboard handler on text-entry paths | `observe_only` |
 | `ui_atmosphere_tab_switch` | `fn_0B8E6` | `0862:32C6` / `0x0B8E6` | Atmosphere category tab switch handler | `observe_only` |

@@ -21,7 +21,7 @@ static struct {
     SaveEntry **old;                    /* the list before, during a scan */
     int old_n;
     const char *current;                /* during a scan */
-    SaveBackupIndex *backups;           /* while a backup folder is listed */
+    SaveIndex index;                    /* of the folder being listed */
 } g;
 
 static void free_entry(SaveEntry *e)
@@ -56,19 +56,21 @@ static SaveEntry *take_old(SaveKind kind, const char *path, const HostStat *st)
     return NULL;
 }
 
-static void backup_facts(SaveEntry *e)
+/* What Lovelock wrote down about a copy, or what its name says. */
+static void copy_facts(SaveEntry *e)
 {
     char stem[128];
     const char *name = host_path_base(e->path);
-    const SaveBackupInfo *b = save_backup_index_find(g.backups, name);
-    if (!b) {
+    const SaveIndexEntry *x = save_index_find(&g.index, name);
+    if (!x) {
         (void)save_backup_parse_name(name, stem, sizeof stem, &e->when);
         return;
     }
-    e->when = b->time_utc;
-    e->why = b->why;
-    e->origin = (char *)malloc(strlen(b->origin) + 1);
-    if (e->origin) strcpy(e->origin, b->origin);
+    e->when = x->mtime;
+    e->why = x->why;
+    if (!x->origin[0]) return;
+    e->origin = (char *)malloc(strlen(x->origin) + 1);
+    if (e->origin) strcpy(e->origin, x->origin);
 }
 
 void save_catalog_add(SaveKind kind, const char *path)
@@ -101,7 +103,7 @@ void save_catalog_add(SaveKind kind, const char *path)
         e->kind = kind;
         e->size = st.size;
         e->mtime = e->when = st.mtime;
-        if (kind == SAVE_KIND_BACKUP) backup_facts(e);
+        if (kind == SAVE_KIND_BACKUP || kind == SAVE_KIND_AUTOSAVE) copy_facts(e);
         e->online_only = st.online_only;
         e->read = st.online_only;
     }
@@ -146,10 +148,10 @@ static int list_builtin(SaveKind kind)
     };
     char dir[HOST_PATH_MAX], other[HOST_PATH_MAX];
     if (!save_dir_path(dirs[kind], dir, sizeof dir)) return -1;
-    if (kind == SAVE_KIND_BACKUP) g.backups = save_backup_index_read(dir);
+    if (kind == SAVE_KIND_BACKUP || kind == SAVE_KIND_AUTOSAVE)
+        (void)save_index_read(dir, &g.index);
     int rc = save_catalog_add_folder(kind, dir);
-    save_backup_index_free(g.backups);
-    g.backups = NULL;
+    save_index_free(&g.index);
     /* Players may keep planets elsewhere, such as in a synced folder. */
     if (kind == SAVE_KIND_PLANET && g.current && *g.current &&
         host_path_dir(g.current, other, sizeof other) && !same_folder(dir, other))
@@ -280,9 +282,9 @@ void save_entry_label(const SaveEntry *e, char *out, size_t n)
     int64_t when;
     int slot, end = 0;
     int quick = e->origin ? in_quick_folder(e->origin) : e->kind == SAVE_KIND_QUICK;
-    if (e->kind == SAVE_KIND_BACKUP && !e->origin &&
+    if ((e->kind == SAVE_KIND_BACKUP || e->kind == SAVE_KIND_AUTOSAVE) && !e->origin &&
         save_backup_parse_name(base, stem, sizeof stem, &when))
-        snprintf(out, n, "%s.pla", stem);
+        snprintf(out, n, "%s%s", stem, e->kind == SAVE_KIND_BACKUP ? ".pla" : "");
     else if (quick && sscanf(base, "slot_%d.pla%n", &slot, &end) == 1 &&
         end && !base[end])
         snprintf(out, n, host_text("save.slot", "Slot %d"), slot);

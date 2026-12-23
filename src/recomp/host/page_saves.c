@@ -238,7 +238,8 @@ static const char *empty_text(void)
     case SAVE_KIND_QUICK:
         return host_text("saves.no_quick", "There are no quick saves yet.");
     case SAVE_KIND_AUTOSAVE:
-        return host_text("saves.no_auto", "There are no autosaves.");
+        return host_text("saves.no_auto", "There are no autosaves yet.  To "
+                         "have some, turn on Autosave in the settings, on the Saves tab.");
     case SAVE_KIND_BACKUP:
         if (!save_backup_enabled())
             return host_text("saves.backups_off", "Save backups is off, so no backups are "

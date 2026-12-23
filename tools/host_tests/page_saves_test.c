@@ -3,6 +3,7 @@
  *
  * host-test-sources: src/recomp/host/page_saves.c src/recomp/host/save_catalog.c
  * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_restore.c
+ * host-test-sources: src/recomp/host/save_index.c
  * host-test-sources: src/recomp/host/save_txn.c src/recomp/host/host_error.c
  * host-test-sources: src/recomp/host/save_files.c src/recomp/host/save_paths.c
  * host-test-sources: src/recomp/host/save_sync.c src/recomp/host/export_file.c

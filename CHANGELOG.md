@@ -11,6 +11,15 @@
 - **Restore a backup (`docs/SAVE_MANAGER.md`, #36):** the Backups tab of that page shows
   which file each backup came from, and when and why it was made.  Restore puts it back
   or saves it as a new file, and loads it.  The file it replaces is backed up first.
+- **Autosaves (`docs/AUTOSAVE.md`, #30):** Lovelock can save your planet by itself:
+  every few minutes, after a number of years on the planet, and when you quit.  Turn
+  on **Autosave** on the Saves tab of the settings; it is off by default.  The newest
+  five for each planet name are kept in `work/autosaves`, apart from your own saves.
+  An autosave never interrupts you and waits while a menu or dialog is open.
+- **Old backups are cleaned up (`docs/AUTOSAVE.md`, #38):** Lovelock keeps the newest
+  100 backups of each planet file and everything from the last 7 days.  You can change
+  both on the Saves tab and set a limit for the space.  Your own saves, the newest good
+  backup and all backups from earlier versions are never removed.
 
 ## 0.7.0 — 2026-12-22
 

@@ -68,6 +68,12 @@ overlay use (default) nothing is drawn or logged.
                         SIMEARTH_SPEAKER_CUTOFF (both: docs/AUDIO.md section 8)
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
+--backup-keep, --backup-days, --backup-max-mb
+                        when old backups are removed: docs/AUTOSAVE.md
+--autosave / --no-autosave
+                        save the planet by itself to work/autosaves (default
+                        off).  With --autosave-minutes, --autosave-years,
+                        --autosave-quit and --autosave-slots: docs/AUTOSAVE.md
 --sound MODE            guest sound system: auto (default: upgrade an
                         original Sound Mode I to AdLib/OPL2 A), config
                         (honor SIMEARTH.CFG verbatim), adlib, sb, pc,
@@ -196,6 +202,7 @@ limiter = off          # keep loud peaks from clipping
 speaker_tone = authentic # authentic | softened | low-pass (PC speaker mode only)
 speaker_cutoff = 2000  # 500..8000 Hz, for low-pass
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
+autosave = off         # also autosave_minutes, _years, _quit, _slots (docs/AUTOSAVE.md)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)

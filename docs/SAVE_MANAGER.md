@@ -10,7 +10,7 @@ Load Planet work as before.
 |---|---|
 | Planets | `.pla` files in the save folder, and in the folder of the planet being played |
 | Quick saves | `work/quick` |
-| Autosaves | `work/autosaves`; nothing writes there yet (#30, #38) |
+| Autosaves | `work/autosaves`; see [AUTOSAVE.md](AUTOSAVE.md) |
 | Backups | `work/backups`, or `SIMEARTH_BACKUP_DIR` |
 
 | Input | Action |
@@ -57,11 +57,10 @@ many backups it has.
 A damaged backup can only be shown or removed.  With Save backups off, the empty tab
 explains that; backups made earlier are still listed.
 
-What a backup's name cannot tell is in `backups.txt` in the same folder: a line with
-name, time, reason and full original path, separated by tabs.  A line is added for each
-backup, and a failure to write it never fails a save.  Without a line, as for backups
-of 0.7.0 and earlier, the name and time come from the file name and Restore offers only
-**New file**.  Lines of removed backups stay; they are short and do no harm.
+Where a backup came from and why it was made is in `saves.index` in the same folder,
+which the [clean-up](AUTOSAVE.md#the-index) uses too.  A failure to write it never fails
+a save.  Backups without an entry, as those of 0.7.0 and earlier, are named and dated
+from their file name, and Restore offers only **New file**.
 
 ## What it does to files
 
@@ -84,14 +83,13 @@ of 0.7.0 and earlier, the name and time come from the file name and Restore offe
 |---|---|
 | `save_catalog.c` | finds the files and reads what is in them, two per UI poll |
 | `save_files.c` | copy, rename, remove, with every safety check |
-| `save_backup.c` | makes backups; writes and reads `backups.txt` |
+| `save_backup.c`, `save_index.c` | make backups and record where they came from |
 | `save_restore.c` | puts a backup back through `save_txn.c` |
 | `save_trash.c` | the trash of Windows and Linux; macOS is in `mac_app.m` |
 | `page_saves.c` | the page |
 
 **To list files from somewhere else**, replace the source of that kind with
-`save_catalog_set_source()`; `save_catalog.h` has an example.  Autosaves with an index
-of their own are meant to do this.
+`save_catalog_set_source()`; `save_catalog.h` has an example.
 
 **Import and export (#39)** belong in the row of buttons, between Show in folder and
 Close: add their ids to `SavesArea` and their cases to `button_name()`, `enabled()` and
