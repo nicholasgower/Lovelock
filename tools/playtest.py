@@ -880,7 +880,7 @@ HANG_SECONDS = 300      # allowance for slow hosts before a run is killed
 
 
 def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None,
-                 prepare=None, holds=()):
+                 prepare=None, holds=(), options=()):
     run_dir = ROOT / "work" / "playtest" / name
     if run_dir.exists():
         remove_tree(run_dir)
@@ -909,7 +909,7 @@ def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None,
     t0 = time.time()
     with open(log_path, "wb") as lf:
         try:
-            rc = subprocess.call([str(exe), "--game-dir", game_dir],
+            rc = subprocess.call([str(exe), "--game-dir", game_dir, *options],
                                  cwd=str(run_dir), stdout=lf,
                                  stderr=subprocess.STDOUT, env=env,
                                  timeout=seconds + HANG_SECONDS)
@@ -4356,7 +4356,7 @@ SAVE_FAIL_READ = 7         # SaveResult in save_service.h
 
 
 def quick_run(name, seconds, ui, args, mouse=(), keys=(), snaps=(), prepare=None,
-              extra=None, planet=True):
+              extra=None, planet=True, options=()):
     """A run driven by quick-save and quick-load shortcuts."""
     env = {"SIMEARTH_UI_SCRIPT": snaps_script(ui)}
     env.update(extra or {})
@@ -4364,7 +4364,7 @@ def quick_run(name, seconds, ui, args, mouse=(), keys=(), snaps=(), prepare=None
     return run_scenario(
         name, keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), *keys]),
         mouse_script(base + list(mouse)), snaps_script(snaps), seconds,
-        args.exe, args.game_dir, extra=env, prepare=prepare)
+        args.exe, args.game_dir, extra=env, prepare=prepare, options=options)
 
 
 def scenario_lovelock_menu(args, verbose):
@@ -4685,6 +4685,135 @@ def scenario_quick_slots(args, verbose):
             encoding="utf-8", errors="replace")))
     c.need(len(hooks) > 10 and hooks == seen,
            f"hooks that never fired: {sorted(hooks - seen)}")
+    return c, run
+
+
+def scenario_open_files(args, verbose):
+    """Planets from outside: dropped on the window, --open from the title with the
+    copy-protection question, refused files, recent planets, and a file handed to a
+    game that is already running."""
+    import overlay_rows
+    c = Checker("open_files", verbose)
+    base = ROOT / "work" / "playtest"
+
+    def prefs(name, **more):
+        return {"SIMEARTH_PREFS": str(base / name / "host.ini"), **more}
+
+    def recents(run):
+        path = run.run_dir / "host.recents.txt"
+        if not path.is_file():
+            return []
+        return [Path(x).name for x in path.read_text(encoding="utf-8").splitlines()
+                if not x.startswith("#")]
+
+    def answers(run):
+        return re.findall(r"\[HOST\] load question: (\w+)", run.text)
+
+    # 1. Drops on a running planet.  The slot supplies a real planet file; Lovelock's
+    # own copies can be opened but are not listed.
+    slot = "work/quick/slot_1.pla"
+    ui = [(13800, "press:Ctrl+1"), (15500, "drop:gone.pla"), (16500, "drop:notes.txt"),
+          (17500, "key:F9"), (17700, f"drop:{slot}"), (18600, "key:ENTER"),  # = Cancel
+          (19500, f"drop:{slot}"), (20400, "key:TAB"), (20500, "key:ENTER")]
+    # The oceans appear just then, and the load waits for that notice to be closed.
+    run = quick_run("open_files", 25, ui, args, extra=prefs("open_files"),
+                    keys=[(23000, KEY_ENTER)],
+                    prepare=lambda d: (d / "notes.txt").write_text("x"))
+    common_boot_checks(c, run)
+    texts = osd_texts(run)
+    c.need(texts == ["Saved: Slot 1 (Random World)", "gone.pla: This file is not there.",
+                     "notes.txt: Lovelock opens only planet files (.pla).",
+                     "Close the game's message to go on loading.",
+                     "Loaded: slot_1.pla (Random World)"], f"drop texts {texts}")
+    c.need(answers(run) == ["open", "cancel", "open", "load"], f"question {answers(run)}")
+    c.need(recents(run) == [], f"own copies are listed: {recents(run)}")
+    planet = quick_slot(run, 1)
+    if not c.need(len(planet) == 40987, "no planet file to go on with"):
+        return c, run
+
+    def seed(d):
+        (d / "mars.pla").write_bytes(planet)
+        (d / "cut.pla").write_bytes(planet[:30000])
+
+    # 2. From the title: the game's question comes up, and is answered as for the game's
+    # own Load Planet.  Restart must not open the file again, so it is not in argv.
+    run = quick_run("open_files_title", 13, [], args, planet=False, prepare=seed,
+                    extra=prefs("open_files_title"), options=("--open", "mars.pla"),
+                    mouse=click_events(5500, *DLG_CONTINUE),
+                    snaps=[(5000, "question"), (9000, "running")])
+    common_boot_checks(c, run)
+    c.need(run.text.count("[COPYPROT]") == 1, "the copy-protection question was skipped")
+    c.need(osd_texts(run)[-1:] == ["Loaded: mars.pla (Random World)"],
+           f"texts {osd_texts(run)}")
+    c.need(recents(run) == ["mars.pla"], f"recent planets {recents(run)}")
+    a, b = run.snap("question"), run.snap("running")
+    if c.need(bool(a and b), "missing snapshot"):
+        c.need(diff_pixels(a, b) > 20000, "the planet did not come up")
+
+    # 3. Files that cannot be opened: a normal start, with the reason.
+    for name, options, want in (
+            ("missing", ("--open", "gone.pla"), "gone.pla: This file is not there."),
+            ("cut", ("cut.pla",), "cut.pla: This save is incomplete or has extra data."),
+            ("off", ("--no-open-files", "--open", "mars.pla"), "mars.pla: Opening files is "
+             "turned off in the settings, on the Saves tab.")):
+        full = f"open_files_{name}"
+        run = quick_run(full, 16, [], args, prepare=seed, extra=prefs(full),
+                        options=options)
+        common_boot_checks(c, run)
+        c.need(want in osd_texts(run), f"{name}: texts {osd_texts(run)}")
+        c.need(not any(op == "load" and r == 0 for op, r in service_results(run)),
+               f"{name}: something was loaded")
+        c.need("[SERVICE] new planet" in run.text, f"{name}: the game did not go on")
+
+    # 4. Recent planets in the F9 menu: a file that is gone, then one that is there.
+    def listed(d):
+        seed(d)
+        (d / "host.recents.txt").write_text(f"{d / 'gone.pla'}\n{d / 'mars.pla'}\n",
+                                            encoding="utf-8")
+    ui = [*[(13500 + 40 * i, f"key:{k}") for i, k in
+            enumerate(overlay_rows.menu_keys("recents"))],
+          (14300, "key:ENTER"), (14600, "snap:gone"), (14700, "key:DOWN"),
+          (15000, "snap:recents"), (15100, "key:ENTER"),
+          (16000, "key:TAB"), (16100, "key:ENTER")]
+    run = quick_run("open_files_recent", 20, ui, args, prepare=listed,
+                    extra=prefs("open_files_recent"))
+    common_boot_checks(c, run)
+    c.need(osd_texts(run) == ["Loaded: mars.pla (Random World)"], f"texts {osd_texts(run)}")
+    c.need(recents(run) == ["mars.pla", "gone.pla"], f"recent planets {recents(run)}")
+
+    # 5. A second start hands its file over and ends.  Two processes, so real time.
+    name = "open_files_handoff"
+    instance = f"playtest-{os.getpid()}-{time.time_ns() % 10**9}"
+    more = prefs(name, SIMEARTH_INSTANCE=instance, **test_clock.REAL_TIME)
+    second = {}
+
+    def start_second():
+        log = base / name / "run.log"
+        end = time.time() + 60
+        while time.time() < end and not (log.is_file() and
+                                         b"[HOST] title=" in log.read_bytes()):
+            time.sleep(0.2)
+        env = {**os.environ, "SIMEARTH_HEADLESS": "1", "SIMEARTH_WATCHDOG": "5", **more}
+        t0 = time.time()
+        r = subprocess.run([str(args.exe), "--game-dir", args.game_dir, "mars.pla"],
+                           cwd=base / name, env=env, capture_output=True, timeout=60)
+        second.update(rc=r.returncode, seconds=time.time() - t0,
+                      out=r.stdout.decode("utf-8", "replace"))
+
+    helper = threading.Thread(target=start_second)
+
+    def prepare(d):
+        seed(d)
+        helper.start()
+    run = quick_run(name, 16, [], args, planet=False, prepare=prepare, extra=more,
+                    keys=[(t, KEY_ENTER) for t in range(5000, 14000, 1000)])
+    helper.join()
+    common_boot_checks(c, run)
+    c.need(second.get("rc") == 0 and "already running" in second.get("out", "") and
+           "booting" not in second.get("out", ""), f"second start: {second}")
+    c.need("[OPEN] other_start" in run.text and
+           "Loaded: mars.pla (Random World)" in osd_texts(run),
+           f"not handed over: {osd_texts(run)}")
     return c, run
 
 
@@ -6884,6 +7013,7 @@ SCENARIOS = {
     "speed_digits": scenario_speed_digits,
     "speed_hotkeys": scenario_speed_hotkeys,
     "quick_slots": scenario_quick_slots,
+    "open_files": scenario_open_files,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
     "tool_palettes": scenario_tool_palettes,

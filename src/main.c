@@ -2382,11 +2382,15 @@ static void ui_beside_prefs(const char *prefs, const char *name, char *out, size
     snprintf(out, outsz, "%.*s.%s", (int)n, prefs, name);
 }
 
-/* Safe mode has no prefs_path, so its list starts empty and is not saved. */
+static int g_prefs_default;     /* prefs_path is the player's own, not a given one */
+
+/* Safe mode has no prefs_path, so its list starts empty and is not saved.  Nor may a
+ * test put its planets on the player's list. */
 static void ui_recents_init(const char *prefs_path)
 {
     char native[1100] = "", file[HOST_PATH_MAX];
-    if (prefs_path[0]) ui_beside_prefs(prefs_path, "recents.txt", native, sizeof native);
+    if (prefs_path[0] && !(g_prefs_default && ui_scripted()))
+        ui_beside_prefs(prefs_path, "recents.txt", native, sizeof native);
     if (!host_path_from_native(native, file, sizeof file)) file[0] = '\0';
     recents_init(file);
     save_service_on_file(recents_note);
@@ -7599,7 +7603,10 @@ int main(int argc, char **argv)
         const char *env_prefs = getenv("SIMEARTH_PREFS");
         if (env_prefs) snprintf(prefs_path, sizeof prefs_path, "%s", env_prefs);
         else if (data_dir_set) snprintf(prefs_path, sizeof prefs_path, "%s/host.ini", data_dir);
-        else host_default_prefs_path(prefs_path, sizeof prefs_path);
+        else {
+            host_default_prefs_path(prefs_path, sizeof prefs_path);
+            g_prefs_default = 1;
+        }
     }
     if (prefs_path[0]) {
         char prefs_abs[1024];
