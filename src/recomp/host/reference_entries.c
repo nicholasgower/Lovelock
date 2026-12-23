@@ -13,8 +13,8 @@ static const HostReferenceEntry g_entries[] = {
       "Type to search.  Up and Down choose a topic, and Enter moves to its text "
       "so you can scroll it.  The mouse and its wheel work too.\n\n"
       "Esc goes back one step.  The shortcut closes the page from anywhere.  "
-      "The game waits while the page is open, and what you type here never "
-      "reaches it.",
+      "Keys and clicks do not reach the game while the page is open, but its "
+      "time keeps running.  To stop it, choose Pause in the Speed menu first.",
       "help glossary search manual", "reference", "page_reference.c" },
     { "settings", HOST_REF_LOVELOCK, "Lovelock settings",
       "Lovelock has its own settings, apart from the game's Options menu.  They "

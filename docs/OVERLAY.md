@@ -337,8 +337,9 @@ for this change.
 ## Reference page
 
 Ctrl+F2 opens a searchable reference to Lovelock and SimEarth, and closes it
-again.  The game waits meanwhile and receives none of the keys.  The shortcut can
-be changed like every [host shortcut](QOL.md#host-shortcuts).
+again.  Keys and clicks do not reach the game meanwhile, but its time keeps
+running: pause it first if it should wait.  The shortcut can be changed like every
+[host shortcut](QOL.md#host-shortcuts).
 
 The game has no use for Ctrl+F2.  Its keyboard interrupt handles F1 (table
 `DS:9643`): alone it toggles a state byte at `1692:0137`, and with Ctrl, Alt or
