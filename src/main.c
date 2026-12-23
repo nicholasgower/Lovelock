@@ -2312,9 +2312,10 @@ static void error_page_init(void)
  * game waits for input, on top of any message box of its own. */
 static void error_page_poll(void)
 {
-    const HostError *e = host_error_primary();
+    /* Runs at every guest function entry, so the usual case comes first. */
+    if (!host_error_total() || host_error_total() == g_error_seen ||
+        !g_error_page.pages) return;
     const char *script = getenv("SIMEARTH_UI_SCRIPT");
-    if (!e || host_error_total() == g_error_seen || !g_error_page.pages) return;
     if (!g_ui_active && !(script && *script)) return;
     const char *note = NULL;
     unsigned actions = error_page_actions(&note);
