@@ -49,6 +49,8 @@ if str(TOOLS) not in sys.path:
 import symbol_metadata  # noqa: E402
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
+from mode_test import make_game_dir
+
 DEFAULT_GAME = os.environ.get(
     "SIMEARTH_DIR",
     r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth")
@@ -978,6 +980,169 @@ class BootSuite:
                     fails.append(f"{snap}: no title text")
         self.check(name, fails)
 
+    def display_case(self, name: str, opts: dict[str, str], size: tuple[int, int],
+                     rect: tuple[int, int, int, int], *, env: dict,
+                     args: list[str] | None = None, extra: str = "",
+                     body: str = "", needles: tuple[str, ...] = ()) -> tuple:
+        """Boot with display settings, snapshot the client area and click guest
+        pixels through the backend's own mouse handler.  rect is where the
+        640x350 game frame must be; everything else must be black."""
+        x0, y0, rw, rh = rect
+        # Guest points near all corners and in the middle -> client px.
+        points = [(3, 340), (636, 340), (636, 200), (3, 200), (320, 170)]
+        at = [(x0 + int((gx + .5) * rw / 640), y0 + int((gy + .5) * rh / 350))
+              for gx, gy in points]
+        script = "500:snap:first;" + extra + "".join(
+            f"{1500 + 40 * i}:click:{x}:{y};" for i, (x, y) in enumerate(at))
+        # The border counts as the nearest edge pixel.
+        script += "1800:click:0:0;1900:snap:shot;1900:shot:save"
+        cli = [f"--display-{k}={v}" for k, v in opts.items()]
+        r = self.run("display_" + name, ["--game-dir", str(self.game)] +
+                     (args or []) + cli, prefs_body=body or "# none\n",
+                     env_extra=env, ui_script=script, seconds=5)
+        text, fails = r["text"], []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        fails += [f"missing trace {n!r}" for n in needles if n not in text]
+        clicks = [(int(a), int(b)) for a, b in re.findall(
+            r"mouse button 0 down at (-?\d+),(-?\d+)", text)]
+        want = points + [(0, 0)]
+        tol = 0 if rw % 640 == 0 and rh % 350 == 0 else 1
+        if len(clicks) != len(want) or any(
+                abs(a - c) > tol or abs(b - d) > tol
+                for (a, b), (c, d) in zip(clicks, want)):
+            fails.append(f"clicks reached {clicks}, expected {want}")
+        img = None
+        try:
+            img = read_ppm(r["dir"] / "work" / "ui_shot.ppm")
+        except (OSError, ValueError) as exc:
+            fails.append(f"snapshot: {exc}")
+        if img and img[:2] != size:
+            fails.append(f"client is {img[:2]}, expected {size}")
+            img = None
+        if img:
+            w, h, px = img
+            row = w * 3
+            lines = [px[y * row:(y + 1) * row] for y in range(h)]
+            seen_y = [y for y, line in enumerate(lines) if any(line)]
+            if (seen_y[0], seen_y[-1] + 1) != (y0, y0 + rh):
+                fails.append(f"picture rows {seen_y[0]}..{seen_y[-1] + 1}, "
+                             f"expected {y0}..{y0 + rh}")
+            used = 0                                # columns lit in any row
+            for line in lines:
+                used |= int.from_bytes(line, "little")
+            lit = [x for x in range(w) if used >> (24 * x) & 0xFFFFFF]
+            if (lit[0], lit[-1] + 1) != (x0, x0 + rw):
+                fails.append(f"picture columns {lit[0]}..{lit[-1] + 1}, "
+                             f"expected {x0}..{x0 + rw}")
+        # F12 is taken before presentation: always the plain 640x350 frame.
+        shots = list((r["dir"] / "work").glob("screenshot_*.png"))
+        if len(shots) != 1 or shots[0].read_bytes()[16:24] != \
+                (640).to_bytes(4, "big") + (350).to_bytes(4, "big"):
+            fails.append("F12 screenshot is not the 640x350 game frame")
+        return img, fails
+
+    def run_display_cases(self) -> None:
+        """Non-default filter, aspect and scaling (docs/VIDEO.md section 6)."""
+        def headless(spec: str) -> dict:
+            return {"SIMEARTH_UI_CLIENT": spec}
+
+        # name, settings, client, expected frame rectangle, look
+        cases = [
+            ("aspect_window", {"aspect": "4:3"}, "1280x960", (0, 0, 1280, 960), "flat"),
+            ("aspect_bars", {"aspect": "4:3"}, "1280x700", (173, 0, 933, 700), "flat"),
+            ("aspect_full", {"aspect": "4:3"}, "1920x1080:full",
+             (320, 60, 1280, 960), "flat"),
+            ("aspect_full_small", {"aspect": "4:3"}, "1366x768:full",
+             (171, 0, 1024, 768), "flat"),
+            ("aspect_full_fit", {"aspect": "4:3", "scaling": "fit", "filter": "sharp"},
+             "1920x1080:full", (240, 0, 1440, 1080), "blend"),
+            ("stretch_full", {"aspect": "stretch"}, "1920x1080:full",
+             (0, 0, 1920, 1080), "flat"),
+            ("integer_window", {"scaling": "integer"}, "1285x703",
+             (2, 1, 1280, 700), "exact"),
+            ("fit_full", {"scaling": "fit"}, "1366x768:full", (0, 10, 1366, 747), "flat"),
+            ("sharp_exact", {"filter": "sharp"}, "1280x700", (0, 0, 1280, 700), "exact"),
+            ("sharp_uneven", {"filter": "sharp"}, "1000x600", (0, 0, 1000, 600), "blend"),
+            ("crt_window", {"filter": "crt"}, "1280x700", (0, 0, 1280, 700), "scan"),
+            ("crt_full", {"filter": "crt", "aspect": "4:3"}, "2560x1440:full",
+             (320, 0, 1920, 1440), "scan"),
+        ]
+        for name, opts, spec, rect, look in cases:
+            w, h = (int(v) for v in spec.split(":")[0].split("x"))
+            img, fails = self.display_case(name, opts, (w, h), rect,
+                                           env=headless(spec))
+            if img:
+                n = len(colors(img[2]))
+                if look == "exact":
+                    fails += pure_guest(img, 2, rect)
+                elif look == "flat" and n > 17:
+                    fails.append(f"nearest made {n} colors")
+                elif look == "blend" and n <= 17:
+                    fails.append("no blended pixels")
+                elif look == "scan":
+                    # Grey desktop at the right edge of the frame, one game row
+                    # below the menu bar: bright and dark output rows.
+                    x = rect[0] + rect[2] - 9
+                    k = rect[3] // 350
+                    y = rect[1] + 20 * rect[3] // 350
+                    lum = [sum(sum(pixel(img, x + d, y + j)) for d in range(3))
+                           for j in range(k)]
+                    if max(lum) - min(lum) < 60:
+                        fails.append(f"no scanlines: {lum}")
+            self.check("display_" + name, fails)
+
+        if b"SDL2" not in self.exe.read_bytes():
+            print("SKIP display_sdl_*: not an SDL2 build")
+            return
+        # Real window code on SDL's dummy driver: the window opens at the 4:3
+        # size, and changing the setting with F9 resizes it at once.
+        env = {"SIMEARTH_HEADLESS": None, "SDL_VIDEODRIVER": "dummy",
+               "SDL_AUDIODRIVER": "dummy", "SIMEARTH_SOUND": "none"}
+        img, fails = self.display_case(
+            "sdl_open", {"aspect": "4:3", "filter": "crt"}, (640, 480),
+            (0, 0, 640, 480), env=env, args=["--scale", "1"],
+            needles=("virtual UI 640x350 physical=1 client=640x480",))
+        self.check("display_sdl_open", fails)
+        # Rows of the Display tab, in the order of the setting ids.
+        host = ROOT / "src" / "recomp" / "host"
+        ids = re.findall(r"^    (HOST_UI_SET_\w+)", (host / "host_settings.h")
+                         .read_text("utf-8"), re.M)
+        tabs = dict(re.findall(r"^    \[(HOST_UI_SET_\w+)\] = \{.*?\.tab = (\w+)",
+                               (host / "host_settings.c").read_text("utf-8"), re.S | re.M))
+        rows = [i for i in ids if tabs.get(i) == "HOST_TAB_DISPLAY"]
+        first = rows.index("HOST_UI_SET_DISPLAY_FILTER")
+        second = rows.index("HOST_UI_SET_DISPLAY_ASPECT")
+        keys = (["F9"] + ["DOWN"] * first + ["RIGHT"] +     # Right = next value
+                (["DOWN"] if second > first else ["UP"]) * abs(second - first) +
+                ["RIGHT", "F9"])
+        img, fails = self.display_case(
+            "sdl_live", {}, (1280, 960), (0, 0, 1280, 960), env=env,
+            args=["--scale", "2"], body="# mine\n",
+            extra="".join(f"{700 + 30 * i}:key:{k};" for i, k in enumerate(keys)),
+            needles=("client=1280x700", "client=1280x960",
+                     "[UI] set display_filter=sharp source=prefs mode=live",
+                     "[UI] set display_aspect=4:3 source=prefs mode=live"))
+        saved = (self.work / "display_sdl_live" / "prefs.ini").read_text("ascii")
+        if saved != "# mine\ndisplay_filter = sharp\ndisplay_aspect = 4:3\n":
+            fails.append(f"prefs are {saved!r}")
+        if img and len(colors(img[2])) <= 17:
+            fails.append("sharp filter was not applied live")
+        self.check("display_sdl_live", fails)
+        # The game switches to 320x200 while fullscreen (1024x768 here): the
+        # canvas must be chosen again for that mode's pixels.
+        mode_dir = self.work / "display_mode_game"
+        make_game_dir(mode_dir, self.game, "e", True)
+        r = self.run("display_sdl_mode",
+                     ["--game-dir", str(mode_dir), "--substitute-resources",
+                      "--fullscreen", "--display-aspect=4:3"],
+                     prefs_body="# none\n", env_extra=env, ui_script="500:snap:a",
+                     seconds=4)
+        want = "virtual UI 512x320 physical=2 client=1024x768 native=320x200"
+        self.check("display_sdl_mode", [] if want in r["text"] else
+                   [f"missing {want!r}; have " + ", ".join(sorted(set(
+                       re.findall(r"virtual UI .*", r["text"]))))])
+
     def run_client_cases(self) -> None:
         """The backend compositor at several client areas."""
         g = ["--game-dir", str(self.game)]
@@ -1060,6 +1225,7 @@ def main() -> int:
     suite.run_boot_cases()
     suite.run_shortcut_cases()
     suite.run_client_cases()
+    suite.run_display_cases()
     if suite.failures:
         print(f"host_ui_test: FAILED ({suite.failures} failures across "
               f"{suite.cases} boot cases)", file=sys.stderr)

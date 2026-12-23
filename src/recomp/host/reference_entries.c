@@ -111,18 +111,35 @@ static const HostReferenceEntry g_entries[] = {
 
     /* ---- Display and sound ---------------------------------------------- */
     { "fullscreen", HOST_REF_PICTURE_SOUND, "Fullscreen",
-      "The shortcut switches between a window and the full screen until you "
-      "quit.  To start in fullscreen every time, turn it on in the settings "
-      "({overlay}), on the Display tab.",
+      "The shortcut switches between a window and the full screen.  To start in "
+      "fullscreen every time, turn on Fullscreen in the settings ({overlay}), "
+      "on the Display tab.",
       "window screen monitor display", "fullscreen",
       "host_settings.c, fullscreen; docs/QOL.md" },
-    { "scale", HOST_REF_PICTURE_SOUND, "Picture size",
-      "Scale in the settings ({overlay}) sets how large the game's picture is.  "
-      "Auto doubles it if that fits your screen.  Fit uses the largest size "
-      "that does.  Making the window larger can also give the game more room "
-      "for its own windows.",
-      "zoom window resize larger small display scale", NULL,
+    { "scale", HOST_REF_PICTURE_SOUND, "Window size",
+      "Scale in the settings ({overlay}) sets the size of the window, as a "
+      "multiple of the game's picture.  Auto doubles it if that fits your "
+      "screen.  Fit makes the window as large as whole multiples allow.\n\n"
+      "You can also drag the edge of the window.  A larger window can give the "
+      "game more room for its own windows.  How the picture fills the window is "
+      "a separate setting: see Picture shape and filter.",
+      "zoom resize larger small display scale fit", NULL,
       "docs/QOL.md, Window scaling, virtual workspace and fullscreen" },
+    { "picture", HOST_REF_PICTURE_SOUND, "Picture shape and filter",
+      "Three settings on the Display tab ({overlay}) change how the picture "
+      "looks in the window or on the full screen.\n\n"
+      "Filter: Nearest shows exact pixels.  Sharp evens out pixels at odd sizes. "
+      " CRT looks like an old monitor and needs a picture at least twice the "
+      "original size.\n\n"
+      "Aspect: Square keeps pixels square.  4:3 makes them taller, as on "
+      "monitors of the time.  Stretch fills all the space.\n\n"
+      "Scaling: Integer uses only whole multiples, and Fit the largest picture "
+      "that keeps its shape.  Auto fills a window but uses whole multiples in "
+      "fullscreen.  Unlike Scale: Fit, Scaling: Fit never changes the size of "
+      "the window.",
+      "display filter aspect scaling crt scanlines sharp nearest 4:3 stretch "
+      "integer fit black bars", NULL,
+      "docs/QOL.md, Filter, aspect and scaling" },
     { "screenshot", HOST_REF_PICTURE_SOUND, "Screenshots",
       "A screenshot saves the game's picture in Lovelock's work folder, with "
       "the date and time as its name.  Lovelock's own pages are never in it, "

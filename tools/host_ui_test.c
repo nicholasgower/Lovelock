@@ -113,6 +113,9 @@ static void test_classification(void)
     expect[] = {
         { "scale", HOST_TAB_DISPLAY, 0 },
         { "fullscreen", HOST_TAB_DISPLAY, 0 },
+        { "display_filter", HOST_TAB_DISPLAY, 0 },
+        { "display_aspect", HOST_TAB_DISPLAY, 0 },
+        { "display_scaling", HOST_TAB_DISPLAY, 0 },
         { "volume", HOST_TAB_AUDIO, 0 },
         { "mute", HOST_TAB_AUDIO, 0 },
         { "save_backups", HOST_TAB_SAVES, 0 },
