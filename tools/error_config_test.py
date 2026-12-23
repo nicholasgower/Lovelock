@@ -832,7 +832,7 @@ class Suite:
                     "SIMEARTH_KEY_SCRIPT": keys,
                     "SIMEARTH_MOUSE_SCRIPT": ";".join(mouse),
                 },
-                seconds=11, timeout_margin=15)
+                seconds=25, timeout_margin=15)
             text = r["text"]
             issues, misses = analyze(text)
             fails = list(issues)
