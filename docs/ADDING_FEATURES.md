@@ -22,6 +22,7 @@ which tests to add.  The reference docs it links to hold the details.
 | Change scaling, aspect or a screen filter | [VIDEO.md](VIDEO.md) section 6 | `src/recomp/host/host_present.c` |
 | Change video or a display mode | [VIDEO.md](VIDEO.md) | `src/recomp/video.c` |
 | Read guest state consistently, between steps | `runtime_set_main_loop_hook()` in `runtime16.h` | `src/recomp/host/page_dashboard.c`, `page_mapview.c` |
+| Know when the game tells the player something | [EVENT_LOG.md](EVENT_LOG.md#for-other-features) | `ui_events_poll` in `src/main.c` |
 | Read or edit save files | [SAVE_FORMAT.md](SAVE_FORMAT.md) | `tools/save_format.py`, `src/recomp/host/pla_file.c` |
 | Write a save, a copy of one, or a file the player names | [SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes) | `src/recomp/host/save_paths.h`, `save_txn.h`, `save_backup.h`, `host_path.h` |
 | Change simulation rules | [SIMULATION.md](SIMULATION.md) section 6, then [4.5](#45-overriding-a-guest-function) | Rainfall example in [SIMULATION.md](SIMULATION.md#example-scale-rainfall) |
@@ -61,7 +62,9 @@ A step 3 hook that returns 1 ends the sequence, so an enhancement hook on that
 same function does not fire for that call.  This code runs on every guest
 call, so compare the function name first and return quickly.  Add the name to
 `g_hooked_fns` in `runtime16.c`, or steps 2 and 3 are skipped for that function;
-`tools/check_hook_names.py` checks this.  See [PERFORMANCE.md](PERFORMANCE.md)
+`tools/check_hook_names.py` checks this.  A hook that only reads guest
+memory can use `g_observed_fns` instead, which adds no polling and so leaves the
+game's timing alone.  See [PERFORMANCE.md](PERFORMANCE.md)
 for other rules about code that runs this often.
 
 ## 3. Find the guest function and state

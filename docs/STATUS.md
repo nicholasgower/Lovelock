@@ -16,11 +16,11 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 228 (159 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
-| Catalog data entries | 123 | `analysis/semantic_symbols.toml` |
+| Catalog functions | 233 (164 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog data entries | 124 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 47 | `tools/playtest.py` |
+| Playtest scenarios | 48 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -176,6 +176,10 @@ link here from other documents.
   window resolution with zoom, legend and PNG export.  Covered by
   `tools/host_tests/mapview_test.c` and the `map_viewer` playtest.  Not yet
   looked at on a real desktop.
+- **Event log (`docs/EVENT_LOG.md`):** F9 > Event log lists the game's notices with
+  their dates, by planet.  Covered by `tools/host_tests/events_test.c`,
+  `tools/runtime_selftest.c` and the `event_log` playtest.  Not yet looked at on a
+  real desktop.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by
@@ -213,7 +217,7 @@ link here from other documents.
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes the layer checks (1,626 game-free checks
+  `runtime_selftest` includes the layer checks (1,724 game-free checks
   with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
   new
   `tools/enhancements_test.py` passes 18 CLI/prefs/env + scripted off/on boot
@@ -254,7 +258,7 @@ link here from other documents.
   `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
   link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (1,626 game-free
+  `run_runtime_selftest.py` (1,724 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (67 headless + 58 with `--window` on both builds, including real-window

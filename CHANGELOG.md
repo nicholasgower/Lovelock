@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Event log (`docs/EVENT_LOG.md`, #55):** F9 has a new Event log row that lists
+  what has happened on your planet, with dates: new life, new time scales, alerts,
+  wars and events on the map.  Filter it by kind, change the order and dismiss
+  entries.  It works when the game's Messages option is off, and something that keeps
+  happening is listed once with a count.  **Show new events** on the Enhancements tab,
+  off by default, also shows each new one for a moment.  It only reads the game, and
+  the list is cleared when you close Lovelock.
 - **Quick-save and quick-load (`docs/QOL.md`, #31):** Ctrl+1, 2 and 3 save the
   planet to one of three slots, and Ctrl+Shift+1, 2 and 3 load it again.  If the
   planet has changed since your last save or load, Lovelock asks before it loads

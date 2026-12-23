@@ -49,7 +49,7 @@ translation.  Where this page says F9, it means the key you assigned.
   selected one.  It says what the setting does, where its value comes from, its
   default, and whether a change applies at once or needs Restart game.  It is
   left out when the window is too small for it, such as 200x110.
-- **Actions on every tab:** Map viewer ([MAP_VIEWER.md](MAP_VIEWER.md)), Planet dashboard ([below](#planet-dashboard)), Reset this tab, Reset all settings, Restart game…
+- **Actions on every tab:** Map viewer ([MAP_VIEWER.md](MAP_VIEWER.md)), Planet dashboard ([below](#planet-dashboard)), Event log ([EVENT_LOG.md](EVENT_LOG.md)), Reset this tab, Reset all settings, Restart game…
   and Close overlay.
 - **Audio tab:** bars show live levels: left and right output on Volume (red
   after clipping), each synth on its own row, and how far the limiter is turning
@@ -172,6 +172,8 @@ value came from:
 | Advanced | `substitute_resources` | `--substitute-resources` / `--no-substitute-resources` | CLI > env `SIMEARTH_SUBSTITUTE_RESOURCES` > prefs > default (`off`) | **Restart required** | Alternate-mode fallback resources are validated/prepared in a private temp dir during initial resource/mode loading; a restart gives a clean fallback state (also ensures `SIMEARTH_SUBSTITUTE_RESOURCES` is exported before boot). |
 | Enhancements | `enhance` | `--enhance LIST` / `--no-enhance` | CLI > env `SIMEARTH_ENHANCE` > prefs > default (off/`none`) | **Restart required** | Enhancement hooks/features (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`) are registered/configured at boot; restart re-runs `enhancements_configure` with the saved prefs value. Text edit validates via `enhancements_check_spec`; empty input saves `none`. |
 | Enhancements | `map_inspector` | `--map-inspector off\|pointer\|pinned` | CLI > env `SIMEARTH_MAP_INSPECTOR` > prefs > default (`off`) | **Hot-swappable** | Opens or closes the inspector's HUD page ([MAP_INSPECTOR.md](MAP_INSPECTOR.md)). |
+| Enhancements | `event_log` | `--event-log` / `--no-event-log` | CLI > env `SIMEARTH_EVENT_LOG` > prefs > default (`on`) | **Hot-swappable** | Starts or stops recording; what is listed stays ([EVENT_LOG.md](EVENT_LOG.md)). |
+| Enhancements | `event_toast` | `--event-toast` / `--no-event-toast` | CLI > env `SIMEARTH_EVENT_TOAST` > prefs > default (`off`) | **Hot-swappable** | The next new entry is shown for a moment. |
 | Display | `screenshot_format` | `--screenshot-format png\|bmp` | CLI > env `SIMEARTH_SCREENSHOT_FORMAT` > prefs > default (`png`) | **Hot-swappable** | The next F12 uses the new file type. |
 | Advanced | `game_dir` | `--game-dir DIR` | CLI > env `SIMEARTH_DIR` > prefs > default built-in path | **Restart required** | The MZ image, overlays, config/resources and game-dir cwd fallback are loaded/validated at boot from the resolved directory; validation requires `SIMEARTH.EXE` in the chosen directory (relative paths resolve from the original startup cwd). |
 | Advanced | `exe` | `--exe FILE` | CLI > prefs > default (auto `SIMEARTH.EXE` in game dir) | **Restart required** | The guest image is loaded once at boot (`sim_load_image`); validation requires a readable file. `exe` is a new host prefs key (CLI `--exe` still wins). |
@@ -560,17 +562,18 @@ every C test it finds:
 | Test | Checks | Covers |
 |------|--------|--------|
 | `tools/host_tests/error_page_test.c` | 3290 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
-| `tools/host_ui_test.c` | 369 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 2732 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 1480 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_ui_test.c` | 375 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_tests/host_settings_test.c` | 2904 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 1563 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 130 | page stacking, input routing, lost button releases, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 4764 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 5109 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
+| `tools/host_tests/events_test.c` | 2277 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
-| `tools/host_tests/host_actions_test.c` | 806 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
+| `tools/host_tests/host_actions_test.c` | 812 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 | `tools/host_tests/page_reference_test.c` | grows with the topics | the reference: every topic's id, source, length and characters, live shortcut names, search, scrolling, levels of Esc, mouse, 8 client sizes |
 | `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |

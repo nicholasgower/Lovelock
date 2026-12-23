@@ -83,6 +83,12 @@ overlay use (default) nothing is drawn or logged.
 --map-inspector off|pointer|pinned
                         show the map cell under the pointer (default off;
                         see docs/MAP_INSPECTOR.md)
+--event-log / --no-event-log
+                        list the game's notices with their dates (default on;
+                        env SIMEARTH_EVENT_LOG; see docs/EVENT_LOG.md)
+--event-toast / --no-event-toast
+                        show new events for a moment (default off; env
+                        SIMEARTH_EVENT_TOAST)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
@@ -109,7 +115,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MOUSE_WHEEL`,
    `SIMEARTH_MAP_INSPECTOR`, `SIMEARTH_DISPLAY_FILTER`,
    `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
-   `SIMEARTH_MUTE_MINIMIZED`)
+   `SIMEARTH_MUTE_MINIMIZED`, `SIMEARTH_EVENT_LOG`,
+   `SIMEARTH_EVENT_TOAST`)
 3. host prefs file
 4. built-in default
 
@@ -174,6 +181,8 @@ sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
 map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
+event_log = on         # list the game's notices (docs/EVENT_LOG.md)
+event_toast = off      # show new events for a moment
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)

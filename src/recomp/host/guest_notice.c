@@ -98,9 +98,10 @@ static int box_known(uint16_t text)
     return 0;
 }
 
+/* 1, numerous hurricanes, never came up in a test game. */
 static int alert_known(unsigned number)
 {
-    return (number >= 1 && number <= 4) || (number >= 11 && number <= 22);
+    return (number >= 2 && number <= 4) || (number >= 11 && number <= 22);
 }
 
 int guest_notice_decode(const uint8_t *mem, size_t mem_size, const char *fn,

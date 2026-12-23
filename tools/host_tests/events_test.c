@@ -216,11 +216,11 @@ static void test_decode(void)
     CHECK(!guest_notice_decode(NULL, MEM, "fn_022D1", SS, SP, &n));
     CHECK(!guest_notice_decode(g_mem, 0x1000, "fn_022D1", SS, SP, &n));
 
-    /* Advisor alerts: 1 to 4 and 11 to 22. */
+    /* Advisor alerts: 2 to 4 and 11 to 22. */
     for (int i = 0; i < 30; i++) {
         point(0x3B2D0u + 0xEBB1u + (uint32_t)i * 4, (unsigned)i * 32, "ALERT:  Too hot. ");
         argw(0, (unsigned)i);
-        CHECKF(decode("fn_022D1", &n) == ((i >= 1 && i <= 4) || (i >= 11 && i <= 22)),
+        CHECKF(decode("fn_022D1", &n) == ((i >= 2 && i <= 4) || (i >= 11 && i <= 22)),
                "alert %d", i);
     }
     argw(0, 3);

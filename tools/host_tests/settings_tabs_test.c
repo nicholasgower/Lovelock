@@ -257,6 +257,7 @@ static void test_reset_locked(void)
     set(HOST_UI_SET_VOLUME, "7", HOST_UI_SRC_CLI);
     set(HOST_UI_SET_MUTE, "on", HOST_UI_SRC_ENV);
     settings_goto(&g_ui, HOST_UI_SET_SOUND);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);    /* scrolls it into view */
     /* The same by mouse. */
     CHECK(host_ui_row_rect(&g_ui, HOST_UI_ROW_RESET_ALL, &r));
     click(r);
