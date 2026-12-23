@@ -864,9 +864,10 @@ class BootSuite:
         tab_y = (top + 22 + 9) * scale
         row0 = top + 44
         mute = (row0 + 1 * row_h + row_h // 2) * scale
-        # After End, which shows the last rows.
-        restart = (row0 + (min(rows, rows_h // row_h) - 1 -
-                           overlay_rows.ups_from_end("RESTART")) * row_h + row_h // 2) * scale
+        # After End, which scrolls to the bottom.
+        scrolled = max(0, rows * row_h - rows_h)
+        restart = (row0 - scrolled + row_h // 2 +
+                   (rows - 1 - overlay_rows.ups_from_end("RESTART")) * row_h) * scale
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
