@@ -128,7 +128,7 @@ Otherwise random numbers stay as they are and the coast flag is set.
 | Test | Covers |
 |---|---|
 | `tools/host_tests/map_undo_test.c` | Game-free: exact undo and redo, changed cells, a moved sea level, energy, limits, clearing, off |
-| `map_undo` in `tools/playtest.py` | The real game: saves and pictures before, after undo and after redo; on and off give the same planet; a running planet; clearing by a disaster and a load |
+| `map_undo` in `tools/playtest.py` | The real game: saves and pictures before, after undo and after redo; other layers shown; on and off give the same planet; a running planet; clearing by a disaster and a load |
 
 Not tested in the running game: a time scale change (game-free test only) and strokes
 made inside a simulation step.

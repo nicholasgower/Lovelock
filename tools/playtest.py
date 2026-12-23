@@ -6575,8 +6575,23 @@ def scenario_map_undo(args, verbose):
     snaps = [(15400, "before"), (21900, "edited"), (26300, "last")]
     undo4 = [(t, UNDO) for t in (23000, 23400, 23800, 24200)]
     enter = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+    # The same with another layer shown in the Edit window.
+    layers = {"heat": [(37, 208)], "rainfall": [(37, 220)],
+              "earth_biomes_life": [(37, 157), (37, 181)]}
+
+    def with_layers(name, buttons):
+        clicks = [e for i, at in enumerate(buttons)
+                  for e in slow_click_events(14600 + 350 * i, *at)]
+        on_earth = name.startswith("earth")
+        return ((earth() if on_earth else random_world()) + clicks +
+                ["15350:600:340:0"] + edits(),
+                [(15500, "press:Ctrl+1"), *saves[1:], *undo4], 28, 1,
+                [*enter, (8200, KEY_ENTER)] if on_earth else enter,
+                earth_holds if on_earth else NEW_WORLD_HOLDS)
+
     # name: mouse, shortcuts, seconds, option, keys, holds
     runs = {
+        **{name: with_layers(name, at) for name, at in layers.items()},
         "undo": (random_world() + edits(), saves + undo4, 28, 1, enter,
                  NEW_WORLD_HOLDS),
         # Slot 1 now holds the edited planet.
@@ -6630,7 +6645,7 @@ def scenario_map_undo(args, verbose):
     undone = ["Undone: Paint land", "Undone: Lower land", "Undone: Raise land"]
     # Cells, random numbers, coast flag and energy; nothing else.
     allowed = {1, 2, 11, 19, 95}
-    for name in ("undo", "earth_on"):
+    for name in ("undo", "earth_on", *layers):
         base, edited, last = slots(name)
         parts = set(changed_chunks(base, edited))
         c.note(f"{name}: the strokes changed save chunks {sorted(parts)}")
@@ -6646,6 +6661,13 @@ def scenario_map_undo(args, verbose):
                    f"{name}: {diff_pixels(before, end, box)} px differ after undo")
             c.need(read_omega_energy(end) == read_omega_energy(before),
                    f"{name}: energy readout {read_omega_energy(end)}")
+
+    seen = [done[n].snap("before") for n in ("undo", "earth_on", *layers)]
+    if c.need(all(seen), "layers: missing pictures"):
+        for i, a in enumerate(seen):
+            for other in seen[i + 1:]:
+                c.need(diff_pixels(a, other, (85, 58, 640, 350)) > 300,
+                       "layers: two layers look the same")
 
     edited, base, last = slots("redo")
     c.need(base != edited and last == edited,
