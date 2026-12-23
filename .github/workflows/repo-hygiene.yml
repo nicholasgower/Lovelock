@@ -134,12 +134,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Check out pcrecomp tooling
+      - name: Check out pcrecomp as released (PCRECOMP_FILES in package_builder.py)
         uses: actions/checkout@v4
         with:
           repository: sp00nznet/pcrecomp
+          ref: f7aa4db1528c87ef63e4877f619307913e577944
           path: pcrecomp
           persist-credentials: false
+      - run: git -C pcrecomp apply "$GITHUB_WORKSPACE/scripts/pcrecomp-computed-ret.patch"
 
       - name: Install a display server, a sound server and Ninja
         run: |

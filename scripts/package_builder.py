@@ -80,6 +80,20 @@ PINNED = {
 }
 APPIMAGE_RUNTIME = "appimage-runtime-20251108-x86_64"
 
+# The parts of pcrecomp that lift the game on the player's PC, with LF line ends:
+# upstream f7aa4db plus scripts/pcrecomp-computed-ret.patch.  Another version may
+# not work with tools/lift_simearth.py, and tests without the game cannot tell.
+PCRECOMP_FILES = {
+    "tools/disasm/analyze.py":
+        "b44e56f15971e0a8a452b43686aff0910548563e5978ff67bd0479b27dea8f5e",
+    "tools/disasm/decode16.py":
+        "32e768f0c2d4ee691260670569b3108ac03c21cb1d319bdd6c0e9a50a25b3cac",
+    "tools/lift/lift16.py":
+        "75dee337e361013cecd6a4fdfb866937d882514a69ac81e4c7f39f7e5dacc267",
+    "tools/lift/__init__.py":
+        "9c6ec1a46b475b2b3540a61486f978b52f37847dac89d437daa0bf1c0e811f7b",
+}
+
 # The setup bootstrap only needs the Python standard library modules below
 # (direct, transitive and startup imports of the lifter).  Keep this list
 # explicit so a future Python build cannot silently pull in pip, tkinter,
@@ -389,14 +403,12 @@ def copy_app_payload(app: Path) -> Path:
             continue
         cp(f"src/recomp/{rel.as_posix()}", f"src/recomp/{rel.as_posix()}")
     pc = pcrecomp_dir()
-    for name in ("analyze.py", "decode16.py"):
-        dst = app / "vendor/pcrecomp/tools/disasm" / name
+    for name, sha in PCRECOMP_FILES.items():
+        if hashlib.sha256((pc / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() != sha:
+            raise SystemExit(f"{pc / name} is not the pinned version; see PCRECOMP_FILES")
+        dst = app / "vendor/pcrecomp" / name
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(pc / "tools/disasm" / name, dst)
-    for name in ("lift16.py", "__init__.py"):
-        dst = app / "vendor/pcrecomp/tools/lift" / name
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(pc / "tools/lift" / name, dst)
+        shutil.copy2(pc / name, dst)
     if (pc / "LICENSE").is_file():
         shutil.copy2(pc / "LICENSE", app / "vendor/pcrecomp/LICENSE")
     return app

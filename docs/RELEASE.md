@@ -279,6 +279,10 @@ SHA-256-verified downloads:
 | appimagetool (packaging only) | 1.9.1 x86_64 | AppImage/appimagetool release |
 | AppImage runtime (start of the AppImage; [licenses](../scripts/appimage-runtime-licenses.txt)) | 20251108 x86_64 | AppImage/type2-runtime release |
 
+The lifter comes from pcrecomp commit `f7aa4db` plus
+`scripts/pcrecomp-computed-ret.patch`; the script stops if the files differ
+(`PCRECOMP_FILES`).  CI tests replace the lifter, so they would not notice.
+
 The script stages a trimmed `payload/{python,zig,app,licenses,BUILD_ID}` (plus
 `payload/sdl` on Linux), builds the stripped bootstrap with Zig for each target
 (`x86_64-windows-gnu` and `x86_64-linux-gnu.2.17`), verifies no generated
