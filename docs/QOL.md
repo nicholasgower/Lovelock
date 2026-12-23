@@ -343,6 +343,14 @@ any other save.  After a quick-load, Save Planet asks for a name.  While a menu 
 dialog of the game is open, a request waits 1.5 seconds and then gives up with "Not
 available right now".
 
+**Closing with unsaved progress.**  The close button, Alt+F4 and **Restart game** ask
+first if you edited the planet or time has passed since you last saved or loaded.
+**Save** writes to the file you last saved the planet to or loaded it from, after
+backing it up; without one, the Save dialog opens with the planet's name.  The game
+closes only once the save is complete.  **Cancel**, Enter and Esc keep playing.
+File > Quit asks in the game's own way.  Runs without a window or driven by an input
+script never ask; `SIMEARTH_ASK_BEFORE_CLOSE=1` or `0` overrides that for tests.
+
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
 shortcuts...**.  Each function can have two shortcuts.
 

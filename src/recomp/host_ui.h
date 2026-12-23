@@ -62,6 +62,9 @@ typedef struct HostUiHost {
     /* The key that closes the overlay, for hints; "" if only Esc does.  NULL
      * means F9. */
     const char *(*close_key)(void *user, char *buf, size_t bufsz);
+    /* Optional.  Nonzero if the host will ask about unsaved progress itself
+     * after a restart request, so the page should not ask first. */
+    int (*asks_restart)(void *user);
     /* Audio tab; both optional.  test_tone returns 0 if nothing can play. */
     int (*test_tone)(void *user);
     void (*meters)(void *user, AudioMeters *out);

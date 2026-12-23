@@ -10,6 +10,10 @@
   another.  Slots are ordinary `.pla` files in `work/quick/`.  A damaged slot or
   a full disk gives a message and leaves the planet running.  All six shortcuts
   can be changed on the Keyboard shortcuts page.
+- **Asks before closing (`docs/QOL.md`, #31):** closing the window or restarting
+  with unsaved progress now asks: Save, Don't save or Cancel.  Save uses the
+  planet's own file, or opens the Save dialog if it has none.  If saving fails or
+  you cancel it, the game stays open.
 - **Speed shortcuts (`docs/QOL.md`, #28):** F5 or Pause pauses and resumes, F6 and
   F7 go slower and faster, and holding F8 runs at Uncapped until you let go.  A
   short message shows the result.  All four can be changed on the Keyboard

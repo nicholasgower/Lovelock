@@ -660,6 +660,17 @@ static int fd_is_synthetic(const char *name)
 /* A CP437 character takes up to three bytes in UTF-8. */
 #define PLANET_UTF8_MAX (GUEST_PLANET_NAME_MAX * 3 + 1)
 
+static void fd_planet_file_name(CPU *cpu, char *out, size_t outsz)
+{
+    char planet[PLANET_UTF8_MAX], name[PLANET_UTF8_MAX];
+    char raw[GUEST_PLANET_NAME_MAX + 1];
+    fd_guest_read(cpu, 0x3B2Du, 0xFF3Du, raw, sizeof raw);
+    guest_cp437_to_utf8(raw, planet, sizeof planet);
+    save_name_clean(planet, name, sizeof name);
+    snprintf(out, outsz, "%s%s", name[0] ? name : "SIMEARTH",
+             strchr(name, '.') ? "" : ".pla");
+}
+
 static void fd_build_default_name(CPU *cpu, int is_save, char *out,
                                   size_t outsz)
 {
@@ -674,13 +685,7 @@ static void fd_build_default_name(CPU *cpu, int is_save, char *out,
             snprintf(out, outsz, "%s", g_prev_default);
             return;
         }
-        char planet[PLANET_UTF8_MAX], name[PLANET_UTF8_MAX];
-        char raw[GUEST_PLANET_NAME_MAX + 1];
-        fd_guest_read(cpu, 0x3B2Du, 0xFF3Du, raw, sizeof raw);
-        guest_cp437_to_utf8(raw, planet, sizeof planet);
-        save_name_clean(planet, name, sizeof name);
-        snprintf(out, outsz, "%s%s", name[0] ? name : "SIMEARTH",
-                 strchr(name, '.') ? "" : ".pla");
+        fd_planet_file_name(cpu, out, outsz);
     } else {
         const char *last = g_last_load_path[0] ? g_last_load_path
                                                : g_last_save_path;
@@ -688,6 +693,30 @@ static void fd_build_default_name(CPU *cpu, int is_save, char *out,
             if (!host_path_dir(last, out, outsz)) out[0] = 0;
         }
     }
+}
+
+FileDialogResult file_dialog_ask_save(CPU *cpu, char *out, size_t outsz)
+{
+    char suggest[FD_PATH_MAX], chosen[FD_PATH_MAX], full[FD_PATH_MAX];
+    FileDialogRequest req;
+    memset(&req, 0, sizeof req);
+    if (!file_dialog_enabled()) return FILE_DIALOG_RESULT_UNAVAILABLE;
+    fd_planet_file_name(cpu, suggest, sizeof suggest);
+    req.is_save = 1;
+    req.title = "Save Planet";
+    req.filter_label = "SimEarth planet saves (*.pla)";
+    req.filter_pattern = "*.pla";
+    req.default_path = suggest;
+    chosen[0] = 0;
+    g_last_error[0] = 0;
+    FileDialogResult r = fd_call_provider(&req, chosen, sizeof chosen);
+    trace_log("[DIALOG] host save suggest='%s' result=%d '%s'\n", suggest,
+              (int)r, chosen);
+    if (r != FILE_DIALOG_RESULT_CHOSEN) return r;
+    if (!chosen[0] || !host_path_abs(chosen, full, sizeof full))
+        return FILE_DIALOG_RESULT_ERROR;
+    fd_append_pla_if_missing(full, out, outsz);
+    return FILE_DIALOG_RESULT_CHOSEN;
 }
 
 static int fd_handle_writer_entry(CPU *cpu)

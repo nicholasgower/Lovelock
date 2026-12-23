@@ -4078,6 +4078,82 @@ def scenario_quick_slots(args, verbose):
     return c, run
 
 
+def scenario_ask_before_close(args, verbose):
+    """Closing or restarting with unsaved progress: Save, Don't save, Cancel."""
+    c = Checker("ask_before_close", verbose)
+    ask = {"SIMEARTH_ASK_BEFORE_CLOSE": "1"}
+
+    def answers(run):
+        return re.findall(r"\[HOST\] leave question: (\w+)", run.text)
+
+    # 1. Cancel with Enter and Esc, cancel the Save dialog, restart from the
+    # settings without its own confirmation, then save under a new name.
+    ui = [(14000, "close"), (14400, "snap:leave"), (14600, "key:ENTER"),
+          (15000, "close"), (15400, "key:ESC"),
+          (15800, "close"), (16200, "key:TAB"), (16300, "key:ENTER"),
+          (17000, "key:F9"), (17100, "key:END"), (17200, "key:UP"),
+          (17300, "key:ENTER"), (17900, "key:ESC"),
+          (18400, "close"), (18800, "key:TAB"), (18900, "key:ENTER")]
+    run = quick_run("ask_before_close", 24, ui, args, extra={
+        **ask, "SIMEARTH_FILE_DIALOG_SCRIPT": "cancel;save:kept"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    want = ["open", "cancel"] * 2 + ["open", "save", "open", "cancel",
+                                     "open", "save"]
+    c.need(answers(run) == want, f"answers {answers(run)}, want {want}")
+    c.need(osd_texts(run) == ["Not saved, so the game stays open."],
+           f"texts {osd_texts(run)}")
+    c.need("[UI] restart_requested" in run.text and
+           "[UI] restart_confirm" not in run.text, "restart asked twice")
+    c.need(run.text.count("booting recompiled") == 1, "Cancel still restarted")
+    c.need("suggest='Random World.pla'" in run.text, "planet name not suggested")
+    kept = run.run_dir / "kept.pla"
+    c.need(kept.is_file() and kept.stat().st_size == 40987, "kept.pla is missing")
+
+    # 2. A planet with a file: saved there without a dialog, and backed up.
+    mouse = drag_events(13500, 10, 8, *FILE_SAVE)
+    ui = [(19000, "close"), (19400, "key:TAB"), (19500, "key:ENTER")]
+    run = quick_run("ask_before_close_named", 24, ui, args, mouse,
+                    keys=[(15500, KEY_ENTER)],
+                    extra={**ask, "SIMEARTH_FILE_DIALOG_SCRIPT": "save:own.pla"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(answers(run) == ["open", "save"], f"named: answers {answers(run)}")
+    c.need("[DIALOG] host save" not in run.text, "asked for a known name")
+    c.need(service_results(run) == [("save", 0)], f"named: {service_results(run)}")
+    old = list((run.run_dir / "work" / "backups").glob("own_*.pla"))
+    own = run.run_dir / "own.pla"
+    c.need(len(old) == 1 and own.is_file() and
+           old[0].read_bytes() != own.read_bytes(), f"named: backups {old}")
+
+    # 3. A full disk keeps the game open; the system may still end it while the
+    # question is up.
+    ui = [(14000, "close"), (14400, "key:TAB"), (14500, "key:ENTER"),
+          (16500, "close"), (17000, "quit")]
+    run = quick_run("ask_before_close_full", 22, ui, args, extra={
+        **ask, "SIMEARTH_FILE_DIALOG_SCRIPT": "save:kept.pla",
+        "SIMEARTH_SAVE_FAULT": "full:20000"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(answers(run) == ["open", "save", "open"], f"full: {answers(run)}")
+    c.need(osd_texts(run) == ["kept.pla: Not saved: the disk may be full. "
+                              "The old save is unchanged."],
+           f"full: texts {osd_texts(run)}")
+    c.need(not (run.run_dir / "kept.pla").exists(), "full: a file was left")
+
+    # 4. Don't save; no planet; and a scripted run, which never asks.
+    ui = [(14000, "close"), (14400, "key:TAB"), (14500, "key:TAB"),
+          (14600, "key:ENTER")]
+    run = quick_run("ask_before_close_discard", 22, ui, args, extra=ask)
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(answers(run) == ["open", "discard"], f"discard: {answers(run)}")
+    c.need(not service_results(run), "discard: saved anyway")
+    run = quick_run("ask_before_close_title", 8, [(3500, "close")], args,
+                    extra=ask, planet=False)
+    c.need(run.rc == 0 and not answers(run), f"no planet: rc {run.rc}")
+    run = quick_run("ask_before_close_script", 22, [(14000, "close")], args)
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(not answers(run), "a scripted run was asked")
+    return c, run
+
+
 def scenario_tool_palettes(args, verbose):
     """Open the terrain and disaster left-tool palettes on fresh paused
     worlds, select every palette entry, and verify the palette closes and the
@@ -6116,6 +6192,7 @@ SCENARIOS = {
     "speed_dates": scenario_speed_dates,
     "speed_hotkeys": scenario_speed_hotkeys,
     "quick_slots": scenario_quick_slots,
+    "ask_before_close": scenario_ask_before_close,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,

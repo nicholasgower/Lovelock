@@ -15,6 +15,7 @@
 #include "host_text.h"
 #include "pla_file.h"
 #include "save_txn.h"
+#include "../file_dialog.h"
 #include "../runtime16.h"
 
 #include <errno.h>
@@ -82,6 +83,7 @@ static struct {
 
     Progress player, any;       /* since the player's save; since any save */
     int new_planet;             /* started; take both once it is set up */
+    char file[HOST_PATH_MAX];   /* save_service_current_file() */
 } g;
 
 /* ---- guest memory ------------------------------------------------------- */
@@ -346,6 +348,7 @@ static void do_load(CPU *cpu)
     /* No current file: Save Planet asks for a name, so it cannot overwrite the
      * loaded file or the previous planet's by accident. */
     name[0] = 0;
+    g.file[0] = 0;
     *flag = 0;
     if (ok) g.player = g.any = progress_now(cpu);
     else wr16(cpu, at(DGROUP, D_PLANET), 0);    /* do not run half a planet */
@@ -448,20 +451,37 @@ static int is_saved_message(CPU *cpu)
     return n && len >= n && !strcmp(text + len - n, want);
 }
 
+/* The game remembers the name the file dialog gave it, which stands for a host
+ * path.  Names typed in the game's own picker are not resolved. */
+static void remember_file(CPU *cpu)
+{
+    const char *name = (const char *)cpu->mem + at(NAME_SEG, NAME_OFF);
+    if (!file_dialog_lookup_mapping(name, NULL, g.file, sizeof g.file))
+        g.file[0] = 0;
+    if (trace_enabled()) trace_log("[SERVICE] file '%s'\n", g.file);
+}
+
+const char *save_service_current_file(void) { return g.file; }
+
 /* Follow the player's own saves, loads and new planets. */
 static void watch(CPU *cpu, const char *fn)
 {
     if (!strcmp(fn, "fn_1A821")) {
-        if (stack_word(cpu, 1) == CS_SAVE_LOAD && is_saved_message(cpu))
+        if (stack_word(cpu, 1) == CS_SAVE_LOAD && is_saved_message(cpu)) {
             g.player = g.any = progress_now(cpu);
+            remember_file(cpu);
+        }
     } else if (!strcmp(fn, "fn_094B3")) {       /* only after a good load */
-        if (stack_word(cpu, 1) == CS_EVENT_LOOP)
+        if (stack_word(cpu, 1) == CS_EVENT_LOOP) {
             g.player = g.any = progress_now(cpu);
+            remember_file(cpu);
+        }
     } else if (!strcmp(fn, "fn_03D4C")) {
         if (stack_word(cpu, 1) == CS_FILE_MENU) g.new_planet = 1;
     } else if (g.new_planet && !strcmp(fn, "fn_04CA4")) {
         if (stack_word(cpu, 1) != CS_MAIN_LOOP || !planet_running(cpu)) return;
         g.new_planet = 0;
+        g.file[0] = 0;
         g.player = progress_now(cpu);
         g.any.known = 0;                        /* nothing on disk yet */
     }

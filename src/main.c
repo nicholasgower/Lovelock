@@ -14,6 +14,7 @@
 #include "recomp/crash_report.h"
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
+#include "recomp/file_dialog.h"
 #include "recomp/host_ui.h"
 #include "recomp/host/host_actions.h"
 #include "recomp/audio_mixer.h"
@@ -26,6 +27,7 @@
 #include "recomp/host/guest_state.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
+#include "recomp/host/save_service.h"
 #include "recomp/host/save_txn.h"
 #include "recomp/host/save_ui.h"
 #include "recomp/host/map_inspector.h"
@@ -1821,15 +1823,66 @@ static void ui_host_ui_meters(void *user, AudioMeters *out)
     audio_get_meters(out);
 }
 
+/* ---- leaving ------------------------------------------------------------- */
+
+static CPU *g_ui_cpu;
+static SaveUiLeave g_leave_request;
+
+/* Only a person can answer a question.  SIMEARTH_ASK_BEFORE_CLOSE=1 or 0
+ * decides it for tests. */
+static int ui_asks_before_leaving(void)
+{
+    static const char *const scripted[] = {
+        "SIMEARTH_HEADLESS", "SIMEARTH_UI_SCRIPT", "SIMEARTH_KEYS",
+        "SIMEARTH_KEY_SCRIPT", "SIMEARTH_MOUSE_SCRIPT" };
+    const char *v = getenv("SIMEARTH_ASK_BEFORE_CLOSE");
+    if (!SAVE_TXN_SUPPORTED || !g_ui_cpu) return 0;
+    if (v && *v) return *v != '0';
+    for (size_t i = 0; i < sizeof scripted / sizeof scripted[0]; i++)
+        if ((v = getenv(scripted[i])) != NULL && *v) return 0;
+    return g_ui_active;
+}
+
+static int ui_asks_restart(void *user)
+{
+    (void)user;
+    return ui_asks_before_leaving() && save_service_unsaved(g_ui_cpu);
+}
+
+static int ui_ask_save_name(char *out, size_t n)
+{
+    return (int)file_dialog_ask_save(g_ui_cpu, out, n);
+}
+
+static void ui_show_window(void);
+
+/* Returns 1 when it is time to end the game. */
+static int ui_leave_poll(void)
+{
+    SaveUiLeave how = g_leave_request;
+    g_leave_request = (SaveUiLeave)0;
+    if (!how) {
+        how = save_ui_leave_ready();
+    } else if (ui_asks_before_leaving() && !save_ui_may_leave(g_ui_cpu, how)) {
+        ui_show_window();       /* a minimized window can be closed too */
+        how = (SaveUiLeave)0;
+    }
+    if (!how) return 0;
+    if (how == SAVE_UI_RESTART) g_restart_pending = 1;
+    if (trace_enabled())
+        trace_log("[HOST] leaving: %s\n", how == SAVE_UI_RESTART ? "restart" : "close");
+    return 1;
+}
+
 static int ui_check_host_restart(void)
 {
     if (!host_ui_take_restart_request(&g_host_ui)) return g_restart_pending ? 1 : 0;
-    g_restart_pending = 1;
+    g_leave_request = SAVE_UI_RESTART;
     host_log_line("Lovelock %s restart requested from settings overlay\n",
                   SIMEARTH_VERSION);
     if (trace_enabled())
         trace_log("[UI] host_restart_requested\n");
-    return 1;
+    return 0;                   /* ui_leave_poll() decides */
 }
 
 /* ---- host shortcuts ------------------------------------------------------
@@ -2039,6 +2092,8 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
     host_shortcuts_page_register(host_ui_pages(&g_host_ui), err);
     host_osd_init(host_ui_pages(&g_host_ui));
     save_ui_init(host_ui_pages(&g_host_ui));
+    save_ui_set_ask_name(ui_ask_save_name);
+    g_ui_cpu = cpu;
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------
@@ -2057,12 +2112,15 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  *
  * press/down/up go through the backend's own key handler (ui_wndproc or the
  * SDL event loop), so they also reach the guest when no page is open.  clip
- * fills the in-memory clipboard that replaces the real one in these runs. */
+ * fills the in-memory clipboard that replaces the real one in these runs.
+ *
+ * ms:close acts like the window's close button and ms:quit like the system
+ * ending the program. */
 #define UI_SCRIPT_MAX_EV 256
 enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
-    UI_SCRIPT_CLIP
+    UI_SCRIPT_CLIP, UI_SCRIPT_CLOSE, UI_SCRIPT_QUIT
 };
 struct UiScriptEv {
     unsigned long ms;
@@ -2078,6 +2136,7 @@ static int g_ui_script_i;
 static int g_ui_script_parsed;
 static void ui_client_snapshot(const char *name);
 static void ui_script_native_key(const char *name, int down);
+static void ui_script_close(int by_system);
 
 static HostClipboardMemory g_script_clip;
 
@@ -2221,6 +2280,12 @@ static void ui_script_parse(void)
             size_t n = segn - 5;
             if (n >= sizeof e->name) n = sizeof e->name - 1;
             memcpy(e->name, seg + 5, n);
+        } else if ((segn == 5 && strncmp(seg, "close", 5) == 0) ||
+                   (segn == 4 && strncmp(seg, "quit", 4) == 0)) {
+            struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+            memset(e, 0, sizeof *e);
+            e->ms = ms;
+            e->kind = seg[0] == 'c' ? UI_SCRIPT_CLOSE : UI_SCRIPT_QUIT;
         } else if (segn > 5 && strncmp(seg, "shot:", 5) == 0) {
             static const char *const acts[] = { "save", "copy", "reveal" };
             for (int a = 0; a < 3; a++) {
@@ -2390,6 +2455,10 @@ static int host_ui_script_poll(void)
             ui_script_native_key(e->name, e->down);
         else if (e->kind == UI_SCRIPT_CLIP)
             host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
+        else if (e->kind == UI_SCRIPT_CLOSE)
+            ui_script_close(0);
+        else if (e->kind == UI_SCRIPT_QUIT)
+            ui_script_close(1);
         if (ui_check_host_restart()) return 1;
     }
     return 0;
@@ -3612,6 +3681,36 @@ static void ui_script_native_key(const char *name, int down)
     ui_pending_resolve();
 }
 
+static void ui_show_window(void)
+{
+    if (!g_sdl_win) return;
+    if (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_MINIMIZED)
+        SDL_RestoreWindow(g_sdl_win);
+    SDL_RaiseWindow(g_sdl_win);
+}
+
+static void ui_end_window(void) { g_ui_active = 0; }
+
+/* SIMEARTH_UI_SCRIPT close/quit: the events SDL would send. */
+static void ui_script_close(int by_system)
+{
+    SDL_Event ev;
+    if (!g_ui_active) {
+        if (by_system) sim_terminate(0);
+        g_leave_request = SAVE_UI_CLOSE;
+        return;
+    }
+    memset(&ev, 0, sizeof ev);
+    if (!by_system) {
+        ev.type = SDL_WINDOWEVENT;
+        ev.window.event = SDL_WINDOWEVENT_CLOSE;
+        SDL_PushEvent(&ev);
+        memset(&ev, 0, sizeof ev);
+    }
+    ev.type = SDL_QUIT;
+    SDL_PushEvent(&ev);
+}
+
 void platform_ui_poll(CPU *cpu)
 {
 #ifdef __WIIU__
@@ -3627,19 +3726,34 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     ui_speed_poll(cpu);
+    if (ui_leave_poll()) {
+        ui_end_window();
+        sim_terminate(0);
+        return;
+    }
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
     }
+    static int close_event;
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
             case SDL_QUIT:
+                /* Closing the window sends a window event first.  Without it,
+                 * a signal or the system wants the program to end now. */
+                if (close_event) {
+                    close_event = 0;
+                    g_leave_request = SAVE_UI_CLOSE;
+                    break;
+                }
                 g_ui_active = 0;
                 sim_terminate(0);
                 return;
             case SDL_WINDOWEVENT:
-                if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                if (ev.window.event == SDL_WINDOWEVENT_CLOSE) {
+                    close_event = 1;
+                } else if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
                     ui_focus_changed(0);
                     g_sdl_alt_down = 0;
                     g_sdl_alt_pending = 0;
@@ -4608,6 +4722,28 @@ void platform_ui_init(void)
     }
 }
 
+static void ui_show_window(void)
+{
+    if (!g_ui_hwnd) return;
+    if (IsIconic(g_ui_hwnd)) ShowWindow(g_ui_hwnd, SW_RESTORE);
+    SetForegroundWindow(g_ui_hwnd);
+}
+
+static void ui_end_window(void)
+{
+    g_ui_active = 0;
+    if (g_ui_hwnd) { DestroyWindow(g_ui_hwnd); g_ui_hwnd = NULL; }
+}
+
+/* SIMEARTH_UI_SCRIPT close/quit.  Windows ends a program without asking it, so
+ * only close has a message. */
+static void ui_script_close(int by_system)
+{
+    if (by_system) sim_terminate(0);
+    if (g_ui_hwnd) PostMessageA(g_ui_hwnd, WM_CLOSE, 0, 0);
+    else g_leave_request = SAVE_UI_CLOSE;
+}
+
 void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
@@ -4617,6 +4753,11 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     ui_speed_poll(cpu);
+    if (ui_leave_poll()) {
+        ui_end_window();
+        sim_terminate(0);
+        return;
+    }
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
@@ -4632,11 +4773,8 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     if (g_ui_closed) {
-        g_ui_active = 0;
         g_ui_closed = 0;
-        if (g_ui_hwnd) { DestroyWindow(g_ui_hwnd); g_ui_hwnd = NULL; }
-        sim_terminate(0);
-        return;
+        g_leave_request = SAVE_UI_CLOSE;        /* at the next poll */
     }
     if (g_ui_screenshot_req) {
         enum UiShotAction action = g_ui_screenshot_req;
@@ -4651,6 +4789,12 @@ void platform_ui_poll(CPU *cpu)
 }
 #else
 void platform_ui_init(void) {}
+static void ui_show_window(void) {}
+static void ui_script_close(int by_system)
+{
+    if (by_system) sim_terminate(0);
+    g_leave_request = SAVE_UI_CLOSE;
+}
 static void ui_set_window_title(const char *utf8) { (void)utf8; }
 static void ui_cursor_overlay_mode(int overlay_open) { (void)overlay_open; }
 static void ui_toggle_fullscreen(void) {}
@@ -4669,6 +4813,10 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     ui_speed_poll(cpu);
+    if (ui_leave_poll()) {
+        sim_terminate(0);
+        return;
+    }
     ui_title_poll_headless(cpu);
 }
 #endif
@@ -5480,6 +5628,7 @@ int main(int argc, char **argv)
         hui.opened = ui_host_ui_opened;
         hui.closed = ui_host_ui_closed;
         hui.log = ui_host_ui_log;
+    hui.asks_restart = ui_asks_restart;
         hui.close_key = ui_close_key;
         hui.test_tone = ui_host_ui_test_tone;
         hui.meters = ui_host_ui_meters;

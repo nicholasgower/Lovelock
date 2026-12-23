@@ -116,6 +116,11 @@ int save_service_unsaved(const struct CPU *cpu);
  * would repeat what is already on disk. */
 int save_service_autosave_due(const struct CPU *cpu);
 
+/* The file the player last saved this planet to or loaded it from with the
+ * game's menus, or "" if there is none or it is not known.  Quick slots and
+ * other host loads do not count. */
+const char *save_service_current_file(void);
+
 /* ---- driven by the runtime ---------------------------------------------- */
 
 /* backup is called with a file about to be replaced; 0 stops the save
