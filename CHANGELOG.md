@@ -63,6 +63,9 @@
   land in the Edit window, and Ctrl+Shift+Backspace redoes it.  Pause first: land
   that the planet has changed since is left alone.  Placing, moving and events
   cannot be undone.  Off by default.
+- **Colour sets (`docs/QOL.md`, #61):** **Colours** on the Picture tab changes the
+  game's 16 colours for protanopia, deuteranopia or tritanopia, or for more contrast.
+  Saves and screenshots keep the game's own colours.
 
 ### Changed
 

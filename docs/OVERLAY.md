@@ -245,6 +245,7 @@ value came from:
 | Advanced | `game_dir` | `--game-dir DIR` | CLI > env `SIMEARTH_DIR` > prefs > [first-run setup](QOL.md#first-run-setup) | **Restart required** | The MZ image, overlays, config/resources and game-dir cwd fallback are loaded/validated at boot from the resolved directory; validation requires `SIMEARTH.EXE` in the chosen directory (relative paths resolve from the original startup cwd). |
 | Advanced | `exe` | `--exe FILE` | CLI > prefs > default (auto `SIMEARTH.EXE` in game dir) | **Restart required** | The guest image is loaded once at boot (`sim_load_image`); validation requires a readable file. `exe` is a new host prefs key (CLI `--exe` still wins). |
 | Picture | `display_filter` | `--display-filter nearest\|sharp\|crt` | CLI > env `SIMEARTH_DISPLAY_FILTER` > prefs > default (`nearest`) | **Hot-swappable** | The next frame is drawn with the new filter ([VIDEO.md](VIDEO.md) section 6). |
+| Picture | `palette` | `--palette original\|protanopia\|deuteranopia\|tritanopia\|high-contrast` | CLI > env `SIMEARTH_PALETTE` > prefs > default (`original`) | **Hot-swappable** | The next frame uses the new colors ([VIDEO.md](VIDEO.md#color-sets)).  The row shows the 16 colors before and after. |
 | Picture | `crt_scanlines` | `--crt-scanlines 0..100` | CLI > env `SIMEARTH_CRT_SCANLINES` > prefs > default (`40`) | **Hot-swappable** | Tables are rebuilt and the next frame shows it.  Used by the CRT filter only, as are the next four. |
 | Picture | `crt_mask` | `--crt-mask 0..100` | CLI > env `SIMEARTH_CRT_MASK` > prefs > default (`20`) | **Hot-swappable** | As above. |
 | Picture | `crt_softness` | `--crt-softness 0..100` | CLI > env `SIMEARTH_CRT_SOFTNESS` > prefs > default (`100`) | **Hot-swappable** | As above. |
@@ -683,6 +684,7 @@ every C test it finds:
 | `tools/host_tests/window_size_test.c` | 4,756 | window size for each `scale`, aspect and monitor scaling, and moves between them |
 | `tools/host_tests/window_state_test.c` | 970 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 | `tools/host_tests/host_dpi_test.c` | 590 | monitor scaling at 100 to 300% ([QOL.md](QOL.md#monitor-scaling)): sizes, moving there and back, units, pointer, placement |
+| `tools/host_tests/host_palette_test.c` | 1459 | color sets: distances with simulated color blindness, contrast, hues, exact original when off, patterns of the map viewer ([VIDEO.md](VIDEO.md#color-sets)) |
 | `tools/host_tests/host_present_test.c` | 30698 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
 | `tools/host_tests/pointer_motion_test.c` | 421 | pointer speed and acceleration: exact distances, fractions, edges, leaving the window, a system that refuses |
 | `tools/host_tests/pointer_aid_test.c` | 520 | reading the game's pointer without writing, ring and larger pointer at 8 client sizes, when they are redrawn |
@@ -710,7 +712,7 @@ checks that frames before opening and after closing hold only exact scaled game
 pixels, that the panel border sits on the expected client pixels, and that
 scripted clicks hit the widgets drawn there.
 
-The display cases boot with other filter, aspect, scaling, curvature and gamma settings in 15
+The display cases boot with other filter, aspect, scaling, curvature, gamma and color settings in 16
 client areas, windowed and fullscreen.  Each checks where the picture is, how its
 pixels look, that native clicks near all corners reach the right game pixel, and
 that F12 still saves the plain 640x350 frame.  An SDL2 build adds three on the
