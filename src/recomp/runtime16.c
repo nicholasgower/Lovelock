@@ -1149,6 +1149,8 @@ static void main_loop_hooks_run(CPU *cpu) {
         if (g_main_loop_hook[i]) g_main_loop_hook[i](cpu);
 }
 
+static void planet_name_keep(CPU *cpu);
+
 /* Every guest function that a hook below compares by name.  A function missing
  * here never reaches its hook; tools/check_hook_names.py enforces the list. */
 static const char *const g_hooked_fns[] = {
@@ -1233,6 +1235,7 @@ static int recomp_enter_hooks(const char *fn)
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && window_drag_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && save_service_guest_enter(g_cpu, fn)) return 1;
+    if (g_cpu && !strcmp(fn, "ovl24_2E937")) planet_name_keep(g_cpu);
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_UI_EVENT_LOOP_LIFTED_NAME))
         host_command_point(g_cpu);
@@ -2540,8 +2543,31 @@ static FILE *check_planet_load(FILE *f, const char *path)
     return NULL;
 }
 
+/* The name that Save Planet reuses (docs/SAVE_SERVICE.md).  The game's loader puts
+ * the new one there before it opens the file, so after a refused load the old one
+ * has to come back: Save Planet would replace the refused file. */
+#define PLANET_FILE_NAME    (0x4B2D0u + 0x5D84u)
+static uint8_t g_planet_file_name[104];
+static int g_planet_file_name_kept;
+
+/* Entering the game's file window, the last stop before the name changes. */
+static void planet_name_keep(CPU *cpu)
+{
+    if (mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 8)) != 0) return; /* saving */
+    memcpy(g_planet_file_name, cpu->mem + PLANET_FILE_NAME, sizeof g_planet_file_name);
+    g_planet_file_name_kept = 1;
+}
+
+static void planet_name_settle(CPU *cpu, int loaded)
+{
+    if (!loaded && g_planet_file_name_kept)
+        memcpy(cpu->mem + PLANET_FILE_NAME, g_planet_file_name,
+               sizeof g_planet_file_name);
+    g_planet_file_name_kept = 0;
+}
+
 /* A planet opened for reading.  Returns 0 if NAME is something else. */
-static int load_target_open(const char *name, FILE **out)
+static int load_target_open(CPU *cpu, const char *name, FILE **out)
 {
     int kind = 0;
     char path[HOST_PATH_MAX];
@@ -2563,6 +2589,7 @@ static int load_target_open(const char *name, FILE **out)
         *out = open_game_file(name, "rb");
     }
     if (*out) *out = check_planet_load(*out, path);
+    planet_name_settle(cpu, *out != NULL);
     if (*out) {
         host_error_resolved(HOST_ERR_LOAD, path);
         report_sync_copies(path);
@@ -3289,7 +3316,7 @@ static void dos_int21_impl(CPU *cpu)
                 f = save ? save_txn_file(save) : NULL;
             } else {
                 if (access != 0) maybe_backup_pla_before_open(name, 0);
-                if (access != 0 || !load_target_open(name, &f))
+                if (access != 0 || !load_target_open(cpu, name, &f))
                     f = open_game_file(name, mode);
             }
             if (!f && access == 2) {
