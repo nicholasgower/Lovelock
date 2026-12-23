@@ -542,6 +542,7 @@ Lovelock/
     SAVE_FORMAT.md         .pla header/chunks and .pcx snapshot format rules
     SAVE_SERVICE.md        saving and loading without dialogs, and the quick slots
     OPEN_FILES.md          planets opened from outside the game, recent planets
+    EXTENSION_PACKS.md     extras that players can share
     TESTING.md             verification results and limits
     PLAYTEST.md            scripted playtest suite
     CONFORMANCE.md         headless dosbox-automation reference comparisons

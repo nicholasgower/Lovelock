@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Extension packs (`docs/EXTENSION_PACKS.md`, #77):** share topics for the Reference,
+  shortcuts and picture settings as a folder.  Put a pack into `extensions` in your data
+  folder and turn it on under **Extension packs** in the F9 menu, which shows what it
+  holds first.  Packs are off until you turn them on.  They contain no programs and
+  cannot change the game's rules or your saves.
 - **Pause when you look away (`docs/QOL.md`, #29):** turn on **Pause unfocused** or
   **Pause minimized** on the Enhancements tab to stop time while another window is
   active or while the game is minimized.  Coming back brings back the speed you had,
