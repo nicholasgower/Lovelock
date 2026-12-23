@@ -13,7 +13,8 @@ the game: the log changes no rule, timing, random number or save.
 status line at the edge of the picture.  Map events are left out, because there are
 too many.  Nothing is shown while a Lovelock page is open.
 An event waits until another message, such as a save error, has had its time; if
-several wait, only the newest is shown.
+several wait, only the newest is shown.  With
+[reduced motion](QOL.md#reduced-motion) new ones are at least 30 seconds apart.
 
 The log works when **Options > Messages** is off.
 

@@ -1015,6 +1015,27 @@ static void test_audio_tab(void)
     host_ui_render_rgb(&g_ui, b, W, H);
     CHECK(memcmp(a, b, N) != 0);
 
+    /* Reduced motion: no meters, and so nothing to redraw however loud it is. */
+    host_ui_set_still(&g_ui, 1);
+    CHECK(g_ui.pages.dirty);
+    memset(a, 0x40, N);
+    host_ui_render_rgb(&g_ui, a, W, H);
+    for (int i = 0; i < 30; i++) {
+        for (int j = 0; j < 6; j++) *level[j] = 1000 * (i + j);
+        g_levels.clipped++;
+        host_ui_update_meters(&g_ui);
+        CHECK(!g_ui.pages.dirty);
+    }
+    memset(b, 0x40, N);
+    host_ui_render_rgb(&g_ui, b, W, H);
+    CHECK(memcmp(a, b, N) == 0);
+    host_ui_set_still(&g_ui, 0);
+    host_ui_update_meters(&g_ui);
+    CHECK(g_ui.pages.dirty);
+    memset(b, 0x40, N);
+    host_ui_render_rgb(&g_ui, b, W, H);
+    CHECK(memcmp(a, b, N) != 0);
+
     /* A page on top stops the redraws; what clipped meanwhile is not news. */
     static const HostPageDef cover = { .id = "cover", .layer = HOST_PAGE_MODAL };
     CHECK(host_pages_register(host_ui_pages(&g_ui), &cover, NULL) == 0);

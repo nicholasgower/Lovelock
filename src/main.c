@@ -35,6 +35,7 @@
 #include "recomp/host/pointer_aid.h"
 #include "recomp/host/pointer_motion.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/host_motion.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
 #include "recomp/host/host_theme.h"
@@ -3328,6 +3329,20 @@ static void ui_views_init(void)
     assist_page_init(host_ui_pages(&g_host_ui), ui_host_ui_log);
 }
 
+/* Setting reduce_motion.  Auto asks the system again each time it is set. */
+static void ui_motion_set(int setting)
+{
+    static int now;
+    int on = host_motion_reduced(setting);
+    if (on == now) return;
+    now = on;
+    host_osd_set_calm(on);
+    host_ui_set_still(&g_host_ui, on);
+    if (trace_enabled())
+        trace_log("[HOST] reduced motion %s%s\n", on ? "on" : "off",
+                  setting == HOST_MOTION_AUTO ? " (system)" : "");
+}
+
 /* ---- event log (docs/EVENT_LOG.md) --------------------------------------- */
 #define UI_TOAST_MS 4000ul
 
@@ -3341,7 +3356,7 @@ static void ui_events_poll(void)
     events_page_poll();
     if (seen == event_log_latest()) return;
     /* A message about a save, for example, keeps its time on screen. */
-    if (g_event_toast && host_osd_busy(host_ms())) return;
+    if (g_event_toast && host_osd_event_waits(host_ms())) return;
     /* Of several at once the newest is enough.  Map events are too many. */
     for (uint32_t s = seen; g_event_toast && (e = event_log_next(s)); s = e->serial)
         if (e->notice.kind != GUEST_NOTICE_MAP) show = e;
@@ -3349,7 +3364,7 @@ static void ui_events_poll(void)
     if (!show || host_pages_modal_open(host_ui_pages(&g_host_ui))) return;
     char text[160];
     event_log_text(show, text, sizeof text);
-    host_osd_show_minor(text, UI_TOAST_MS, host_ms());
+    host_osd_show_event(text, UI_TOAST_MS, host_ms());
     if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", text);
 }
 
@@ -7715,6 +7730,7 @@ HOST_APPLY(crt_curvature, g_present_cfg.curvature = v->i)
 HOST_APPLY(crt_vignette, g_present_cfg.vignette = v->i)
 HOST_APPLY(brightness, g_present_cfg.brightness = v->i)
 HOST_APPLY(gamma, g_present_cfg.gamma = v->i)
+HOST_APPLY(reduce_motion, ui_motion_set(v->i))
 
 int host_apply_screenshot_format(const HostSettingValue *v, char *err,
                                  size_t errsz)
@@ -9484,7 +9500,7 @@ int main(int argc, char **argv)
                       hs->prefs_problems);
         trace_log("[HOST] sound=%s\n", sound_name);
         for (int id = HOST_UI_SET_DISPLAY_FILTER;
-             id <= HOST_UI_SET_GAMMA; id++) {
+             id <= HOST_UI_SET_REDUCE_MOTION; id++) {
             const HostSetting *s = host_setting(id);
             char now[16];
             if (val[id].source != HOST_UI_SRC_DEFAULT)
@@ -9738,6 +9754,7 @@ int main(int argc, char **argv)
         event_log_enable(val[HOST_UI_SET_EVENT_LOG].i);
         map_undo_enable(val[HOST_UI_SET_MAP_UNDO].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
+        ui_motion_set(val[HOST_UI_SET_REDUCE_MOTION].i);
         ui_guide_init(val[HOST_UI_SET_GUIDE_SEEN].text, val[HOST_UI_SET_CHECKLIST].i,
                       val[HOST_UI_SET_SCREEN_CARDS].i, val[HOST_UI_SET_GOALS].i);
         ui_packs_init(val[HOST_UI_SET_EXTENSIONS].text);
