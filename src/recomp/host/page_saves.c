@@ -8,6 +8,7 @@
 #include "map_palette.h"
 #include "save_paths.h"
 #include "save_restore.h"
+#include "save_retention.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -44,6 +45,8 @@ static struct {
     int ask_focus, ask_hover;   /* 0 Cancel, 1 do it, 2 the other way */
     char name[128];
     HwTextField rename;
+    SaveArchiveList clean;      /* the preview that the player is asked about */
+    char clean_text[900];
     int skip_space;             /* the space that pressed a button */
     char message[400];
     int is_error;
@@ -181,6 +184,13 @@ static void tab_names(const char *out[SAVE_KINDS], int compact)
     out[SAVE_KIND_BACKUP] = host_text("saves.tab_backups", "Backups");
 }
 
+/* These tabs have no use for Rename, so Clean up has its place: the row of buttons
+ * is full in small windows. */
+static int can_clean(void)
+{
+    return g.tab == SAVE_KIND_AUTOSAVE || g.tab == SAVE_KIND_BACKUP;
+}
+
 static const char *button_name(int area, int compact)
 {
     switch (area) {
@@ -198,7 +208,10 @@ static const char *button_name(int area, int compact)
         return g.tab == SAVE_KIND_PLANET ?
             host_text("saves.duplicate", "Duplicate") :
             host_text("saves.to_planets", "Copy to Planets");
-    case SAVES_RENAME: return host_text("saves.rename", "Rename");
+    case SAVES_RENAME:
+        if (!can_clean()) return host_text("saves.rename", "Rename");
+        return compact ? host_text("saves.clean_short", "Clean")
+                       : host_text("saves.clean", "Clean up");
     case SAVES_TRASH:
         return compact ? host_text("saves.trash_short", "Trash")
                        : host_text("saves.trash", "Move to trash");
@@ -215,7 +228,7 @@ static int enabled(int area)
     const SaveEntry *e = selected();
     switch (area) {
     case SAVES_LOAD: case SAVES_COPY: return save_entry_loadable(e);
-    case SAVES_RENAME: return e && e->kind == SAVE_KIND_PLANET;
+    case SAVES_RENAME: return can_clean() || (e && e->kind == SAVE_KIND_PLANET);
     case SAVES_TRASH: case SAVES_REVEAL: return e != NULL;
     default: return 1;
     }
@@ -516,6 +529,8 @@ static const char *ask_title(void)
     return g.ask == SAVES_ASK_NAME ? host_text("saves.ask_name", "New name") :
            g.ask == SAVES_ASK_TRASH ? host_text("saves.ask_trash", "Move to trash?") :
            g.ask == SAVES_ASK_RESTORE ? host_text("saves.ask_restore", "Restore and load?") :
+           g.ask == SAVES_ASK_CLEAN ? host_text("saves.ask_clean", "Clean up?") :
+           g.ask == SAVES_ASK_CLEAN_NONE ? host_text("saves.clean", "Clean up") :
                                       host_text("saves.ask_delete", "Delete for good?");
 }
 
@@ -531,7 +546,8 @@ static const char *restore_place(const SaveEntry *e)
 static int ask_order(int out[3])
 {
     int n = 0;
-    if (g.ask != SAVES_ASK_RESTORE || restore_place(selected())) out[n++] = 1;
+    if (g.ask != SAVES_ASK_CLEAN_NONE &&
+        (g.ask != SAVES_ASK_RESTORE || restore_place(selected()))) out[n++] = 1;
     if (g.ask == SAVES_ASK_RESTORE) out[n++] = 2;
     out[n++] = 0;
     return n;
@@ -546,7 +562,9 @@ static void ask_move(int dir)
 
 static const char *ask_button(int which)
 {
-    if (which == 0) return host_text("saves.cancel", "Cancel");
+    if (which == 0)
+        return g.ask == SAVES_ASK_CLEAN_NONE ? host_text("saves.close", "Close")
+                                             : host_text("saves.cancel", "Cancel");
     if (which == 2) return host_text("saves.new_file", "New file");
     if (g.ask == SAVES_ASK_RESTORE) return host_text("saves.put_back", "Put it back");
     return g.ask == SAVES_ASK_NAME ? host_text("saves.rename", "Rename") :
@@ -560,6 +578,10 @@ static void ask_body(int path_cols, char *out, size_t n)
     const SaveEntry *e = selected();
     char label[300] = "";
     const char *playing = "";
+    if (g.ask == SAVES_ASK_CLEAN || g.ask == SAVES_ASK_CLEAN_NONE) {
+        snprintf(out, n, "%s", g.clean_text);
+        return;
+    }
     if (e) {
         save_entry_label(e, label, sizeof label);
         if (is_current(e))
@@ -607,6 +629,10 @@ static void ask_layout(HwView v, AskLayout *lo)
         lines = hw_text_wrap_count(lo->text, cols);
         if (lines <= max || room <= cols) break;
         room = room > 12 * cols ? 12 * cols : room - cols;
+    }
+    while (g.ask == SAVES_ASK_CLEAN && lines > max && strrchr(lo->text, '\n')) {
+        *strrchr(lo->text, '\n') = '\0';        /* the last ones matter least */
+        lines = hw_text_wrap_count(lo->text, cols);
     }
     if (lines > max) lines = max;
     if (lines < 1) lines = 1;
@@ -734,6 +760,95 @@ static void do_reveal(const SaveEntry *e)
     else log_file("revealed", full);
 }
 
+/* Add a line to clean_text. */
+static void clean_line(const char *form, int count)
+{
+    size_t at = strlen(g.clean_text);
+    snprintf(g.clean_text + at, sizeof g.clean_text - at, "%s", at ? "\n" : "");
+    at = strlen(g.clean_text);
+    snprintf(g.clean_text + at, sizeof g.clean_text - at, form, count);
+}
+
+static void clean_end(void)
+{
+    save_archive_free(&g.clean);
+    memset(&g.clean, 0, sizeof g.clean);
+}
+
+/* Show what would go and why the rest stays.  Nothing is changed. */
+static void ask_clean(void)
+{
+    SaveRetentionReport r;
+    int fate[SAVE_FATE_RECENT + 1] = { 0 }, backups = 0;
+    clean_end();
+    g.clean_text[0] = '\0';
+    if (g.tab == SAVE_KIND_BACKUP && !save_retention_backups_limited()) {
+        snprintf(g.clean_text, sizeof g.clean_text, "%s", host_text("saves.clean_no_limit",
+                 "There is no limit for backups, so all of them stay.\nTo set one, open the "
+                 "settings, Saves tab: \"keep\" below Save backups, or \"Limit on copies\"."));
+        ask(SAVES_ASK_CLEAN_NONE);
+        return;
+    }
+    if (!save_retention_preview(&g.clean, &r)) {
+        say(1, host_text("saves.clean_memory", "There is not enough memory to clean up."));
+        return;
+    }
+    for (int i = 0; i < g.clean.n; i++) {
+        const SaveArchiveItem *it = &g.clean.items[i];
+        fate[it->fate]++;
+        backups += it->fate == SAVE_FATE_REMOVE && it->kind == SAVE_ARCHIVE_BACKUP;
+    }
+    if (r.files) {
+        /* Rounded up, as save_retention_text() does. */
+        unsigned long long t = (r.bytes * 10 + (1u << 20) - 1) >> 20;
+        snprintf(g.clean_text, sizeof g.clean_text, host_text("saves.clean_files",
+                 "To delete for good: %d (%llu.%llu MB)"), r.files, t / 10, t % 10);
+        if (backups) clean_line(host_text("saves.clean_backups", "- backups: %d"), backups);
+        if (r.files > backups)
+            clean_line(host_text("saves.clean_autosaves", "- autosaves: %d"),
+                       r.files - backups);
+    } else {
+        snprintf(g.clean_text, sizeof g.clean_text, "%s",
+                 host_text("saves.clean_nothing", "There is nothing to remove."));
+    }
+    if (r.over)
+        clean_line(host_text("saves.clean_over", "Still over your limit of %d MB."),
+                   save_retention_max_mb());
+    if (r.left) clean_line(host_text("saves.clean_left", "These stay: %d"), r.left);
+    if (fate[SAVE_FATE_KEEP])
+        clean_line(host_text("saves.stay_limit", "- within the limits: %d"),
+                   fate[SAVE_FATE_KEEP]);
+    if (fate[SAVE_FATE_LATEST])
+        clean_line(host_text("saves.stay_latest", "- newest good ones: %d"),
+                   fate[SAVE_FATE_LATEST]);
+    if (fate[SAVE_FATE_RECENT])
+        clean_line(host_text("saves.stay_recent", "- too new to remove: %d"),
+                   fate[SAVE_FATE_RECENT]);
+    if (fate[SAVE_FATE_NEEDED])
+        clean_line(host_text("saves.stay_needed", "- their planet is damaged: %d"),
+                   fate[SAVE_FATE_NEEDED]);
+    if (fate[SAVE_FATE_IN_USE])
+        clean_line(host_text("saves.stay_playing", "- being played: %d"),
+                   fate[SAVE_FATE_IN_USE]);
+    if (fate[SAVE_FATE_FOREIGN])
+        clean_line(host_text("saves.stay_foreign", "- not recorded, or changed: %d"),
+                   fate[SAVE_FATE_FOREIGN]);
+    ask(r.files ? SAVES_ASK_CLEAN : SAVES_ASK_CLEAN_NONE);
+}
+
+static void do_clean(void)
+{
+    SaveRetentionReport r;
+    char text[200];
+    if (!save_retention_clean_shown(&g.clean, &r)) {
+        say(1, host_text("saves.clean_memory", "There is not enough memory to clean up."));
+        return;
+    }
+    rescan();
+    save_retention_text(&r, text, sizeof text);
+    say(r.failed > 0, text);
+}
+
 static int activate(int area)
 {
     const SaveEntry *e = selected();
@@ -761,7 +876,10 @@ static int activate(int area)
         if (e->kind == SAVE_KIND_BACKUP) ask(SAVES_ASK_RESTORE);
         else do_copy(e);
         break;
-    case SAVES_RENAME: start_rename(e); break;
+    case SAVES_RENAME:
+        if (can_clean()) ask_clean();
+        else start_rename(e);
+        break;
     case SAVES_TRASH: ask(SAVES_ASK_TRASH); break;
     case SAVES_REVEAL: do_reveal(e); break;
     case SAVES_CLOSE: return host_pages_close(g.pages, HOST_PAGE_SAVES);
@@ -805,6 +923,13 @@ static void answer(int accept)
     char err[400], path[HOST_PATH_MAX];
     const SaveEntry *e = selected();
     SavesAsk what = g.ask;
+    if (what == SAVES_ASK_CLEAN || what == SAVES_ASK_CLEAN_NONE) {
+        g.ask = SAVES_ASK_NOTHING;
+        say(0, "");
+        if (accept && what == SAVES_ASK_CLEAN) do_clean();
+        clean_end();
+        return;
+    }
     if (!accept || !e) {
         g.ask = SAVES_ASK_NOTHING;
         say(0, "");
@@ -858,6 +983,7 @@ static void page_close(void *user)
 {
     (void)user;
     g.ask = SAVES_ASK_NOTHING;
+    clean_end();
     if (g.host.log) g.host.log(g.host.user, "[UI] saves_close");
 }
 

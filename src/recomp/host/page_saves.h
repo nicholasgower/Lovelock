@@ -45,7 +45,7 @@ typedef enum SavesArea {
     SAVES_VIEW,
     SAVES_LOAD,
     SAVES_COPY,                 /* Restore in the Backups tab */
-    SAVES_RENAME,
+    SAVES_RENAME,               /* Clean up in the Autosaves and Backups tabs */
     SAVES_TRASH,
     SAVES_REVEAL,
     SAVES_CLOSE,
@@ -58,7 +58,9 @@ typedef enum SavesAsk {
     SAVES_ASK_NAME,
     SAVES_ASK_TRASH,
     SAVES_ASK_DELETE,           /* no trash: delete for good? */
-    SAVES_ASK_RESTORE           /* where to? */
+    SAVES_ASK_RESTORE,          /* where to? */
+    SAVES_ASK_CLEAN,            /* remove these old files? */
+    SAVES_ASK_CLEAN_NONE        /* says why there is nothing to remove */
 } SavesAsk;
 
 /* Returns 0, or -1 like host_pages_register(). */

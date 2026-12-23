@@ -1,4 +1,4 @@
-# Saved planets (issues #34 and #36)
+# Saved planets (issues #34, #36 and #38)
 
 F9, **Saved planets** lists the planet files Lovelock knows about, shows what is in
 them, and loads, copies, renames or removes them.  The game's own Save Planet and
@@ -26,6 +26,7 @@ Load Planet work as before.
 | **Restore** | backups only: see [Backups](#backups) |
 | **Copy to Planets** | copy a quick save or autosave to the save folder, named after its planet |
 | **Rename** | planets only, and not the file being played |
+| **Clean up** | in place of Rename on the Autosaves and Backups tabs: see [Clean up](#clean-up) |
 | **Show in folder** | open the file manager |
 | Tab, Enter | move to a button and use it |
 | Esc | back to the menu; F9 returns to the game |
@@ -62,6 +63,30 @@ which the [clean-up](AUTOSAVE.md#the-index) uses too.  A failure to write it nev
 a save.  Backups without an entry, as those of 0.7.0 and earlier, are named and dated
 from their file name, and Restore offers only **New file**.
 
+## Clean up
+
+**Clean up** (**Clean** in small windows) on the Autosaves and Backups tabs first shows
+what would go now by [your limits](AUTOSAVE.md#cleaning-up): how many files of each kind
+and how much space, and how many stay for which reason.  It covers both tabs, because the
+space limit does.  Nothing is removed before you choose **Delete**; **Cancel** has the
+focus.  The files are deleted, not moved to the trash.
+
+| These stay | Why |
+|---|---|
+| within the limits | the limits allow them |
+| newest good ones | the newest of each planet that the game can load |
+| too new to remove | younger than **keep all for days** |
+| their planet is damaged | the file they were copied from is damaged or online only |
+| being played | the planet you are playing |
+| not recorded, or changed | made by 0.7.0 or earlier, or changed since |
+
+A file that changes while the question is open stays, and so does one that was not in the
+count.  If there is no limit for backups, the Backups tab says so and where to set one, and
+nothing is removed.  In a very low window the last reasons are left out.
+
+Clean up has the place of Rename because the row of buttons is full at 320 pixels, and
+those files cannot be renamed.
+
 ## What it does to files
 
 - Name, planet type and date are decoded from the file by `pla_file.c`, with the rules
@@ -96,5 +121,5 @@ Close: add their ids to `SavesArea` and their cases to `button_name()`, `enabled
 `activate()`.  `save_file_copy()` already does a checked copy that replaces nothing.
 
 Tests: `tools/host_tests/save_catalog_test.c`, `tools/host_tests/page_saves_test.c`
-and the `save_manager` and `backup_restore` playtests.  The C tests use made-up planets and need
+and the `save_manager`, `backup_restore` and `backup_cleanup` playtests.  The C tests use made-up planets and need
 no game files.
