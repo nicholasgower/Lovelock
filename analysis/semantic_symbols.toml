@@ -4233,10 +4233,10 @@ linear = 0x5AC53
 segment = 0x5169
 offset = 0x95C3
 size = 0x80
-purpose = "Per-scancode hotkey table DS:95C3..0x9642; fn_17399 clears 64 words to 0x8080 (128 bytes of 0x80 = unbound)."
+purpose = "Up/down state of each scancode, DS:95C3..0x9642: 0x80 = up, 0x00 = down. fn_17089 ignores an event that does not change the state, which drops key repeats; fn_17399 marks all keys up. It holds no hotkey assignments."
 confidence = "high"
-evidence = ["docs/IRQ.md section 3 fn_17399 clears per-scancode table at DS:95C3.. to 0x80", "src/recomp/gen/recomp_005.c fn_17399 rep stosw 0x8080 at DS:0x95C3", "image bytes DS:95C3.. = 80 80 ..."]
-notes = "Segment 0x5169 is DGROUP; table bound by scancode handler fn_17089."
+evidence = ["docs/IRQ.md section 3 fn_17399 clears per-scancode table at DS:95C3.. to 0x80", "src/recomp/gen/recomp_005.c fn_17399 rep stosw 0x8080 at DS:0x95C3", "image bytes DS:95C3.. = 80 80 ...", "1692:0773..07B9 in fn_17089: AH = bit 7 of the scancode, cmp [bx+95C3],ah / je exit / mov [bx+95C3],ah"]
+notes = "Segment 0x5169 is DGROUP. The name predates this reading of the code."
 
 [[data]]
 id = "hotkey_lookup_table"
@@ -4246,10 +4246,10 @@ kind = "table"
 linear = 0x5ACD3
 segment = 0x5169
 offset = 0x9643
-purpose = "Hotkey mapping table starting at DS:9643; consulted by fn_17089 for recognized scancodes/letters."
-confidence = "medium"
-evidence = ["docs/IRQ.md section 3 INT 09h hook mentions table at DS:9643 and jump table at DS:9654", "image bytes at linear 0x5ACD3 start 48 50 4b 4d 47 4f 49 51 4c 52 53 39 3b 19 4e 4a 1e"]
-notes = "Extent not measured; jump table begins immediately after at DS:9654, so entry count is left unset rather than guessed."
+purpose = "Scancodes of the INT 09h hotkeys, DS:9643..0x9654: arrows, Home/End/PgUp/PgDn, keypad 5, Insert, Delete, Space, F1, P, keypad +/-, A, Z. The position selects the arm in hotkey_jump_table."
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 09h hook mentions table at DS:9643 and jump table at DS:9654", "image bytes at linear 0x5ACD3 start 48 50 4b 4d 47 4f 49 51 4c 52 53 39 3b 19 4e 4a 1e 2c 00", "1692:07C2..07CD in fn_17089: cx=0x13, repne scasb, jcxz = not found, so 18 entries can match", "1692:07D7..07EA and arms 1692:080E..088B test the BDA shift flags"]
+notes = "The table has no modifiers; the code does: arrows need Ctrl and Alt up, P/A/Z need Ctrl alone, keypad +/- need Shift and Alt up. The size field is left unset because the scan also reads the pad byte at DS:9655."
 
 [[data]]
 id = "hotkey_jump_table"

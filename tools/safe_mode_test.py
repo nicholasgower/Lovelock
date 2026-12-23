@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -293,6 +294,36 @@ class Suite:
         self.expect((r.folder / "host.ini").read_bytes() == body, "prefs changed")
         self.done("cancelled_reset_not_saved")
 
+    def shortcuts(self) -> None:
+        """The shortcuts file is not read, and a change is not written to it."""
+        keys = ["press:F5", "press:F11", "press:F9", "press:TAB", "press:TAB",
+                "press:END", *["press:UP"] * 5, "press:ENTER", "press:DOWN",
+                "press:ENTER", "press:F6", "press:ESC", "press:ESC", "press:F6"]
+        script = ";".join(f"{300 + 60 * i}:{k}" for i, k in enumerate(keys))
+        body = b"version = 1\nprofile = default\n\n[default]\nfullscreen = F5\n"
+        for name, old in (("custom", body), ("broken", b"nonsense\n"), ("none", None)):
+            d = WORK / f"shortcuts_{name}"
+            shutil.rmtree(d, ignore_errors=True)
+            d.mkdir(parents=True)
+            (d / "host.ini").write_bytes(b"scale = 3\n")
+            file = d / "host.shortcuts.ini"
+            if old is not None:
+                file.write_bytes(old)
+            r = self.start(d, ["--safe-mode"], script=script,
+                           env={"SIMEARTH_WATCHDOG": "3"})
+            self.expect(r.rc == WATCHDOG, f"{name}: exit {r.rc}")
+            ids = re.findall(r"\[HOST\] action id=(\w+)", r.text)
+            self.expect(ids == ["fullscreen", "overlay", "fullscreen"],
+                        f"{name}: host actions {ids}")
+            self.expect("[HOST] shortcuts:" not in r.text,
+                        f"{name}: the file was read")
+            self.expect((file.read_bytes() if file.exists() else None) == old,
+                        f"{name}: the file changed")
+            self.expect(sorted(p.name for p in d.glob("host*")) ==
+                        ["host.ini"] + ["host.shortcuts.ini"] * (old is not None),
+                        f"{name}: extra files")
+        self.done("shortcuts_file_not_touched")
+
     def saved_reset(self) -> None:
         # The prefs file is called --safe-mode: a restart drops the option and
         # keeps the value.
@@ -388,6 +419,7 @@ def main() -> int:
     s.valid_prefs()
     s.game_files()
     s.session_only()
+    s.shortcuts()
     s.saved_reset()
     s.normal_session_reset()
     s.restart_with_spaces()

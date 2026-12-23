@@ -85,23 +85,27 @@ static const char *ui_tab_label(int tab)
 
 /* Row ids are setting ids followed by HOST_UI_ROW_*; a tab lists its own
  * settings and then every action. */
-static int ui_tab_rows(int tab, int rows[HOST_UI_ROW_COUNT])
+static int ui_tab_rows(const HostUi *ui, int tab, int rows[HOST_UI_ROW_COUNT])
 {
     int n = 0;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
         if ((int)host_setting(id)->tab == tab) rows[n++] = id;
     if (tab == HOST_TAB_AUDIO) rows[n++] = HOST_UI_ROW_TEST_TONE;
+    if (tab == HOST_TAB_INPUT)
+        for (int i = 0; i < ui->pages.count; i++)
+            if (!strcmp(ui->pages.page[i].def->id, HOST_UI_PAGE_SHORTCUTS))
+                rows[n++] = HOST_UI_ROW_SHORTCUTS;
     for (int row = HOST_UI_SET_COUNT; row <= HOST_UI_ROW_CLOSE; row++)
         rows[n++] = row;
     return n;
 }
 
 /* The panel keeps one size: that of the fullest tab. */
-static int ui_max_rows(void)
+static int ui_max_rows(const HostUi *ui)
 {
     int rows[HOST_UI_ROW_COUNT], most = 0;
     for (int tab = 0; tab < HOST_TAB_COUNT; tab++) {
-        int n = ui_tab_rows(tab, rows);
+        int n = ui_tab_rows(ui, tab, rows);
         if (n > most) most = n;
     }
     return most;
@@ -111,7 +115,7 @@ static int ui_max_rows(void)
 static int ui_row_pos(const HostUi *ui, int row)
 {
     int rows[HOST_UI_ROW_COUNT];
-    int n = ui_tab_rows(ui->tab, rows);
+    int n = ui_tab_rows(ui, ui->tab, rows);
     for (int i = 0; i < n; i++)
         if (rows[i] == row) return i;
     return -1;
@@ -121,7 +125,7 @@ static void ui_set_tab(HostUi *ui, int tab, int focus_strip)
 {
     int rows[HOST_UI_ROW_COUNT];
     ui->tab = tab;
-    ui_tab_rows(tab, rows);
+    ui_tab_rows(ui, tab, rows);
     ui->selected = focus_strip ? HOST_UI_ROW_TABS : rows[0];
     ui->hover_row = -1;
     ui->list.scroll.offset = 0;
@@ -795,6 +799,8 @@ static int ui_activate_selected(HostUi *ui)
         ui_open_confirm(ui, ui->selected);
         return HOST_UI_EVENT_HANDLED;
     }
+    if (ui->selected == HOST_UI_ROW_SHORTCUTS)
+        return host_pages_open(&ui->pages, HOST_UI_PAGE_SHORTCUTS);
     if (ui->selected == HOST_UI_ROW_CLOSE)
         return ui_close_overlay(ui);
     if (ui->selected == HOST_UI_ROW_DASHBOARD)
@@ -865,7 +871,7 @@ static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
     int max_h = v.h - 2 * margin;
     if (max_h < 60) max_h = 60;
 
-    int max_rows = ui_max_rows();
+    int max_rows = ui_max_rows(ui);
     int room = max_h - top - tab_h - tab_gap - FOOT - PAD;
     int help_h = compact ? 6 * 9 + 6 : 4 * 16 + 8;
     if (room - help_h < (max_rows < MIN_ROWS ? max_rows : MIN_ROWS) * ROW_H_MIN)
@@ -873,7 +879,7 @@ static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
     int rows_h = max_rows * ROW_H;
     if (rows_h > room - help_h) rows_h = room - help_h;
     /* Only a tab with many rows gets lower ones. */
-    int n = ui_tab_rows(ui->tab, rows_here);
+    int n = ui_tab_rows(ui, ui->tab, rows_here);
     int row_h = rows_h / n;
     if (row_h > ROW_H) row_h = ROW_H;
     if (row_h < ROW_H_MIN) row_h = ROW_H_MIN;   /* the list scrolls instead */
@@ -1046,7 +1052,7 @@ static int ui_list_key(HostUi *ui, HostUiKey key, HwView view)
 {
     struct UiListLayout lo;
     int rows[HOST_UI_ROW_COUNT];
-    int n = ui_tab_rows(ui->tab, rows);
+    int n = ui_tab_rows(ui, ui->tab, rows);
     int strip = ui->selected == HOST_UI_ROW_TABS;
     ui_layout_list(ui, view, &ui->list, &lo);
     ui->hover_row = -1;                 /* describe the selected row again */
@@ -1183,7 +1189,7 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
                     m->x, m->y) : -1;
     int scrolled = hw_list_mouse(&ui->list, m);
     int pos = hw_list_hit(&ui->list, m->x, m->y);
-    ui_tab_rows(ui->tab, rows);
+    ui_tab_rows(ui, ui->tab, rows);
     int row = pos < 0 ? -1 : rows[pos];
     ui->hover_row = row;
     if (scrolled || m->type != HW_MOUSE_DOWN || m->button != 0)
@@ -1211,24 +1217,41 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
 
 /* ---- settings page: rendering ------------------------------------------- */
 
-/* English texts of the action rows, indexed from HOST_UI_ROW_DASHBOARD. */
+/* English texts of the action rows. */
+#define ACTION(row) [HOST_UI_ROW_##row - HOST_UI_SET_COUNT]
 static const struct { const char *key, *label, *note, *help; } g_actions[] = {
-    { "dashboard", "Planet dashboard", "charts and export",
+    ACTION(DASHBOARD) = { "dashboard", "Planet dashboard", "charts and export",
       "Chart the planet's recorded history and save it as CSV or PNG.  It only "
       "reads the game." },
-    { "reset_tab", "Reset this tab", "",
+    ACTION(RESET_TAB) = { "reset_tab", "Reset this tab", "",
       "Go back to the defaults for this tab, saved or for this session only.  "
       "Settings fixed by the command line or environment stay as they are." },
-    { "reset_all", "Reset all settings", "",
+    ACTION(RESET_ALL) = { "reset_all", "Reset all settings", "",
       "Go back to the defaults on every tab, saved or for this session only.  "
-      "Settings fixed by the command line or environment stay as they are." },
-    { "restart", "Restart game...", "discard unsaved progress",
+      "Settings fixed by the command line or environment stay as they are.  "
+      "Keyboard shortcuts have their own reset." },
+    ACTION(RESTART) = { "restart", "Restart game...", "discard unsaved progress",
       "Close the game and start it again with the saved settings.  Unsaved "
       "progress is lost." },
-    { "close", "Close overlay", "F9 / Esc", "Go back to the game." },
-    { "test_tone", "Play test tone", "",
+    /* The note is ui_close_keys(). */
+    ACTION(CLOSE) = { "close", "Close overlay", "", "Go back to the game." },
+    ACTION(TEST_TONE) = { "test_tone", "Play test tone", "",
       "Plays one short tone, so you can check volume, balance and speakers." },
+    ACTION(SHORTCUTS) = { "shortcuts", "Keyboard shortcuts...", "",
+      "Change the keys for fullscreen, screenshots and other Lovelock functions.  "
+      "They have their own reset." },
 };
+#undef ACTION
+
+/* "F9 / Esc", with the key that is in use now. */
+static const char *ui_close_keys(const HostUi *ui, const char *sep, char *buf,
+                                 size_t bufsz)
+{
+    char key[64] = "F9";
+    if (ui->host.close_key) ui->host.close_key(ui->host.user, key, sizeof key);
+    snprintf(buf, bufsz, "%s%sEsc", key, *key ? sep : "");
+    return buf;
+}
 
 static const char *ui_action_text(int row, const char *part)
 {
@@ -1389,7 +1412,7 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
 {
     struct UiListLayout lo;
     int rows[HOST_UI_ROW_COUNT];
-    int n = ui_tab_rows(ui->tab, rows);
+    int n = ui_tab_rows(ui, ui->tab, rows);
     ui_layout_list(ui, c->view, &ui->list, &lo);
     hw_panel(c, lo.panel);
     int title_cols = lo.title.w / HW_FONT_W;
@@ -1456,7 +1479,9 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         int ty = r.y + (r.h - (int)font) / 2;
         hw_text(c, r.x + 4, ty, font, labels[i], label_cols, hw_color(c, lc));
         char val[1024];
-        if (action)
+        if (row == HOST_UI_ROW_CLOSE)
+            ui_close_keys(ui, " / ", val, sizeof val);
+        else if (action)
             snprintf(val, sizeof val, "%s", ui_action_text(row, ".note"));
         else
             host_ui_setting_value_text(ui, (HostUiSettingId)row, val, sizeof val);
@@ -1489,9 +1514,12 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         hw_clip_pop(c);
     }
 
-    const char *foot = ui->status[0] ? ui->status :
-        host_text("settings.hint", "Tab next tab  Up/Down select  "
-                                   "Left/Right change  F9/Esc close");
+    char hint[160], keys[80];
+    snprintf(hint, sizeof hint,
+             host_text("settings.hint", "Tab next tab  Up/Down select  "
+                                        "Left/Right change  %s close"),
+             ui_close_keys(ui, "/", keys, sizeof keys));
+    const char *foot = ui->status[0] ? ui->status : hint;
     hw_text(c, lo.footer.x, lo.footer.y, lo.font, foot,
             lo.footer.w / HW_FONT_W,
             hw_color(c, !ui->status[0] ? HW_COL_TEXT_MUTED :

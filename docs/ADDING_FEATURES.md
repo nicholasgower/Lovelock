@@ -9,6 +9,7 @@ which tests to add.  The reference docs it links to hold the details.
 | I want to... | Recipe | Copy from |
 |---|---|---|
 | Add a setting (CLI, env, prefs, F9 overlay) | [4.1](#41-host-option) | `save_backups` (live), `substitute_resources` (restart) |
+| Add a keyboard shortcut | [4.9](#49-host-shortcut) | `g_ui_actions` in `src/main.c` |
 | Add or change a menu item | [4.2](#42-menu-item-or-command) | Uncapped / Ultra Fast |
 | React to mouse or keyboard input | [4.3](#43-mouse-or-keyboard-behavior) | Mouse wheel (`host/guest_wheel.c`) |
 | Replace a guest dialog | [4.4](#44-replacing-a-guest-dialog) | Native save/load dialogs |
@@ -182,9 +183,8 @@ The mouse wheel shows the full path:
 5. **Act** by calling the guest's own function ([4.6](#46-calling-a-guest-function))
    or posting one of its menu commands.  `src/recomp/host/guest_wheel.c` does both.
 
-Ignore input while the F9 overlay is open.  For keyboard shortcuts, check the
-guest hotkey tables in [IRQ.md](IRQ.md) and the host shortcuts in
-[QOL.md](QOL.md) for conflicts.  Implement both the Win32 and SDL2 backends.
+Ignore input while the F9 overlay is open.  For a keyboard shortcut use
+[4.9](#49-host-shortcut) instead.  Implement both the Win32 and SDL2 backends.
 
 Window focus arrives through `ui_focus_changed()` in `src/main.c`.  One focus loss
 can be reported twice, so ignore repeats.  There is no scripted focus event for
@@ -287,6 +287,42 @@ states in `tools/runtime_selftest.c` and `tools/enhancements_test.py`.
 
 5. Run `py -3.14 tools\check_docs.py`; it tells you to update the scenario count
    in the [STATUS.md](STATUS.md#current-numbers) numbers table.
+
+### 4.9 Host shortcut
+
+Register an action; do not test for keys in the window code.
+
+```c
+static void pause_press(void *user) { ... }
+
+static const HostActionDef g_pause = {
+    .id = "pause", .label = "Pause or resume", .def = "F5",
+    .press = pause_press,
+};
+host_action_register(&g_pause, err, sizeof err);
+```
+
+1. Pick a permanent `id`; it is what the player's shortcuts file stores.
+2. Pick a default, or `""` for none.  It must not be another action's default and
+   should not be a key the game uses ([QOL.md](QOL.md#host-shortcuts)).
+3. Add it to `g_ui_actions` in `src/main.c`, or register it after
+   `ui_actions_init()`.
+4. In `press` and `release` only set a request.  They run inside the input pump,
+   possibly in the middle of guest code, so they must not call guest code, change
+   guest memory or wait.  Act on the request at a safe point, as described in
+   [4.3](#43-mouse-or-keyboard-behavior).
+5. Set `.release` for something that lasts while the key is down.  It runs once for
+   every press, also when the window loses focus or the overlay opens.  If the
+   player holds both shortcuts of the action, `press` runs for the first key down and
+   `release` for the last key up.
+
+Both backends, the Keyboard shortcuts page, conflict checks, profiles and the file
+then work without further changes.  Actions do not run while the overlay is open,
+except the one that closes it.  The API is `src/recomp/host/host_actions.h`.
+
+Tests: `run_shortcut_cases` in `tools/host_ui_test.py` presses keys with
+`press:F5` and checks the `[HOST] action id=` trace.  Add the default to the table in
+[QOL.md](QOL.md#host-shortcuts).
 
 ## 5. New source files
 
