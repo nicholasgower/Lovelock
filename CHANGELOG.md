@@ -10,6 +10,11 @@
   another.  Slots are ordinary `.pla` files in `work/quick/`.  A damaged slot or
   a full disk gives a message and leaves the planet running.  All six shortcuts
   can be changed on the Keyboard shortcuts page.
+- **Mute when minimized (`docs/AUDIO.md`, #69):** turn on **Mute minimized** on the
+  Audio tab of the F9 settings, or use `--mute-minimized`,
+  `SIMEARTH_MUTE_MINIMIZED` or prefs `mute_minimized`, to silence the game while its
+  window is minimized.  It is off by default and works alongside `mute-focus`.  F9
+  now says when the game is silent for a reason other than the Mute setting.
 - **Speed shortcuts (`docs/QOL.md`, #28):** Pause pauses and resumes, Ctrl+F6 and
   Ctrl+F7 go slower and faster, and holding F10 runs at Uncapped until you let go.
   A short message shows the result.  All four can be changed on the Keyboard
@@ -148,6 +153,7 @@
   very long paths.  A backup cut off by a crash or a full disk no longer leaves
   a damaged `.pla` file.  Links that lead into the original game folder are now
   refused as well, and so is a `SIMEARTH_BACKUP_DIR` inside it.
+  When a save is refused or a backup cannot be made, the error page says why.
 - **Sharper, scalable settings overlay (#40, `docs/OVERLAY.md`):** the F9
   overlay is now drawn at window resolution over the scaled game, with larger
   text, so it stays readable at every window size, in fullscreen and in
@@ -157,6 +163,12 @@
 
 ### Fixed
 
+- **Mute changed while another window is active (#69):** with `mute-focus` on, a
+  mute change made while the window was not active was lost when you came back, and
+  unmuting then made sound at once.  Your choice is now kept, and the game stays
+  silent until its window is active again.
+- **Sound from a game that starts behind another window (#69):** with `mute-focus`
+  on, it is now silent until you switch to it.
 - **Speed keys 0 to 3:** the game's own keys select Pause, Slow, Moderate and Fast
   again.  Since the Ultra Fast row was added they picked the wrong speed; in 0.6,
   0 gave Moderate and 3 gave Uncapped.

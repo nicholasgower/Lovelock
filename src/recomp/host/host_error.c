@@ -264,8 +264,11 @@ static void print(HostErrorCode code, const char *path, int native,
     va_list ap2;
     int saved = errno;
     va_copy(ap2, ap);
-    vfprintf(stderr, fmt, ap);
-    if (vsnprintf(text, sizeof text, fmt, ap2) < 0) text[0] = '\0';
+    /* One write: stderr is unbuffered, and stdout could get in between. */
+    int n = vsnprintf(text, sizeof text, fmt, ap2);
+    if (n >= 0 && (size_t)n < sizeof text) (void)fwrite(text, 1, (size_t)n, stderr);
+    else vfprintf(stderr, fmt, ap);
+    if (n < 0) text[0] = '\0';
     va_end(ap2);
     text[strcspn(text, "\r\n")] = '\0';
     char *s = text, *end;
