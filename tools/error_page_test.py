@@ -60,7 +60,7 @@ class Case:
         return d
 
     def run(self, args: list[str], script: str | None = ESC, prefs: str = "",
-            keep_prefs: bool = False, **env: str) -> None:
+            keep_prefs: bool = False, on_line=None, **env: str) -> None:
         e = {k: v for k, v in os.environ.items()
              if not k.upper().startswith(("SIMEARTH_", "SDL_", "LOVELOCK_",
                                           "RECOMPLAUNCHER_"))}
@@ -75,12 +75,23 @@ class Case:
         if not keep_prefs:
             (self.dir / "host.ini").write_text(prefs, encoding="ascii")
         try:
-            p = subprocess.run(
+            p = subprocess.Popen(
                 [str(self.suite.exe), "--prefs", "host.ini", *args], cwd=self.dir,
-                env=e, timeout=60, stdin=subprocess.DEVNULL,
+                env=e, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            self.rc, out = p.returncode, p.stdout
+            if on_line:
+                # The game waits for nobody here, so call back while it runs.
+                lines = []
+                for line in p.stdout:
+                    lines.append(line)
+                    on_line(line)
+                p.wait(60)
+                self.rc, out = p.returncode, b"".join(lines)
+            else:
+                out, _ = p.communicate(timeout=60)
+                self.rc = p.returncode
         except subprocess.TimeoutExpired as exc:
+            p.kill()
             self.rc, out = None, exc.stdout or b""
             self.fails.append("timed out")
         self.text = out.decode("utf-8", "replace")
@@ -308,6 +319,90 @@ class Suite:
 
     # -- while playing ---------------------------------------------------------
 
+    # -- the game's own file list ----------------------------------------------
+
+    def listed(self, c: Case, what: str) -> None:
+        """Saves and loads without the system's file window."""
+        mine, game = c.dir / "A.PLA", c.game()
+        mine.write_bytes(blank_planet(b"MINE"))
+        old = mine.read_bytes()
+        keys = [(1200, saves.KEY_ENTER), (2400, saves.KEY_ENTER)]
+        mouse = saves.new_planet_mouse()
+        saving = what.startswith("save_")
+        if saving:
+            keys += [(16000, "1e61")]       # a
+            mouse += saves.drag_events(12800, 10, 8, *saves.FILE_SAVE)
+            mouse += saves.click_events(15000, *saves.SAVE_DIALOG_NAME)
+            mouse += saves.click_events(17000, *saves.SAVE_DIALOG_SAVE)
+        else:
+            mouse += saves.drag_events(12800, 10, 8, *FILE_LOAD)
+            mouse += saves.click_events(15000, *saves.LOAD_DIALOG_ROW)
+            mouse += saves.click_events(16000, *saves.LOAD_DIALOG_LOAD)
+        code, cause, fault = {
+            "save_online": ("save", "is stored online only", "read-online"),
+            "save_unread": ("save", "Cannot write 'a.pla': ", "read"),
+            "load_refused": ("load", "is stored online only", "read-online"),
+            "load_held": ("load", "another program, such as a sync program", ""),
+            "load_changed": ("", "", "load-pause"),
+            "load_own": ("", "", ""),
+        }[what]
+        if what == "load_own":
+            (game / "A.PLA").write_bytes(blank_planet(b"THEIRS"))
+        held = None
+        if what == "load_held":
+            if os.name != "nt":
+                print(f"SKIP {c.name}: only Windows lets a program lock a file")
+                return
+            held = hold_open(mine, read=False)
+        env = {"SIMEARTH_WATCHDOG": "20",
+               "SIMEARTH_FILE_DIALOG_SCRIPT": "guest",
+               "SIMEARTH_KEY_SCRIPT": saves.keys_script(keys)}
+        if code:
+            env["SIMEARTH_UI_SCRIPT"] = \
+                "18000:snap:page;18200:press:CTRL+C;18500:key:ESCAPE"
+        if code and not saving:             # what does Save Planet do now?
+            env["SIMEARTH_WATCHDOG"] = "24"
+            mouse += saves.click_events(19000, 308, 188)    # Continue
+            mouse += saves.drag_events(20500, 10, 8, *saves.FILE_SAVE)
+        env["SIMEARTH_MOUSE_SCRIPT"] = saves.mouse_script(mouse)
+        if fault:
+            env["SIMEARTH_SAVE_FAULT"] = fault
+
+        def change(line: bytes) -> None:
+            """Empty the file after the check, before the game reads."""
+            if b"[LOAD] checked" in line:
+                mine.write_bytes(b"")
+
+        before = saves.dir_snapshot(game)
+        c.run(["--game-dir", str(game)], None,
+              on_line=change if what == "load_changed" else None, **env)
+        if held:
+            release(held)
+        if code:
+            c.page(code, WATCHDOG, boots=1)
+            said = re.findall(r"\[ERROR\] cause (.*)", c.text)
+            c.expect(any(cause in s for s in said), f"said {said}, wanted {cause!r}")
+        else:
+            c.expect(c.rc == WATCHDOG and "page_open" not in c.text, f"exit {c.rc}")
+        c.expect(saves.dir_snapshot(game) == before, "the game folder changed")
+        c.expect(mine.read_bytes() == (b"" if what == "load_changed" else old),
+                 "the file changed")
+        c.expect(not list(c.dir.glob("*.lvtmp")), "files left behind")
+        opened = re.findall(r"\[DOS\] (open|create) '([^']*A\.PLA)' (?:mode=(\d+))?",
+                            c.text, re.I)
+        data = (c.dir / "work" / "dgroup.bin").read_bytes()
+        name = data[0x6B5E:0x6B5E + 22].split(b"\0")[0]     # from the last file read
+        c.expect(data[0xABE] != 0, "no planet is running")
+        if saving:
+            c.expect({o[0] for o in opened} == {"open", "create"}, f"DOS calls {opened}")
+        elif code:
+            c.expect(len(opened) == 1, f"DOS calls {opened}")
+            c.expect(name != b"MINE", "the refused planet is running")
+            now = re.findall(r"\[DIALOG\] save writer entry arg=1 default='(.*)'", c.text)
+            c.expect(now == [""], f"Save Planet would write to {now}")
+        else:
+            c.expect(name == b"MINE", f"planet {name} is running")
+
     def playing(self, c: Case, what: str) -> None:
         out = c.dir / "out"
         out.mkdir()
@@ -337,13 +432,16 @@ class Suite:
                 "backup": "backup", "no_folder": "save", "linked": "save",
                 "backup_refused": "backup", "backup_disk_full": "backup",
                 "dialog_failed": "dialog", "dialog_name": "dialog", "snapshot": "snapshot",
-                "held": "save", "copy": "sync-copy", "load_copy": "sync-copy"
+                "held": "save", "copy": "sync-copy", "replace_online": "save",
+                "backup_unread": "backup", "load_copy": "sync-copy"
                 }.get(what, "load")
         # What the player reads, beyond the title that goes with the code.
         cause = {"save": "\u5730\u7403.pla': short write",
                  "game_dir": "is in your original game folder",
                  "backup": "No backup of '\u5730\u7403.pla': cannot use",
                  "no_folder": f"the folder '{out / 'missing'}' is not available",
+                 "replace_online": "could not be backed up, so it was kept",
+                 "backup_unread": "cannot read it",
                  "held": "another program, such as a sync program, is using the file",
                  "copy": f"there is '{copy.name}'",
                  "load_copy": "looks like a second version of '\u5730\u7403.pla'",
@@ -372,6 +470,11 @@ class Suite:
             target.write_bytes(b"old")
         if what == "backup_refused":
             env["SIMEARTH_BACKUP_DIR"] = str(game / "backups")
+        if what == "replace_online":
+            target.write_bytes(b"old" * 9)
+            env["SIMEARTH_SAVE_FAULT"] = "read-online"
+        if what == "backup_unread":
+            env["SIMEARTH_SAVE_FAULT"] = "read"
         if what == "backup_disk_full":
             env["SIMEARTH_SAVE_FAULT"] = "backup"
         if what == "linked":
@@ -440,7 +543,7 @@ class Suite:
         elif what == "copy":
             c.expect(target.stat().st_size == saves.SAVE_SIZE, "not saved")
             c.expect(copy.read_bytes() == b"old" * 9, "the other version changed")
-        elif what == "held":
+        elif what in ("held", "replace_online"):
             c.expect(target.read_bytes() == b"old" * 9, "the old save changed")
             c.expect([p.name for p in out.iterdir()] == [target.name], "files left behind")
         elif what.startswith("backup"):
@@ -452,9 +555,10 @@ class Suite:
 FILE_LOAD = (50, 42)
 
 
-def blank_planet() -> bytes:
+def blank_planet(name: bytes = b"") -> bytes:
     """The smallest thing the game loads: a timescale, a signature and zeros."""
     data = bytearray(saves.SAVE_SIZE)
+    data[2:2 + len(name)] = name
     data[0x41:0x49] = b"CITYMCRP"
     data[39156:39158] = (1).to_bytes(2, "little")
     data[39810:39812] = (4).to_bytes(2, "little")
@@ -514,7 +618,9 @@ CASES = {
     "choose": ["prefs", "cli", "env", "exe", "launcher", "cancel", "wrong_folder", "incomplete",
                "prefs_in_game_dir", "prefs_unknown", "code_page_folder",
                "foreign_letters"],
-    "playing": ["save", "headless", "game_dir", "backup", "no_folder", "linked",
+    "listed": ["save_online", "save_unread", "load_refused", "load_held", "load_changed",
+               "load_own"],
+    "playing": ["replace_online", "backup_unread", "save", "headless", "game_dir", "backup", "no_folder", "linked",
                 "backup_refused", "backup_disk_full", "dialog_failed", "dialog_name", "held", "copy",
                 "load_copy", "load_cut", "load_online", "load_unread", "load_no_folder",
                 "load_held", "snapshot"],

@@ -1621,6 +1621,38 @@ static void test_atomic_saves(void)
     CHECK(file_equals(disk, g_pla_old, size));
     CHECK(count_names(".", ".lvtmp") == 0);
 
+    /* Reads come from the bytes that were checked, whatever happens to the file. */
+    CHECK(dos_open_file(dos, 0, &h) == 0);
+    {
+        FILE *f = fopen(disk, "wb");
+        CHECK(f && fclose(f) == 0);
+    }
+    CHECK(dos_read_file(h, 0x0210, 4) == 4 &&
+          !memcmp(g_mem + seg_off(0x2000, 0x0210), g_pla_old, 4));
+    CHECK(dos_close_file(h) == 0 && host_write_file(disk, g_pla_old, size));
+
+    /* The player's planet hides one of that name in the game folder. */
+    {
+        char other[1100];
+        snprintf(other, sizeof other, "%s/%s", sim_runtime_game_dir(), disk);
+        CHECK(host_write_file(other, g_pla_new, size));
+        for (int own = 1; own >= 0; own--) {
+            if (!own) CHECK(remove(disk) == 0);
+            CHECK(dos_open_file(dos, 0, &h) == 0);
+            CHECK(dos_read_file(h, 0x0210, 128) == 128 &&
+                  !memcmp(g_mem + seg_off(0x2000, 0x0210), own ? g_pla_old : g_pla_new, 128));
+            CHECK(dos_close_file(h) == 0);
+        }
+        CHECK(remove(other) == 0 && host_write_file(disk, g_pla_old, size));
+    }
+
+    /* An existing save that cannot be read is not "no such file". */
+    set_env("SIMEARTH_SAVE_FAULT", "read");
+    CHECK(dos_open_file(dos, 2, &h) != 0);
+    set_env("SIMEARTH_SAVE_FAULT", NULL);
+    CHECK(dos_create_file(dos, &h) != 0 && file_equals(disk, g_pla_old, size));
+    CHECK(dos_open_file(dos, 2, &h) == 0 && dos_close_file(h) == 0);
+
     /* A planet that was loaded without the signature can be saved and loaded. */
     g_pla_new[0x41] = 'X';
     CHECK(dos_create_file("NOSIGN.PLA", &h) == 0);

@@ -2549,7 +2549,11 @@ static uint8_t *check_planet_load(FILE *f, const char *path)
             const char *fault = getenv("SIMEARTH_SAVE_FAULT");
             if (fault && !strcmp(fault, "load-pause")) {    /* tests only */
                 fprintf(stderr, "[LOAD] checked '%s'\n", path);
-                wall_sleep_ms(1500);
+#ifdef _WIN32
+                Sleep(1500);        /* real time, also on the virtual clock */
+#else
+                nanosleep(&(struct timespec){ 1, 500000000 }, NULL);
+#endif
             }
             return data;
         }
