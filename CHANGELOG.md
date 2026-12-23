@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **First planet checklist (`docs/GUIDE.md`, #22):** a small panel with five things to
+  try on your first planet, ticked off as you do them.  It never stops the game or
+  takes its keys.  Off by default; turn it on under **Guide** in the F9 menu.
+
 ## 0.7.0 — 2026-12-22
 
 F9 now opens a Lovelock menu, and Lovelock asks before you lose unsaved progress.

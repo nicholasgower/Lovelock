@@ -100,6 +100,9 @@ overlay use (default) nothing is drawn or logged.
 --event-toast / --no-event-toast
                         show new events for a moment (default off; env
                         SIMEARTH_EVENT_TOAST)
+--checklist / --no-checklist
+                        show a checklist for a first planet (default off; env
+                        SIMEARTH_CHECKLIST; see docs/GUIDE.md)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
@@ -133,7 +136,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_AUDIO_LATENCY`,
    `SIMEARTH_PAUSE_WHILE_OPEN`,
    `SIMEARTH_EVENT_LOG`,
-   `SIMEARTH_EVENT_TOAST`)
+   `SIMEARTH_EVENT_TOAST`,
+   `SIMEARTH_CHECKLIST`)
 3. host prefs file
 4. built-in default
 
@@ -203,6 +207,7 @@ map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
 pause_while_open = off # stop time while a Lovelock page is open
 event_log = on         # list the game's notices (docs/EVENT_LOG.md)
 event_toast = off      # show new events for a moment
+checklist = off        # list of first things to try (docs/GUIDE.md)
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
