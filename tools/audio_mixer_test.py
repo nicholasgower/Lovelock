@@ -69,7 +69,7 @@ def build_and_run(name: str, defs: list[str], libs: list[str], msvc: Path | None
         cmd = [gcc, "-std=gnu11", "-O2", "-ffp-contract=off", "-Wall", "-Wextra",
                "-Werror", "-Wno-unused",
                *[f"-D{d}" for d in defs], *[f"-I{i}" for i in INCLUDES],
-               "-o", str(exe), SOURCE, *libs]
+               "-o", str(exe), SOURCE, *libs, "-lm"]
         env["PATH"] = str(Path(gcc).parent) + os.pathsep + env.get("PATH", "")
     cp = subprocess.run(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT)

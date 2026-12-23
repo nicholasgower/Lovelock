@@ -36,6 +36,11 @@ static const HostChoice g_sound_choices[] = {
     { "covox", "ay ay8930 c" }, { "tandy", "sn76489 t" },
     { "none", "silent n" }, { NULL, NULL }
 };
+/* audio.c reads the same names and AudioSpeakerTone has the same order. */
+static const HostChoice g_speaker_tone_choices[] = {
+    { "authentic", NULL }, { "softened", NULL }, { "low-pass", NULL },
+    { NULL, NULL }
+};
 static const HostChoice g_screenshot_choices[] = {
     { "png", NULL }, { "bmp", NULL }, { NULL, NULL }
 };
@@ -224,6 +229,38 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
                  "                          SIMEARTH_LIMITER=1 / 0\n",
         .prefs_line = "# limiter = off          # -> SIMEARTH_LIMITER\n",
         .apply = host_apply_limiter,
+    },
+    [HOST_UI_SET_SPEAKER_TONE] = {
+        .key = "speaker_tone", .label = "Speaker tone",
+        .help = "Only for PC speaker mode (Sound: pc).  Softened and low-pass "
+                "make its buzz less harsh but are not authentic.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_ENUM,
+        .def = "authentic", .choices = g_speaker_tone_choices,
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_SPEAKER_TONE",
+        .cli_value = "--speaker-tone", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --speaker-tone authentic|softened|low-pass\n"
+        "                          SIMEARTH_SPEAKER_TONE=<name>; PC speaker\n"
+        "                          mode only (--sound pc)\n",
+        .prefs_line = "# speaker_tone = authentic # authentic | softened | low-pass (PC speaker mode)\n",
+        .apply = host_apply_speaker_tone,
+    },
+    [HOST_UI_SET_SPEAKER_CUTOFF] = {
+        .key = "speaker_cutoff", .label = "Speaker cutoff",
+        .help = "Only for PC speaker mode with the low-pass tone.  Turns down "
+                "sound above this many Hz; lower is softer.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_INT,
+        .def = "2000", .min = 500, .max = 8000, .step = 500,
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_SPEAKER_CUTOFF", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--speaker-cutoff", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --speaker-cutoff 500..8000\n"
+                 "                          SIMEARTH_SPEAKER_CUTOFF=<Hz> (low-pass)\n",
+        .prefs_line = "# speaker_cutoff = 2000  # 500..8000 Hz for low-pass -> SIMEARTH_SPEAKER_CUTOFF\n",
+        .apply = host_apply_speaker_cutoff,
     },
     [HOST_UI_SET_SUBSTITUTE_RESOURCES] = {
         .key = "substitute_resources", .label = "Extra resources",

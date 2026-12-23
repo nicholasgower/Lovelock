@@ -10,6 +10,11 @@
   folder, choose the game folder, start in safe mode or reset the display
   settings, depending on the problem.  Console messages and exit codes are
   unchanged, and runs without a window show nothing.
+- **PC speaker tone (`docs/AUDIO.md`, #67):** the Audio tab can soften the PC
+  speaker's harsh buzz with a gentle filter or a low-pass filter with its own
+  cutoff, and play a tone to preview it.  This only affects PC speaker mode
+  (`--sound pc`); the default sound setting plays AdLib.  The original sound stays
+  the default and is unchanged.
 - **Change host shortcuts (`docs/QOL.md`, #47):** the Input tab of the F9 settings
   has a Keyboard shortcuts page for fullscreen, screenshots and opening the
   settings.  It warns before taking a key from another function or from the game,
