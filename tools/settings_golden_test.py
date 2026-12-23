@@ -41,6 +41,7 @@ MISSING = ["--game-dir", "missing"]
 
 VALUE_OPTIONS = ["--game-dir", "--exe", "--scale", "--volume", "--sound",
                  "--display-filter", "--display-aspect", "--display-scaling",
+                 "--crt-scanlines", "--gamma",
                  "--screenshot-format", "--keymap", "--enhance",
                  "--map-inspector", "--prefs", "--data-dir"]
 FLAGS = ["--fullscreen", "--windowed", "--mute", "--no-mute", "--save-backups",
@@ -141,6 +142,8 @@ def build_cases() -> list[Case]:
          {"SIMEARTH_DISPLAY_ASPECT": "square"}, ["--display-aspect", "stretch"]),
         ("display_scaling", "display_scaling = fit",
          {"SIMEARTH_DISPLAY_SCALING": "auto"}, ["--display-scaling", "integer"]),
+        ("crt_curvature", "crt_curvature = 10", {"SIMEARTH_CRT_CURVATURE": "20"},
+         ["--crt-curvature", "30"]),
         ("volume", "volume = 11", {"SIMEARTH_VOLUME": "22"}, ["--volume", "33"]),
         ("mute", "mute = on", {"SIMEARTH_MUTE": "0"}, ["--mute"]),
         ("save_backups", "save_backups = off", {"SIMEARTH_SAVE_BACKUPS": "yes"},

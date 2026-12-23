@@ -28,6 +28,13 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_DISPLAY_FILTER,
     HOST_UI_SET_DISPLAY_ASPECT,
     HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_CRT_SCANLINES,
+    HOST_UI_SET_CRT_MASK,
+    HOST_UI_SET_CRT_SOFTNESS,
+    HOST_UI_SET_CRT_CURVATURE,
+    HOST_UI_SET_CRT_VIGNETTE,
+    HOST_UI_SET_BRIGHTNESS,
+    HOST_UI_SET_GAMMA,
     HOST_UI_SET_DEVICE_VOLUMES, /* hidden; before all that can reopen the sound
                                    device, so a reset does not use them again */
     HOST_UI_SET_VOLUME,
@@ -78,6 +85,7 @@ typedef enum HostSettingTab {
     HOST_TAB_SAVES,
     HOST_TAB_ENHANCEMENTS,
     HOST_TAB_ADVANCED,
+    HOST_TAB_PICTURE,
     HOST_TAB_COUNT
 } HostSettingTab;
 
@@ -173,6 +181,13 @@ struct HostSetting {
     X(host_apply_display_filter) \
     X(host_apply_display_aspect) \
     X(host_apply_display_scaling) \
+    X(host_apply_crt_scanlines) \
+    X(host_apply_crt_mask) \
+    X(host_apply_crt_softness) \
+    X(host_apply_crt_curvature) \
+    X(host_apply_crt_vignette) \
+    X(host_apply_brightness) \
+    X(host_apply_gamma) \
     X(host_apply_volume) \
     X(host_apply_mute) \
     X(host_apply_mute_minimized) \

@@ -46,6 +46,11 @@ typedef struct HostPresentConfig {
     HostFilter filter;
     HostAspect aspect;
     HostFit fit;
+    /* The CRT filter only, 0..100 each; 0 turns that part off.  With all of them
+     * at 0 it draws the same picture as HOST_FILTER_SHARP. */
+    int scanlines, mask, softness, curvature, vignette;
+    /* Every filter: percent above or below normal. */
+    int brightness, gamma;
 } HostPresentConfig;
 
 typedef struct HostPresentView {
@@ -86,6 +91,8 @@ void host_present_auto_4_3(int native_w, int native_h, int work_w, int work_h,
 
 /* Buffers and lookup tables of the software filters.  Zero-initialize. */
 typedef struct HostPresent {
+    uint8_t color[256];         /* brightness and gamma, for the two below */
+    int color_brightness, color_gamma;
     HostPresentConfig cfg;      /* what the tables below were built for */
     int sw, sh, dw, dh;
     uint8_t *src;               /* last frame, to find changed rows */
@@ -95,8 +102,13 @@ typedef struct HostPresent {
     int line_row[2];
     struct HostPresentTap *col, *row;
     uint16_t *scan;             /* brightness of each output row, 0..256 */
-    int mask;
+    uint16_t (*tint)[3];        /* and of each column, per channel */
+    int tinted;                 /* tint is not all 256 */
     uint8_t gain[256];
+    /* Curved screen only: */
+    uint32_t *flat;             /* the frame after gain, with a spare row and column */
+    int *col_pos, *col_bend;
+    uint16_t mix_x[256], mix_y[256];
 } HostPresent;
 
 typedef struct HostPresentImage {
@@ -105,11 +117,12 @@ typedef struct HostPresentImage {
     int y0, y1;                 /* rows changed since the last call; may be empty */
 } HostPresentImage;
 
-/* Whether these settings leave the pixels alone, so that nothing is filtered.
- * A new setting that changes pixels must be tested here. */
-int host_present_is_neutral(const HostPresentConfig *cfg);
+/* Brightness and gamma, on a finished RGB24 frame in place.  Backends call it once
+ * per frame, before anything below.  Does nothing at the normal values. */
+void host_present_colors(HostPresent *hp, const HostPresentConfig *cfg,
+                         uint8_t *rgb, int w, int h);
 /* Filter a frame (RGB24).  Returns 0 when the backend should scale the frame
- * itself with nearest sampling: for neutral settings, or without memory. */
+ * itself with nearest sampling: for that filter, or without memory. */
 int host_present_filter(HostPresent *hp, const HostPresentConfig *cfg,
                         const HostPresentView *v, const uint8_t *rgb,
                         HostPresentImage *out);
