@@ -140,6 +140,8 @@ static void test_classification(void)
         { "enhance", HOST_TAB_ENHANCEMENTS, 1 },
         { "map_inspector", HOST_TAB_ENHANCEMENTS, 0 },
         { "pause_while_open", HOST_TAB_ENHANCEMENTS, 0 },
+        { "pause_unfocused", HOST_TAB_ENHANCEMENTS, 0 },
+        { "pause_minimized", HOST_TAB_ENHANCEMENTS, 0 },
         { "event_log", HOST_TAB_ENHANCEMENTS, 0 },
         { "event_toast", HOST_TAB_ENHANCEMENTS, 0 },
         { "screenshot_format", HOST_TAB_DISPLAY, 0 },

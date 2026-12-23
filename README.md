@@ -298,6 +298,7 @@ Headless clean exits write `work/exit.bmp`.
   sends synthetic key-break edges for held host keys so input never sticks.
   Optional `--enhance mute-focus` also mutes host audio while unfocused, and
   `--mute-minimized` while the window is minimized.  Neither changes your own mute.
+  `--pause-unfocused` and `--pause-minimized` stop the planet's time instead.
 - Copy-protection prompts from New Planet/Load Planet are auto-answered from
   the public planetary fact table; pressing Continue with nothing entered
   proceeds.
@@ -320,6 +321,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_AUDIO_LATENCY` | `low`, `normal` (default), `high` or `very-high`; CLI `--audio-latency` overrides it, prefs `audio_latency` is the fallback |
 | `SIMEARTH_MUTE_MINIMIZED` | `1` silences the game while its window is minimized (default 0); CLI `--mute-minimized`/`--no-mute-minimized` overrides it, prefs `mute_minimized` is the fallback |
 | `SIMEARTH_PAUSE_WHILE_OPEN` | `1` stops the planet's time while a Lovelock page is open (default 0); CLI `--pause-while-open`/`--no-pause-while-open` overrides it, prefs `pause_while_open` is the fallback |
+| `SIMEARTH_PAUSE_UNFOCUSED`, `SIMEARTH_PAUSE_MINIMIZED` | `1` stops the planet's time while another window is active, or while the window is minimized (default 0); CLI `--pause-unfocused`, `--pause-minimized` and their `--no-` forms override them, prefs `pause_unfocused` and `pause_minimized` are the fallback |
 | `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
 | `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
 | `SIMEARTH_MONO`, `SIMEARTH_LIMITER` | `1` or `0` (default 0); see [docs/AUDIO.md](docs/AUDIO.md#7-mixer) |

@@ -94,6 +94,12 @@ overlay use (default) nothing is drawn or logged.
                         stop the planet's time while a Lovelock page is open
                         (default off; env SIMEARTH_PAUSE_WHILE_OPEN; see
                         docs/OVERLAY.md, "Menu")
+--pause-unfocused / --no-pause-unfocused
+                        stop the planet's time while another window is active
+                        (default off; env SIMEARTH_PAUSE_UNFOCUSED)
+--pause-minimized / --no-pause-minimized
+                        stop the planet's time while the window is minimized
+                        (default off; env SIMEARTH_PAUSE_MINIMIZED)
 --event-log / --no-event-log
                         list the game's notices with their dates (default on;
                         env SIMEARTH_EVENT_LOG; see docs/EVENT_LOG.md)
@@ -131,7 +137,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
    `SIMEARTH_MUTE_MINIMIZED`, `SIMEARTH_AUDIO_DEVICE`,
    `SIMEARTH_AUDIO_LATENCY`,
-   `SIMEARTH_PAUSE_WHILE_OPEN`,
+   `SIMEARTH_PAUSE_WHILE_OPEN`, `SIMEARTH_PAUSE_UNFOCUSED`,
+   `SIMEARTH_PAUSE_MINIMIZED`,
    `SIMEARTH_EVENT_LOG`,
    `SIMEARTH_EVENT_TOAST`)
 3. host prefs file
@@ -201,6 +208,8 @@ substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
 map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
 pause_while_open = off # stop time while a Lovelock page is open
+pause_unfocused = off  # stop time while another window is active
+pause_minimized = off  # stop time while the window is minimized
 event_log = on         # list the game's notices (docs/EVENT_LOG.md)
 event_toast = off      # show new events for a moment
 screenshot_format = png # png | bmp (F12 files)
@@ -854,6 +863,13 @@ On Win32 `WM_KILLFOCUS`/`WM_ACTIVATE(WA_INACTIVE)` and SDL2
   leaves the user's mute alone; the default off path is unchanged.  See
   [ENHANCEMENTS.md](ENHANCEMENTS.md).  `mute_minimized` does the same for a
   minimized window ([AUDIO.md](AUDIO.md#mute-sources)).
+- **Automatic pause.**  `pause_unfocused` and `pause_minimized`, both off by default,
+  stop the planet's time while another window is active or while the window is
+  minimized.  They use the game's own Pause, so sound goes on unless you mute it.
+  Time goes on at your speed when the last reason to pause ends; a pause of your own
+  stays, whether you made it before or meanwhile.  On some Linux desktops a
+  program is not told that it was minimized; use `pause_unfocused` there.  How
+  reasons are kept apart: [MENU_SPEED.md](MENU_SPEED.md#speed-control-from-the-host).
 
 Trace evidence (with `SIMEARTH_TRACE=1`): `[HOST] focus-lost release
 keys=N` (SDL2 may synthesize a key-up before `FOCUS_LOST`, so this host trace

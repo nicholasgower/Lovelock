@@ -224,6 +224,8 @@ value came from:
 | Enhancements | `enhance` | `--enhance LIST` / `--no-enhance` | CLI > env `SIMEARTH_ENHANCE` > prefs > default (off/`none`) | **Restart required** | Enhancement hooks/features (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`) are registered/configured at boot; restart re-runs `enhancements_configure` with the saved prefs value. Text edit validates via `enhancements_check_spec`; empty input saves `none`. |
 | Enhancements | `map_inspector` | `--map-inspector off\|pointer\|pinned` | CLI > env `SIMEARTH_MAP_INSPECTOR` > prefs > default (`off`) | **Hot-swappable** | Opens or closes the inspector's HUD page ([MAP_INSPECTOR.md](MAP_INSPECTOR.md)). |
 | Enhancements | `pause_while_open` | `--pause-while-open` / `--no-pause-while-open` | CLI > env `SIMEARTH_PAUSE_WHILE_OPEN` > prefs > default (`off`) | **Hot-swappable** | Pauses the planet while a page is open ([Menu](#menu)) |
+| Enhancements | `pause_unfocused` | `--pause-unfocused` / `--no-pause-unfocused` | CLI > env `SIMEARTH_PAUSE_UNFOCUSED` > prefs > default (`off`) | **Hot-swappable** | Pauses the planet while another window is active ([QOL.md](QOL.md#focus-loss-input-safety)) |
+| Enhancements | `pause_minimized` | `--pause-minimized` / `--no-pause-minimized` | CLI > env `SIMEARTH_PAUSE_MINIMIZED` > prefs > default (`off`) | **Hot-swappable** | As above, while the window is minimized; also at once if it already is |
 | Enhancements | `event_log` | `--event-log` / `--no-event-log` | CLI > env `SIMEARTH_EVENT_LOG` > prefs > default (`on`) | **Hot-swappable** | Starts or stops recording; what is listed stays ([EVENT_LOG.md](EVENT_LOG.md)). |
 | Enhancements | `event_toast` | `--event-toast` / `--no-event-toast` | CLI > env `SIMEARTH_EVENT_TOAST` > prefs > default (`off`) | **Hot-swappable** | The next new entry is shown for a moment. |
 | Display | `screenshot_format` | `--screenshot-format png\|bmp` | CLI > env `SIMEARTH_SCREENSHOT_FORMAT` > prefs > default (`png`) | **Hot-swappable** | The next F12 uses the new file type. |
@@ -625,14 +627,14 @@ every C test it finds:
 | Test | Checks | Covers |
 |------|--------|--------|
 | `tools/host_tests/error_page_test.c` | 6045 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
-| `tools/host_ui_test.c` | 390 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 3369 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 1967 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_ui_test.c` | 396 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_tests/host_settings_test.c` | 3569 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 2043 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 130 | page stacking, input routing, lost button releases, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 5284 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 5514 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/events_test.c` | 2323 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |

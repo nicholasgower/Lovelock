@@ -503,6 +503,39 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# pause_while_open = off # stop time while a Lovelock page is open\n",
         .apply = host_apply_pause_while_open,
     },
+    [HOST_UI_SET_PAUSE_UNFOCUSED] = {
+        .key = "pause_unfocused", .label = "Pause unfocused",
+        .help = "Stop the planet's time while another window is active.  Coming "
+                "back brings back the speed you had.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_PAUSE_UNFOCUSED",
+        .cli_on = "--pause-unfocused", .cli_off = "--no-pause-unfocused",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --pause-unfocused / --no-pause-unfocused\n"
+        "                          stop the planet's time while another window is\n"
+        "                          active (default off; env SIMEARTH_PAUSE_UNFOCUSED)\n",
+        .prefs_line =
+        "# pause_unfocused = off  # stop time while another window is active\n",
+        .apply = host_apply_pause_unfocused,
+    },
+    [HOST_UI_SET_PAUSE_MINIMIZED] = {
+        .key = "pause_minimized", .label = "Pause minimized",
+        .help = "Stop the planet's time while the window is minimized.  Restoring "
+                "it brings back the speed you had.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_PAUSE_MINIMIZED",
+        .cli_on = "--pause-minimized", .cli_off = "--no-pause-minimized",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --pause-minimized / --no-pause-minimized\n"
+        "                          stop the planet's time while the window is\n"
+        "                          minimized (default off; env\n"
+        "                          SIMEARTH_PAUSE_MINIMIZED)\n",
+        .prefs_line =
+        "# pause_minimized = off  # stop time while the window is minimized\n",
+        .apply = host_apply_pause_minimized,
+    },
     [HOST_UI_SET_EVENT_LOG] = {
         .key = "event_log", .label = "Event log",
         .help = "Keep a list of what happens on the planet, with dates.  Read it "
