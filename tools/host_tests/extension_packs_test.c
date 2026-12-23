@@ -6,7 +6,7 @@
  * host-test-sources: src/recomp/host/reference_entries.c src/recomp/host/host_actions.c
  * host-test-sources: src/recomp/host/host_gamepad.c src/recomp/host/host_pointer.c
  * host-test-sources: src/recomp/host/device_volumes.c src/recomp/host/host_path.c
- * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
+ * host-test-sources: src/recomp/host/host_palette.c src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
  */
