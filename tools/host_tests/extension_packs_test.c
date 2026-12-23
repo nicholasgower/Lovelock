@@ -9,6 +9,9 @@
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
  */
+#ifndef _WIN32
+#define _DEFAULT_SOURCE         /* symlink() */
+#endif
 #include "host_test.h"
 #include "recomp/host/extension_packs.h"
 #include "recomp/host/host_path.h"
