@@ -120,6 +120,7 @@ static void test_classification(void)
         { "volume", HOST_TAB_AUDIO, 0 },
         { "mute", HOST_TAB_AUDIO, 0 },
         { "save_backups", HOST_TAB_SAVES, 0 },
+        { "data_dir", HOST_TAB_SAVES, 1 },
         { "sound", HOST_TAB_AUDIO, 1 },
         { "gain_speaker", HOST_TAB_AUDIO, 0 },
         { "gain_adlib", HOST_TAB_AUDIO, 0 },

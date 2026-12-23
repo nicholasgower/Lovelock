@@ -42,7 +42,8 @@ static const struct {
         "error.data_dir", "The data folder cannot be used",
         "error.data_dir_fix",
         "Saves and logs go to this folder.  Check that the drive is connected and "
-        "that you may write to it, or start with another folder: --data-dir FOLDER.",
+        "that you may write to it, or start with another folder: --data-dir FOLDER.  "
+        "The folder may also be named by data_dir in the settings file.",
         COPY | FOLDER },
     [HOST_ERR_PREFS] = { "prefs",
         "error.prefs", "The settings file has a problem",

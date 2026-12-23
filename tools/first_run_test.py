@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""Headless tests of first-run setup in the real executable (issue #21).
+
+SIMEARTH_PREBOOT_SCRIPT stands in for the window and SIMEARTH_FILE_DIALOG_SCRIPT
+for the folder window, so nothing opens.  Checked are a first start, leaving on
+either page, wrong, incomplete and damaged folders, dropped folders, the save
+folder, copying old saves, later starts that skip setup, and that runs without a
+script or with a named folder never see it.  Every case uses its own copy of the
+game, which must not change; the original is only read.
+
+    py -3.14 tools/first_run_test.py
+    py -3.14 tools/first_run_test.py --exe build\\sdl\\Lovelock.exe --only drop
+
+The game-free parts are in tools/host_tests/page_setup_test.c.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORK = ROOT / "work" / "first_run_test"
+DEFAULT_GAME = os.environ.get(
+    "SIMEARTH_DIR",
+    r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth")
+BOOT = "booting recompiled SimEarth"
+WATCHDOG = 3        # exit code of a run that was still going
+PLA_SIZE = 40987
+FILES = ["SIMEARTH.EXE", "GR.OVL", "GLOBE.OVL", "MAP.OVL", "SIM.OVL", "SHARED.DAT",
+         "SHARED.NDX", "HCEGAIA.DAT", "HCEGAIA.NDX", "SIMEARTH.CFG"]
+ENTER, TAB = "key:ENTER;", "key:TAB;"
+# Choose has the focus, then Next, then Start.
+ALL = ENTER * 3
+
+
+def pla(fill: int) -> bytes:
+    b = bytearray(PLA_SIZE)
+    b[0x41:0x49] = b"CITYMCRP"
+    b[-1] = fill
+    return bytes(b)
+
+
+def tree(d: Path) -> dict[str, tuple[int, bytes]]:
+    return {str(p.relative_to(d)): (p.stat().st_mtime_ns,
+                                    p.read_bytes() if p.is_file() else b"")
+            for p in d.rglob("*")}
+
+
+class Case:
+    def __init__(self, exe: Path, source: Path, name: str):
+        self.exe, self.name = exe, name
+        self.dir = WORK / name.replace("/", "_")
+        shutil.rmtree(self.dir, ignore_errors=True)
+        self.cwd = self.dir / "start here"
+        self.cwd.mkdir(parents=True)
+        self.prefs = self.dir / "settings" / "host.ini"
+        self.game = self.dir / "my game"
+        self.game.mkdir()
+        lower = name == "folder/lowercase"
+        for f in source.iterdir():
+            if f.is_file():
+                shutil.copyfile(f, self.game / (f.name.lower() if lower else f.name.upper()))
+        self.fails: list[str] = []
+        self.text, self.rc = "", None
+
+    def run(self, script: str | None = None, dialog: str | None = None,
+            args: list[str] | None = None, **env: str) -> None:
+        e = {k: v for k, v in os.environ.items()
+             if not k.upper().startswith(("SIMEARTH_", "SDL_", "LOVELOCK_",
+                                          "RECOMPLAUNCHER_"))}
+        ucrt = Path(r"C:\msys64\ucrt64\bin")
+        if ucrt.is_dir():
+            e["PATH"] = str(ucrt) + os.pathsep + e.get("PATH", "")
+        e.update(SIMEARTH_HEADLESS="1", SIMEARTH_TRACE="1", SIMEARTH_WATCHDOG="1",
+                 SIMEARTH_PREFS=str(self.prefs))
+        if script is not None:
+            e["SIMEARTH_PREBOOT_SCRIPT"] = script
+        if dialog is not None:
+            e["SIMEARTH_FILE_DIALOG_SCRIPT"] = dialog
+        e.update(env)
+        before = tree(self.game)
+        try:
+            p = subprocess.run([str(self.exe), *(args or [])], cwd=self.cwd, env=e,
+                               timeout=60, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            self.rc, out = p.returncode, p.stdout
+        except subprocess.TimeoutExpired as exc:
+            self.rc, out = None, exc.stdout or b""
+            self.fails.append("timed out")
+        self.text = out.decode("utf-8", "replace")
+        with open(self.dir / "run.log", "a", encoding="utf-8") as f:
+            f.write(self.text + "\n========\n")
+        self.expect(tree(self.game) == before, "the game folder changed")
+
+    def expect(self, cond: bool, what: str) -> None:
+        if not cond:
+            self.fails.append(what)
+
+    def says(self, *texts: str) -> None:
+        for t in texts:
+            self.expect(t in self.text, f"no {t!r}")
+
+    def saved(self) -> dict[str, str]:
+        body = self.prefs.read_text(encoding="utf-8") if self.prefs.is_file() else ""
+        return dict(re.findall(r"^(\w+) = (.*)$", body, re.M))
+
+    def played(self, data: Path) -> None:
+        self.expect(self.rc == WATCHDOG and self.text.count(BOOT) == 1,
+                    f"did not start the game: exit {self.rc}")
+        self.expect((data / "logs" / "lovelock.log").is_file(), f"no log in {data}")
+        self.expect((data / "work").is_dir(), f"no work folder in {data}")
+
+    def left(self) -> None:
+        self.expect(self.rc == 0 and BOOT not in self.text, f"exit {self.rc}")
+        self.says("[SETUP] page_open", "[SETUP] page_close done=0", "setup was closed")
+        self.expect(self.saved() == {}, f"saved {self.saved()}")
+        self.expect(not list(self.cwd.iterdir()), "files were made")
+        self.expect("[CRASH]" not in self.text and "page_open code" not in self.text,
+                    "an error was reported")
+
+    def later(self, data: Path) -> None:
+        """The next start, from another folder: no setup, same places."""
+        self.cwd = self.dir / "elsewhere"
+        self.cwd.mkdir(exist_ok=True)
+        shutil.rmtree(data / "logs")
+        self.run()
+        self.played(data)
+        self.expect("[SETUP]" not in self.text, "setup came back")
+        self.expect(not list(self.cwd.iterdir()), "files outside the save folder")
+
+
+def first(c: Case, what: str) -> None:
+    if what == "choose":
+        c.run("snap:empty;" + ENTER + "snap:chosen;" + ENTER + "snap:saves;" + ENTER,
+              f"folder:{c.game}")
+        c.says("[SETUP] page_open", "[SETUP] check usable=1", "[SETUP] page_close done=1")
+        c.played(c.cwd)
+        c.expect(c.saved() == {"game_dir": str(c.game), "data_dir": str(c.cwd)},
+                 f"saved {c.saved()}")
+        for n in ("empty", "chosen", "saves"):
+            c.expect((c.cwd / "work" / f"ui_{n}.ppm").is_file(), f"no picture {n}")
+        c.later(c.cwd)
+    elif what == "type":
+        # Shift the focus from Choose back to the field.
+        c.run(f'key:BACKTAB;str:"{c.game}";' + ALL)
+        c.played(c.cwd)
+        c.later(c.cwd)
+    elif what == "no_prefs_file":
+        c.run(ALL, f"folder:{c.game}", SIMEARTH_PREFS="")
+        c.played(c.cwd)
+        c.expect(not c.prefs.exists(), "a settings file was made")
+    elif what == "safe_mode":
+        c.run(ALL, f"folder:{c.game}", ["--safe-mode"])
+        c.played(c.cwd)
+        c.says("[HOST] safe_mode=1")
+        c.later(c.cwd)
+    elif what == "keeps_prefs":
+        c.prefs.parent.mkdir()
+        c.prefs.write_text("# mine\nvolume = 40\nexe = gone.exe\n", encoding="utf-8")
+        c.run(ALL, f"folder:{c.game}")
+        c.played(c.cwd)
+        c.says("volume=40")
+        c.expect(c.prefs.read_text(encoding="utf-8").startswith("# mine\nvolume = 40\n") and
+                 "exe" not in c.saved(), f"saved {c.saved()}")
+
+
+def leave(c: Case, what: str) -> None:
+    c.run({"escape": "key:ESC", "quit": TAB + ENTER, "close": "close", "end": "tick",
+           "second_quit": f"drop:{c.game};" + ENTER + TAB + ENTER,
+           "second_close": f"drop:{c.game};" + ENTER + "close",
+           "dialog": ENTER + "key:ESC"}[what], "cancel" if what == "dialog" else None)
+    c.left()
+    if what == "dialog":
+        c.says("[SETUP] choose what=0 result=0")
+    if what.startswith("second"):
+        c.says("[SETUP] screen=2")
+
+
+def folder(c: Case, what: str) -> None:
+    fix = None
+    script = f"drop:{c.game};" + ENTER * 2 + "close"
+    if what == "wrong":
+        other = c.dir / "photos"
+        other.mkdir()
+        script = f"drop:{other};" + ENTER + "close"
+        c.run(script, "cancel")
+        c.says("missing=10", "SimEarth is not in this folder")
+    elif what == "gone":
+        c.run(f"drop:{c.dir / 'nowhere'};close")
+        # A dropped path that is not a folder stands for the folder it is in.
+        c.says(f"[SETUP] drop {c.dir}")
+        c.run(f"key:BACKTAB;str:{c.dir / 'nowhere'};key:ENTER;close")
+        c.says("This folder does not exist")
+    elif what == "missing":
+        for n in ("SIM.OVL", "SHARED.NDX"):
+            (c.game / n).unlink()
+        c.run(script, "cancel")
+        c.says("missing=2 damaged=0", "SIM.OVL missing", "SHARED.NDX missing")
+    elif what.startswith("short_"):
+        name = {"short_exe": "SIMEARTH.EXE", "short_overlay": "SIM.OVL",
+                "short_data": "SHARED.DAT", "short_index": "HCEGAIA.NDX"}[what]
+        body = (c.game / name).read_bytes()
+        (c.game / name).write_bytes(body[:len(body) // 2 // 8 * 8 + 1])
+        c.run(script, "cancel")
+        c.says("missing=0 damaged=1", f"{name} damaged")
+        fix = lambda: (c.game / name).write_bytes(body)  # noqa: E731
+    elif what == "config":
+        (c.game / "SIMEARTH.CFG").write_bytes(b"x" * 99)
+        c.run(script, "cancel")
+        c.says("SIMEARTH.CFG damaged", "overlong token")
+    elif what == "prefs_inside":
+        c.prefs = c.game / "host.ini"
+        c.prefs.write_text("", encoding="ascii")
+        c.run(script, "cancel")
+        c.says("The settings file is in that folder")
+    elif what == "lowercase":
+        c.run(ALL, f"folder:{c.game}")
+        c.played(c.cwd)
+        return
+    c.left()
+    if fix:
+        fix()
+        c.run(f"drop:{c.game};" + ENTER * 2)
+        c.played(c.cwd)
+
+
+def drop(c: Case, what: str) -> None:
+    dropped = {"folder": c.game, "exe": c.game / "SIMEARTH.EXE",
+               "second_try": c.game}[what]
+    before = f"drop:{c.dir};" if what == "second_try" else ""
+    c.run(before + f"drop:{dropped};" + ENTER * 2)
+    c.says(f"[SETUP] drop {c.game}")
+    c.played(c.cwd)
+    c.expect(c.saved().get("game_dir") == str(c.game), f"saved {c.saved()}")
+    c.later(c.cwd)
+
+
+def data(c: Case, what: str) -> None:
+    mine = c.dir / "my saves" / "deep"
+    back = "key:BACKTAB;"
+    # On the second page Start has the focus: Back, Quit, Copy, Choose before it.
+    pick = back * 4 + ENTER
+    start = TAB * 4 + ENTER
+    copy = back * 3 + ENTER
+    begin = f"drop:{c.game};" + ENTER
+    if what == "chosen":
+        c.run(begin + pick + start, f"folder:{mine}")
+        c.played(mine)
+        c.expect(c.saved().get("data_dir") == str(mine), f"saved {c.saved()}")
+        c.expect(not list(c.cwd.iterdir()), "files in the start folder")
+        c.expect(c.prefs.is_file() and not (mine / "host.ini").exists(),
+                 "another settings file is used")
+        c.later(mine)
+        c.expect(not (mine / "host.ini").exists(), "another settings file is used")
+    elif what == "in_game":
+        c.run(begin + pick + start + "close", f"folder:{c.game / 'saves'}")
+        c.says("[SETUP] finish result=0", "keeps your SimEarth folder unchanged")
+        c.left()
+    elif what == "start_in_game":
+        c.cwd = c.game          # Lovelock was put next to the game
+        c.run(begin + ENTER)
+        c.played(c.prefs.parent / "data")
+    elif what == "unwritable":
+        (c.dir / "file").write_text("x")
+        c.run(begin + pick + start + "close", f"folder:{c.dir / 'file' / 'saves'}")
+        c.says("[SETUP] finish result=0", "cannot write to the folder")
+        c.left()
+    elif what in ("cli", "env"):
+        args = ["--data-dir", str(mine)] if what == "cli" else None
+        env = {"RECOMPLAUNCHER_DATA": str(mine)} if what == "env" else {}
+        c.run(begin + ENTER, None, args, **env)
+        c.played(mine)
+        c.expect("data_dir" not in c.saved(), "a fixed folder was saved")
+    elif what in ("import", "import_cancel"):
+        old = c.dir / "old saves"
+        (old / "sub").mkdir(parents=True)
+        mine.mkdir(parents=True)
+        for n, b in {"GAIA.PLA": pla(1), "mars.pla": pla(2), "TAKEN.PLA": pla(3),
+                     "BROKEN.PLA": b"x" * 99, "notes.txt": b"x"}.items():
+            (old / n).write_bytes(b)
+        os.utime(old / "GAIA.PLA", (900000000, 900000000))
+        (mine / "TAKEN.PLA").write_bytes(pla(9))
+        was = tree(old)
+        go = "drop:" + str(old) + ";" + TAB * 4 + ENTER
+        if what == "import_cancel":
+            c.run(begin + copy + "close", f"folder:{old}")
+            c.says("[SETUP] saves=4")
+            c.left()
+            c.expect(len(list(mine.iterdir())) == 1, "saves were copied")
+        else:
+            c.run(begin + pick + go, f"folder:{mine}")
+            c.says("[SETUP] saves=2", "1 already there, 1 damaged")
+            c.played(mine)
+            got = {p.name: p.read_bytes()[-1] for p in mine.glob("*") if p.is_file()}
+            c.expect(got == {"GAIA.PLA": 1, "mars.pla": 2, "TAKEN.PLA": 9}, f"saves {got}")
+            c.expect(int((mine / "GAIA.PLA").stat().st_mtime) == 900000000, "date lost")
+        c.expect(tree(old) == was, "the old saves changed")
+    elif what in ("prefs_in_game", "prefs_lost"):
+        # A folder named by hand in the settings file.
+        (c.dir / "file").write_text("x")
+        bad = c.game / "saves" if what == "prefs_in_game" else c.dir / "file" / "x"
+        c.prefs.parent.mkdir()
+        c.prefs.write_text(f"game_dir = {c.game}\ndata_dir = {bad}\n", encoding="utf-8")
+        c.run()
+        c.expect(c.rc == 2 and BOOT not in c.text, f"exit {c.rc}")
+        c.says("data directory")
+
+
+def skipped(c: Case, what: str) -> None:
+    """Setup must not come up."""
+    empty = c.dir / "empty"
+    empty.mkdir()
+    if what == "headless":
+        c.run()
+        c.expect(c.rc == 1, f"exit {c.rc}")
+        c.says("SIMEARTH.EXE" if os.name != "nt" else "no game folder is set")
+    elif what == "bad_folder":      # belongs to the error page
+        c.run("key:ESC", None, ["--game-dir", str(empty)])
+        c.expect(c.rc == 1, f"exit {c.rc}")
+        c.says("page_open code=game-exe-missing")
+    elif what == "cli":
+        c.run("key:ESC", None, ["--game-dir", str(c.game)])
+        c.played_plain()
+    elif what == "env":
+        c.run("key:ESC", None, None, SIMEARTH_DIR=str(c.game))
+        c.played_plain()
+    elif what == "launcher":        # the arguments of the setup program's --play
+        d = c.dir / "data"
+        c.run("key:ESC", None, [f"--game-dir={c.game}", f"--prefs={d / 'host.ini'}",
+                                f"--data-dir={d}"])
+        c.played(d)
+        c.expect(not c.prefs.exists(), "another settings file is used")
+    c.expect("[SETUP]" not in c.text, "setup came up")
+
+
+def played_plain(c: Case) -> None:
+    c.expect(c.rc == WATCHDOG and c.text.count(BOOT) == 1, f"exit {c.rc}")
+    c.expect(not (c.cwd / "logs").exists(), "a log without a save folder")
+
+
+Case.played_plain = played_plain
+
+CASES = {
+    "first": (first, ["choose", "type", "no_prefs_file", "safe_mode", "keeps_prefs"]),
+    "leave": (leave, ["escape", "quit", "close", "end", "second_quit", "second_close",
+                      "dialog"]),
+    "folder": (folder, ["wrong", "gone", "missing", "short_exe", "short_overlay",
+                        "short_data", "short_index", "config", "prefs_inside",
+                        "lowercase"]),
+    "drop": (drop, ["folder", "exe", "second_try"]),
+    "data": (data, ["chosen", "in_game", "start_in_game", "unwritable", "cli", "env",
+                    "import", "import_cancel", "prefs_in_game", "prefs_lost"]),
+    "skipped": (skipped, ["headless", "bad_folder", "cli", "env", "launcher"]),
+}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--exe", default=str(ROOT / "build" / (
+        "Lovelock.exe" if os.name == "nt" else "Lovelock")))
+    ap.add_argument("--game-dir", default=DEFAULT_GAME)
+    ap.add_argument("--only", default="", help="run cases whose name contains this")
+    ap.add_argument("--jobs", type=int, default=4)
+    args = ap.parse_args()
+    exe, game = Path(args.exe).resolve(), Path(args.game_dir).resolve()
+    if not exe.is_file() or not game.is_dir():
+        print(f"missing {exe if not exe.is_file() else game}", file=sys.stderr)
+        return 2
+    before = tree(game)
+    todo = [(fn, g, n) for g, (fn, names) in CASES.items() for n in names
+            if args.only in f"{g}/{n}"]
+
+    def one(item) -> Case:
+        fn, group, name = item
+        c = Case(exe, game, f"{group}/{name}")
+        try:
+            fn(c, name)
+        except Exception as exc:  # noqa: BLE001  (one case must not stop the rest)
+            c.fails.append(f"{type(exc).__name__}: {exc}")
+        return c
+
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        for c in pool.map(one, todo):
+            print(f"{'FAIL' if c.fails else 'PASS'} {c.name}")
+            for f in c.fails:
+                print(f"  - {f}")
+            failed += bool(c.fails)
+    # A path from one developer's PC once hid the first start there.
+    for p in (ROOT / "src").rglob("*.[ch]"):
+        if "gen" not in p.parts and re.search(r"[A-Z]:\\+Users\\+\w", p.read_text(
+                encoding="utf-8", errors="replace")):
+            print(f"FAIL {p.relative_to(ROOT)} names a folder of one PC")
+            failed += 1
+    if tree(game) != before:
+        print("FAIL the original game folder changed")
+        failed += 1
+    print(f"first_run_test: {'FAILED' if failed else 'OK'} ({len(todo)} cases, "
+          f"{failed} failures)")
+    return 1 if failed or not todo else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

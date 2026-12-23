@@ -171,6 +171,10 @@ void *platform_main_window_handle(void);
 /* image loading: load SIMEARTH.EXE image at linear 0 with relocations */
 int  sim_load_image(CPU *cpu, const char *path);
 int  sim_validate_resources(void);
+/* The checks of sim_load_image() and sim_validate_resources() on any folder,
+ * without starting anything.  Problems are recorded in host_error.h and printed
+ * as at startup.  For use before the game is loaded.  Returns 0 or -1. */
+int  sim_check_game_folder(const char *exe, const char *dir);
 void sim_runtime_set_game_dir(const char *dir);
 const char *sim_runtime_game_dir(void);
 void sim_set_config_sound_policy(int mode, char letter);

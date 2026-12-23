@@ -25,12 +25,14 @@
 #endif
 #ifdef _WIN32
 #include <windows.h>
+#include <shellapi.h>
 #include "resource.h"
 #endif
 
 #define VIEW_W 640              /* logical px */
 #define VIEW_H 350
 #define TICK_MS 50
+#define DROP_MAX 4096           /* bytes of a dropped path */
 
 int preboot_scripted(void)
 {
@@ -63,6 +65,20 @@ void preboot_set_tick(void (*tick)(void *user), void *user)
 }
 
 static void tick(void) { if (g_tick) g_tick(g_tick_user); }
+
+static void (*g_drop)(void *user, const char *path);
+static void *g_drop_user;
+
+void preboot_set_drop(void (*drop)(void *user, const char *path), void *user)
+{
+    g_drop = drop;
+    g_drop_user = user;
+}
+
+static void dropped(const char *path)
+{
+    if (g_drop && path && *path) g_drop(g_drop_user, path);
+}
 
 int preboot_available(void)
 {
@@ -142,7 +158,7 @@ PrebootResult preboot_run_script(HostPages *p, const char **at, int w, int h)
     HwSurface s = { 0 };
     host_pages_set_client(p, w, h);
     while (host_pages_visible(p) && *script) {
-        char step[256];
+        char step[DROP_MAX + 8];
         size_t n = strcspn(script, ";");
         snprintf(step, sizeof step, "%.*s",
                  (int)(n < sizeof step ? n : sizeof step - 1), script);
@@ -166,6 +182,8 @@ PrebootResult preboot_run_script(HostPages *p, const char **at, int w, int h)
             script_snap(p, &s, step + 5);
         } else if (!strcmp(step, "tick")) {
             tick();
+        } else if (!strncmp(step, "drop:", 5)) {
+            dropped(step + 5);
         } else if (!strcmp(step, "close")) {
             break;
         }
@@ -244,10 +262,18 @@ static void sdl_mouse(HostPages *p, SDL_Renderer *ren, HwMouseType type, int x,
         host_pages_mouse(p, type, x * rw / ww, y * rh / wh, button, wheel);
 }
 
+static int g_drop_seen;         /* later files of the same drop are ignored */
+
 /* Returns 1 when the event closes the window. */
 static int sdl_event(HostPages *p, SDL_Renderer *ren, const SDL_Event *ev)
 {
     switch (ev->type) {
+    case SDL_DROPBEGIN: g_drop_seen = 0; break;
+    case SDL_DROPFILE:
+        if (!g_drop_seen++) dropped(ev->drop.file);
+        SDL_free(ev->drop.file);
+        break;
+    case SDL_DROPTEXT: SDL_free(ev->drop.file); break;
     case SDL_QUIT: return 1;
     case SDL_WINDOWEVENT:
         if (ev->window.event == SDL_WINDOWEVENT_CLOSE &&
@@ -321,6 +347,7 @@ static PrebootResult run_window(HostPages *p, const char *title)
         if (arrow) SDL_SetCursor(arrow);
         SDL_ShowCursor(SDL_ENABLE);
         SDL_StartTextInput();
+        SDL_EventState(SDL_DROPFILE, g_drop ? SDL_ENABLE : SDL_DISABLE);
         host_clipboard_use(host_clipboard_platform(NULL));
         SDL_RaiseWindow(g_win);
     } else {
@@ -374,6 +401,7 @@ static PrebootResult run_window(HostPages *p, const char *title)
     g_win = NULL;
     /* The game window must not see a quit meant for this one. */
     SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+    SDL_EventState(SDL_DROPFILE, SDL_ENABLE);           /* as SDL starts */
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     return r;
 }
@@ -448,6 +476,17 @@ static void win_paint(HWND hwnd)
     EndPaint(hwnd, &ps);
 }
 
+static void win_drop(HDROP drop)
+{
+    static WCHAR wide[DROP_MAX];
+    static char path[DROP_MAX];
+    UINT n = DragQueryFileW(drop, 0, NULL, 0);
+    if (n && n < DROP_MAX && DragQueryFileW(drop, 0, wide, DROP_MAX) == n &&
+        WideCharToMultiByte(CP_UTF8, 0, wide, -1, path, DROP_MAX, NULL, NULL))
+        dropped(path);
+    DragFinish(drop);
+}
+
 static LRESULT CALLBACK win_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (!g_pages) return DefWindowProcW(hwnd, msg, wp, lp);
@@ -497,6 +536,7 @@ static LRESULT CALLBACK win_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SIZE: InvalidateRect(hwnd, NULL, FALSE); return 0;
     case WM_PAINT: win_paint(hwnd); return 0;
     case WM_TIMER: tick(); return 0;
+    case WM_DROPFILES: win_drop((HDROP)wp); return 0;
     case WM_CLOSE: g_closed = 1; return 0;
     default: return DefWindowProcW(hwnd, msg, wp, lp);
     }
@@ -534,6 +574,7 @@ static PrebootResult run_window(HostPages *p, const char *title)
     }
     host_clipboard_use(host_clipboard_platform(g_win));
     SetTimer(g_win, 1, TICK_MS, NULL);
+    DragAcceptFiles(g_win, g_drop != NULL);
     ShowWindow(g_win, SW_SHOW);
     SetForegroundWindow(g_win);
     while (host_pages_visible(p) && !g_closed) {
