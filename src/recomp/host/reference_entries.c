@@ -550,6 +550,14 @@ static const HostReferenceEntry g_entries[] = {
       "moment while you play.",
       "notification notice message history news alert war toast", NULL,
       "docs/EVENT_LOG.md" },
+    { "assists", HOST_REF_PLAYING, "Assists",
+      "Assists make the planet you are playing easier.  Open the Lovelock menu "
+      "({overlay}) and choose Assists.  Have fewer random disasters or none, or "
+      "get back at once the energy you spend.\n\n"
+      "The menu and the window title show when an assist is on.  Assists end when "
+      "you start or load a planet or close Lovelock, and are never saved.",
+      "assist sandbox easy easier cheat relax disasters energy unlimited help",
+      NULL, "docs/ASSISTS.md" },
     { "messages", HOST_REF_PLAYING, "Messages",
       "The game stops to tell you about important changes.  Press Enter to "
       "continue.  Messages in the Options menu turns them on or off.",

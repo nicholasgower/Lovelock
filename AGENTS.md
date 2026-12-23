@@ -207,6 +207,7 @@ add status history or counts here; put details in the topic doc.
 | Speed menu and pacing | `docs/MENU_SPEED.md` |
 | Input, interrupts, timers | `docs/IRQ.md` |
 | Opt-in features and hooks | `docs/ENHANCEMENTS.md` |
+| Assists (fewer disasters, free energy) | `docs/ASSISTS.md` |
 | CLI, prefs, window, file dialogs | `docs/QOL.md` |
 | Undo of land edits, the Edit tools | `docs/MAP_UNDO.md` |
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |

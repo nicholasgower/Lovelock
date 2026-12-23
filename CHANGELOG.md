@@ -75,6 +75,11 @@
   for a sharp picture on scaled monitors.  It also works on Wayland systems without
   XWayland now.  Please report how it does on your desktop: it has only been tested
   without a screen.
+- **Assists (`docs/ASSISTS.md`, #57):** the F9 menu has an Assists page that makes the
+  planet you are playing easier.  Have fewer random disasters or none, and get the
+  energy you spend straight back.  Both are off unless you turn them on.  The menu and
+  the window title show when one is on.  They end when you start or load a planet or
+  close Lovelock, and saves stay ordinary planet files.
 
 ### Changed
 

@@ -22,6 +22,8 @@
 #include "recomp/host/host_clipboard.h"
 #include "recomp/host/page_reference.h"
 #include "recomp/host/page_shortcuts.h"
+#include "recomp/host/assist.h"
+#include "recomp/host/page_assist.h"
 #include "recomp/host/page_audio.h"
 #include "recomp/host/reference_entries.h"
 #include "recomp/host/screenshot.h"
@@ -2559,6 +2561,7 @@ static void ui_speed_poll(CPU *cpu)
     ui_guide_poll(cpu);
     host_saves_poll();
     bundle_page_poll();
+    assist_page_poll(host_ms());
     if (host_osd_text()[0]) host_osd_poll(host_ms());
 }
 
@@ -3074,6 +3077,7 @@ static void ui_title_poll(CPU *cpu)
     next_ms = now + UI_TITLE_POLL_MS;
     GuestState state;
     guest_state_read(cpu->mem, MEM_SIZE, &state);
+    g_window_title.assisted = assist_active();
     if (!window_title_update(&g_window_title, &state)) return;
     ui_set_window_title(g_window_title.text);
     if (trace_enabled())
@@ -3242,6 +3246,7 @@ static void ui_views_init(void)
     BundleHost bundle = { NULL, sim_runtime_game_dir(), ui_bundle_choose, ui_host_ui_log };
     bundle_page_init(host_ui_pages(&g_host_ui), &bundle);
 #endif
+    assist_page_init(host_ui_pages(&g_host_ui), ui_host_ui_log);
 }
 
 /* ---- event log (docs/EVENT_LOG.md) --------------------------------------- */
