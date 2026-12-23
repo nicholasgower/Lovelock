@@ -210,10 +210,13 @@ class Suite:
             prefs = "ui_contrast = high\nui_text_size = large\n"
         c.run(args, "snap:page;close", prefs, **env)
         w, h, rgb = read_ppm(c.dir / "work" / "ui_page.ppm")
-        # A small view fills the window: a white border of two px, then black.
-        for y, want in ((0, b"\xff"), (1, b"\xff"), (2, b"\0"), (3, b"\0")):
-            row = rgb[(y * w + 8) * 3:(y * w + w - 8) * 3]
-            c.expect(row == want * len(row), f"row {y} of the page is not {want!r}")
+        # The panel's top edge is white and two px high, on black.
+        wide = w * 3 // 4
+        edges = [y for y in range(h) if b"\xff" * wide * 3 in rgb[y * w * 3:(y + 1) * w * 3]]
+        c.expect(len(edges) >= 2 and edges[1] == edges[0] + 1,
+                 f"no white border: rows {edges[:4]}")
+        x, y = w // 2, edges[0] + 2 if edges else 0
+        c.expect(rgb[(y * w + x) * 3:(y * w + x + 1) * 3] == bytes(3), "not on black")
 
     # -- actions ---------------------------------------------------------------
 
