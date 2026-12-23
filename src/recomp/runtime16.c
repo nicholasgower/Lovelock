@@ -2591,7 +2591,7 @@ static FILE *open_listed_planet(const char *name, char *path, size_t n)
     for (int i = 0; i < 2; i++) {
         if (!where[i][0] || (i && !strcmp(where[0], where[1]))) continue;
         snprintf(path, n, "%s", where[i]);
-        FILE *f = host_fopen(path, "rb");
+        FILE *f = host_fopen_wait(path, "rb");
         int err = errno;
         if (f || host_path_kind(path) != HOST_PATH_ABSENT) {
             errno = err;
@@ -2613,15 +2613,13 @@ static int load_target_open(CPU *cpu, const char *name, uint8_t **out)
     char path[HOST_PATH_MAX];
     int chosen = file_dialog_lookup_mapping(name, &kind, path, sizeof path);
     if (chosen ? kind == FILE_DIALOG_KIND_SAVE : !has_pla_extension(name)) return 0;
-    if (chosen) {
-        f = host_fopen_wait(path, "rb");
-        if (!f) {
-            char why[HOST_PATH_MAX + 200];
-            save_read_problem(path, errno, why, sizeof why);
-            host_error_report(HOST_ERR_LOAD, path, "Cannot load '%s': %s", path, why);
-        }
-    } else {
-        f = open_listed_planet(name, path, sizeof path);
+    f = chosen ? host_fopen_wait(path, "rb")
+               : open_listed_planet(name, path, sizeof path);
+    /* The game has its own words for a name that is not in its list. */
+    if (!f && (chosen || errno != ENOENT)) {
+        char why[HOST_PATH_MAX + 200];
+        save_read_problem(path, errno, why, sizeof why);
+        host_error_report(HOST_ERR_LOAD, path, "Cannot load '%s': %s", path, why);
     }
     if (f) *out = check_planet_load(f, path);
     planet_name_settle(cpu, *out != NULL);
