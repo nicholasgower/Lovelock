@@ -1150,6 +1150,7 @@ static void main_loop_hooks_run(CPU *cpu) {
 }
 
 static void planet_name_keep(CPU *cpu);
+static void unopened_save_forget(void);
 
 /* Every guest function that a hook below compares by name.  A function missing
  * here never reaches its hook; tools/check_hook_names.py enforces the list. */
@@ -1236,6 +1237,7 @@ static int recomp_enter_hooks(const char *fn)
     if (g_cpu && window_drag_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && save_service_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && !strcmp(fn, "ovl24_2E937")) planet_name_keep(g_cpu);
+    if (!strcmp(fn, "ovl24_2E747")) unopened_save_forget();
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_UI_EVENT_LOOP_LIFTED_NAME))
         host_command_point(g_cpu);
@@ -2386,8 +2388,9 @@ static char g_fh_save_name[MAXFH][512];  /* guest DOS name */
 static struct { uint8_t *data; long pos; } g_fh_load[MAXFH];
 static char g_failed_save_name[512];
 /* The game takes a failed open for "no such file" and creates it without asking.
- * So an existing save that could not be opened is remembered here, and that
- * create fails for the same reason. */
+ * It also opens a name from its own list twice.  So an existing save that could not
+ * be opened is remembered here until that create, and both fail for the same
+ * reason, even if the file has become free in between. */
 static char g_unopened_name[512], g_unopened_path[HOST_PATH_MAX];
 static char g_unopened_why[HOST_PATH_MAX + 200];
 
@@ -2455,9 +2458,9 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
     char mapped[HOST_PATH_MAX];
     const char *tried = mapped;
     char where[2][GUEST_PATH_UTF8];
-    int unopened = !is_create ? 0 : ascii_ieq(name, g_unopened_name);
+    int unopened = ascii_ieq(name, g_unopened_name);
     g_failed_save_name[0] = 0;
-    g_unopened_name[0] = 0;
+    if (is_create) g_unopened_name[0] = 0;
     errno = 0;
     if (file_dialog_lookup_mapping(name, &kind, mapped, sizeof mapped)) {
         /* Opening the save alias must keep failing; see open_game_file(). */
@@ -2465,6 +2468,7 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
         *out = save_txn_begin(mapped, g_game_dir, 1, backup_if_enabled);
     } else {
         if (!has_pla_extension(name)) return 0;
+        if (unopened && !is_create) return 1;
         if (unopened) {
             fprintf(stderr, "[SAVE] not replacing '%s', which could not be opened: "
                     "%s\n", g_unopened_path, g_unopened_why);
@@ -2502,6 +2506,9 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
     }
     return 1;
 }
+
+/* Every Save Planet and Save As starts afresh. */
+static void unopened_save_forget(void) { g_unopened_name[0] = 0; }
 
 /* File > Snapshot could not create its .pcx file. */
 static void report_snapshot_failure(const char *name)

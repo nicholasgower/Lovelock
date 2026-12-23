@@ -1650,6 +1650,7 @@ static void test_atomic_saves(void)
     set_env("SIMEARTH_SAVE_FAULT", "read");
     CHECK(dos_open_file(dos, 2, &h) != 0);
     set_env("SIMEARTH_SAVE_FAULT", NULL);
+    CHECK(dos_open_file(dos, 2, &h) != 0);      /* the game opens it twice */
     CHECK(dos_create_file(dos, &h) != 0 && file_equals(disk, g_pla_old, size));
     CHECK(dos_open_file(dos, 2, &h) == 0 && dos_close_file(h) == 0);
 

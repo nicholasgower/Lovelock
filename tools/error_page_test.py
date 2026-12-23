@@ -340,6 +340,7 @@ class Suite:
             mouse += saves.click_events(16000, *saves.LOAD_DIALOG_LOAD)
         code, cause, fault = {
             "save_online": ("save", "is stored online only", "read-online"),
+            "save_released": ("save", "another program, such as a sync program", ""),
             "save_unread": ("save", "Cannot write 'a.pla': ", "read"),
             "load_refused": ("load", "is stored online only", "read-online"),
             "load_held": ("load", "another program, such as a sync program", ""),
@@ -349,7 +350,7 @@ class Suite:
         if what == "load_own":
             (game / "A.PLA").write_bytes(blank_planet(b"THEIRS"))
         held = None
-        if what == "load_held":
+        if what in ("load_held", "save_released"):
             if os.name != "nt":
                 print(f"SKIP {c.name}: only Windows lets a program lock a file")
                 return
@@ -373,11 +374,19 @@ class Suite:
             if b"[LOAD] checked" in line:
                 mine.write_bytes(b"")
 
+        def let_go(line: bytes) -> None:
+            """Unlock after the first of the game's two opens has failed."""
+            nonlocal held
+            if held and b"[DOS] open" in line and b"mode=2 -> fail" in line:
+                release(held)
+                held = None
+
         before = saves.dir_snapshot(game)
         c.run(["--game-dir", str(game)], None,
-              on_line=change if what == "load_changed" else None, **env)
+              on_line={"load_changed": change, "save_released": let_go}.get(what), **env)
         if held:
             release(held)
+            c.expect(what != "save_released", "the first open did not fail")
         if code:
             c.page(code, WATCHDOG, boots=1)
             said = re.findall(r"\[ERROR\] cause (.*)", c.text)
@@ -618,7 +627,8 @@ CASES = {
     "choose": ["prefs", "cli", "env", "exe", "launcher", "cancel", "wrong_folder", "incomplete",
                "prefs_in_game_dir", "prefs_unknown", "code_page_folder",
                "foreign_letters"],
-    "listed": ["save_online", "save_unread", "load_refused", "load_held", "load_changed",
+    "listed": ["save_online", "save_released",
+               "save_unread", "load_refused", "load_held", "load_changed",
                "load_own"],
     "playing": ["replace_online", "backup_unread", "save", "headless", "game_dir", "backup", "no_folder", "linked",
                 "backup_refused", "backup_disk_full", "dialog_failed", "dialog_name", "held", "copy",

@@ -148,8 +148,9 @@ hides two guest behaviors that would otherwise lose data:
 
 **A save that is there but cannot be opened.**  The guest takes every failed open for
 "no such file" and creates the file without asking.  So the host remembers an
-existing `.pla` that failed a write-intent open, and the create of that name right
-after it fails for the same reason.
+existing `.pla` that failed a write-intent open.  Further opens and the create of that
+name then fail for the same reason, even if the file is free again: the game's own
+list opens a file twice.  The create, or the next Save, clears this.
 
 **No backup.**  The player's save goes on when the old file cannot be backed up, and
 an error page says so.  Only an online-only file is kept instead, because nobody on
