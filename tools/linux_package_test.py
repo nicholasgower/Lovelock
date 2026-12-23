@@ -269,9 +269,14 @@ def check_game(t, name, p, log):
     wid = t.window("^Lovelock$", p)
     if not t.check(name + ": the game window opens", wid is not None, t.log(log)[-1500:]):
         return
-    time.sleep(1)
-    t.bars = set(t.colors(wid))
-    n = len(t.bars)
+    # SDL replaces its first window when the renderer needs another kind, so the one
+    # found above may be gone: look it up again for each picture.
+    end, n = time.time() + 10, 0
+    while n != 16 and time.time() < end and p.poll() is None:
+        time.sleep(1)
+        wid = t.window("^Lovelock$", p, 2)
+        t.bars = set(t.colors(wid)) if wid else set()
+        n = len(t.bars)
     t.check(name + ": it shows the 16 color bars", n == 16, "%d colors" % n)
     streams = output(["pactl", "list", "short", "sink-inputs"], t.env).strip()
     t.check(name + ": PulseAudio has a stream from the game", bool(streams), streams)
