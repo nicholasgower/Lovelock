@@ -144,8 +144,7 @@ int plat_init(const char *title, int hidden)
     if (!g_ren) g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
     if (!g_ren) g_ren = SDL_CreateRenderer(g_win, -1, 0);
     if (!g_ren) {
-        fprintf(stderr, "error: cannot create builder renderer: %s\n",
-                SDL_GetError());
+        report_no_window();
         SDL_DestroyWindow(g_win);
         g_win = NULL;
         SDL_Quit();
@@ -154,8 +153,7 @@ int plat_init(const char *title, int hidden)
     g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ARGB8888,
                               SDL_TEXTUREACCESS_STREAMING, GUI_W, GUI_H);
     if (!g_tex) {
-        fprintf(stderr, "error: cannot create builder texture: %s\n",
-                SDL_GetError());
+        report_no_window();
         SDL_DestroyRenderer(g_ren);
         SDL_DestroyWindow(g_win);
         g_ren = NULL;
