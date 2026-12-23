@@ -224,6 +224,8 @@ typedef struct HostSettings {
     int safe_mode;
     int prefs_problems;
     char prefs_text[HOST_UI_SET_COUNT][1024];
+    char problem[1400];         /* first error printed for the prefs file or
+                                 * environment, without newline; "" = none */
 } HostSettings;         /* zero-initialize */
 
 /* 1 if arg is an option whose value is the next argument. */

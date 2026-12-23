@@ -21,6 +21,12 @@
 #define SDL_VIDEO_HELP "Lovelock needs a graphical desktop."
 #endif
 
+/* SDL's drivers without any output. */
+static inline int sdl_driver_is_blind(const char *driver)
+{
+    return driver && (!strcmp(driver, "dummy") || !strcmp(driver, "offscreen"));
+}
+
 /* Call when SDL failed to start.  Players may have SDL_VIDEODRIVER=wayland or
  * SDL_AUDIODRIVER=pipewire set for other games, and the SDL2 in the Linux
  * release has neither.  If `var` asks for such a driver, clear it and return 1:
@@ -29,8 +35,7 @@
 static inline int sdl_drop_driver(const char *var)
 {
     const char *asked = SDL_getenv(var);
-    if (!asked || !*asked || !strcmp(asked, "dummy") || !strcmp(asked, "offscreen"))
-        return 0;
+    if (!asked || !*asked || sdl_driver_is_blind(asked)) return 0;
     fprintf(stderr, "note: %s=%s does not work here (%s); choosing automatically\n",
             var, asked, SDL_GetError());
 #ifdef _WIN32
@@ -49,7 +54,7 @@ static inline int sdl_video_start(void)
         return -1;
     const char *asked = SDL_getenv("SDL_VIDEODRIVER");
     const char *got = SDL_GetCurrentVideoDriver();
-    if ((asked && *asked) || !got || strcmp(got, "offscreen") != 0) return 0;
+    if ((asked && *asked) || !got || !sdl_driver_is_blind(got)) return 0;
     SDL_Quit();
     SDL_SetError("no display found");
     return -1;

@@ -17,6 +17,7 @@
 #include "file_dialog.h"
 #include "host/guest_wheel.h"
 #include "host/save_txn.h"
+#include "host/host_error.h"
 #include "pit_timer.h"
 #include "bda_kbd.h"
 #include "bios_font.h"
@@ -2073,6 +2074,8 @@ static void backup_pla_file(const char *src)
     if (!in) {
         fprintf(stderr, "[DOS] backup warning: cannot read '%s' (%s); "
                 "guest save continues\n", src, strerror(errno));
+        host_error_report(HOST_ERR_BACKUP, src, "Cannot read '%s': %s", src,
+                          strerror(errno));
         return;
     }
     const char *env_dir = getenv("SIMEARTH_BACKUP_DIR");
@@ -2096,6 +2099,8 @@ static void backup_pla_file(const char *src)
         fprintf(stderr, "[DOS] backup warning: cannot create backup for '%s' "
                 "in '%s' (%s); guest save continues\n",
                 src, dir, strerror(errno));
+        host_error_report(HOST_ERR_BACKUP, dir, "Cannot copy '%s' to '%s': %s",
+                          src, dir, strerror(errno));
         fclose(in);
         return;
     }
@@ -2115,10 +2120,13 @@ static void backup_pla_file(const char *src)
         remove(dest);
         fprintf(stderr, "[DOS] backup warning: failed copying '%s' "
                 "(guest save continues)\n", src);
+        host_error_report(HOST_ERR_BACKUP, dir, "Copying '%s' to '%s' failed",
+                          src, dir);
         return;
     }
     fprintf(stderr, "[DOS] backup '%s' -> '%s' (%llu bytes)\n",
             src, dest, total);
+    host_error_resolved(HOST_ERR_BACKUP, dir);
 }
 
 /* Called before a guest write-intent open or create.  `is_create` means the
@@ -2420,22 +2428,42 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
     if (!SAVE_TXN_SUPPORTED) return 0;
     int kind = 0;
     char mapped[2048];
+    const char *tried = mapped;
+    char primary[600], fallback[600];
+    errno = 0;
     if (file_dialog_lookup_mapping(name, &kind, mapped, sizeof mapped)) {
         /* Opening the save alias must keep failing; see open_game_file(). */
         if (kind != FILE_DIALOG_KIND_SAVE || !is_create) return 0;
         *out = save_txn_begin(mapped, 1, backup_if_enabled);
     } else {
         if (!has_pla_extension(name)) return 0;
-        char primary[600], fallback[600];
         cwd_write_candidates(name, primary, sizeof primary,
                              fallback, sizeof fallback);
         if (primary[0] && parent_dir_exists(primary))
             *out = save_txn_begin(primary, is_create, backup_if_enabled);
         if (!*out && fallback[0] && strcmp(primary, fallback) != 0)
             *out = save_txn_begin(fallback, is_create, backup_if_enabled);
+        tried = fallback[0] ? fallback : primary;
     }
+    /* A failed open is only the game asking whether the file exists. */
+    if (is_create && !*out)
+        host_error_report(HOST_ERR_SAVE, tried, "Cannot write '%s'%s%s", tried,
+                          errno ? ": " : "", errno ? strerror(errno) : "");
     g_failed_save_name[0] = 0;
     return 1;
+}
+
+/* File > Snapshot could not create its .pcx file. */
+static void report_snapshot_failure(const char *name)
+{
+    char primary[600], fallback[600];
+    size_t n = strlen(name);
+    int err = errno;
+    if (n < 4 || (strcmp(name + n - 4, ".pcx") && strcmp(name + n - 4, ".PCX"))) return;
+    cwd_write_candidates(name, primary, sizeof primary, fallback, sizeof fallback);
+    const char *path = fallback[0] ? fallback : primary;
+    host_error_report(HOST_ERR_SNAPSHOT, path, "Cannot write '%s'%s%s", path,
+                      err ? ": " : "", err ? strerror(err) : "");
 }
 
 static void fh_attach_save(int h, SaveTxn *save, const char *name)
@@ -2661,6 +2689,12 @@ static int same_ovl_name(int a, int b)
            !strcmp(ovl_basename(g_ovl[a].name), ovl_basename(g_ovl[b].name));
 }
 
+/* Where a file of the original game belongs, for error messages. */
+static void game_file_path(const char *name, char *out, size_t outsz)
+{
+    snprintf(out, outsz, "%s%s%s", g_game_dir, g_game_dir[0] ? "/" : "", name);
+}
+
 static void overlays_parse(void)
 {
     if (g_ovl_parsed || !g_cpu || !g_cpu->mem) return;
@@ -2734,7 +2768,11 @@ static void overlays_parse(void)
             fclose(f);
         }
         if (!g_ovl_file[k]) {
-            fprintf(stderr, "[OVL] ERROR: missing overlay file '%s' in '%s'\n", base, g_game_dir);
+            char path[1024];
+            game_file_path(base, path, sizeof path);
+            host_error_print(HOST_ERR_GAME_FILE_MISSING, path,
+                             "[OVL] ERROR: missing overlay file '%s' in '%s'\n",
+                             base, g_game_dir);
             g_ovl_error = 1;
         }
     }
@@ -2760,8 +2798,11 @@ static void overlays_parse(void)
         long need = (long)max_end - 15;
         if (need < 0) need = 0;
         if (g_ovl_file_len[k] < need) {
-            fprintf(stderr, "[OVL] ERROR: overlay file '%s' is truncated (%ld bytes, need at least %ld)\n",
-                    ovl_basename(g_ovl[k].name), g_ovl_file_len[k], need);
+            char path[1024];
+            game_file_path(ovl_basename(g_ovl[k].name), path, sizeof path);
+            host_error_print(HOST_ERR_GAME_FILE_BAD, path,
+                             "[OVL] ERROR: overlay file '%s' is truncated (%ld bytes, need at least %ld)\n",
+                             ovl_basename(g_ovl[k].name), g_ovl_file_len[k], need);
             g_ovl_error = 1;
         }
     }
@@ -3097,7 +3138,9 @@ static void dos_int21_impl(CPU *cpu)
                 f = save ? save_txn_file(save) : NULL;
             } else {
                 maybe_backup_pla_before_open(name, 1);
+                errno = 0;
                 f = open_game_file(name, "wb+");
+                if (!f) report_snapshot_failure(name);
             }
             trace_log("[DOS] create '%s' -> %s\n", name, f ? "ok" : "fail");
             if (!f) {
@@ -4602,29 +4645,38 @@ int sim_load_image(CPU *cpu, const char *path)
     (void)save_txn_sweep_stale(".");
     g_cpu = cpu;
     FILE *f = fopen(path, "rb");
-    if (!f) { fprintf(stderr, "cannot open %s\n", path); return -1; }
+    if (!f) {
+        host_error_print(errno == ENOENT ? HOST_ERR_GAME_EXE_MISSING
+                                         : HOST_ERR_GAME_EXE_BAD,
+                         path, "cannot open %s\n", path);
+        return -1;
+    }
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
     unsigned char *file = (unsigned char *)malloc((size_t)sz);
-    if (!file) { fclose(f); return -1; }
-    if (fread(file, 1, (size_t)sz, f) != (size_t)sz) { fclose(f); free(file); return -1; }
+    if (!file || fread(file, 1, (size_t)sz, f) != (size_t)sz) {
+        host_error_report(HOST_ERR_GAME_EXE_BAD, path, "Cannot read %s", path);
+        fclose(f);
+        free(file);
+        return -1;
+    }
     fclose(f);
     if (sz < 0x1C || file[0] != 'M' || file[1] != 'Z') {
-        fprintf(stderr, "not an MZ file\n"); free(file); return -1;
+        host_error_print(HOST_ERR_GAME_EXE_BAD, path, "not an MZ file\n"); free(file); return -1;
     }
     uint16_t reloc_cnt = (uint16_t)(file[6] | (file[7] << 8));
     uint16_t reloc_off = (uint16_t)(file[0x18] | (file[0x19] << 8));
     uint16_t hdr_para = (uint16_t)(file[8] | (file[9] << 8));
     unsigned long img_off = (unsigned long)hdr_para * 16;
-    if (img_off >= (unsigned long)sz) { fprintf(stderr, "bad MZ header\n"); free(file); return -1; }
+    if (img_off >= (unsigned long)sz) { host_error_print(HOST_ERR_GAME_EXE_BAD, path, "bad MZ header\n"); free(file); return -1; }
     long img_sz = sz - (long)img_off;
-    if (img_sz > MEM_SIZE) { fprintf(stderr, "image too large\n"); free(file); return -1; }
+    if (img_sz > MEM_SIZE) { host_error_print(HOST_ERR_GAME_EXE_BAD, path, "image too large\n"); free(file); return -1; }
     memcpy(cpu->mem, file + img_off, (size_t)img_sz);
     /* Load segment is 0, so every MZ relocation adds 0; validate the table
        range anyway so a malformed image is rejected like DOS would. */
     if ((unsigned long)reloc_off + (unsigned long)reloc_cnt * 4ul > img_off) {
-        fprintf(stderr, "bad MZ relocation table\n"); free(file); return -1;
+        host_error_print(HOST_ERR_GAME_EXE_BAD, path, "bad MZ relocation table\n"); free(file); return -1;
     }
     for (uint16_t i = 0; i < reloc_cnt; i++) {
         unsigned long ro = (unsigned long)reloc_off + (unsigned long)i * 4ul;
@@ -4632,7 +4684,7 @@ int sim_load_image(CPU *cpu, const char *path)
         uint16_t seg = (uint16_t)(file[ro + 2] | (file[ro + 3] << 8));
         unsigned long lin = (unsigned long)seg * 16ul + off;
         if (lin + 1 >= (unsigned long)img_sz) {
-            fprintf(stderr, "bad MZ relocation entry %u\n", i); free(file); return -1;
+            host_error_print(HOST_ERR_GAME_EXE_BAD, path, "bad MZ relocation entry %u\n", i); free(file); return -1;
         }
     }
     free(file);
@@ -4772,39 +4824,43 @@ static int validate_ndx_dat(const char *dat_name, const char *ndx_name,
     char dat_path[1024], ndx_path[1024];
     long dat_size = 0, ndx_size = 0;
     if (!find_game_data_file(dat_name, dat_path, sizeof dat_path, &dat_size)) {
-        fprintf(stderr, "[RES] ERROR: missing resource file '%s' in '%s'\n",
-                dat_name, g_game_dir);
+        game_file_path(dat_name, dat_path, sizeof dat_path);
+        host_error_print(HOST_ERR_GAME_FILE_MISSING, dat_path,
+                         "[RES] ERROR: missing resource file '%s' in '%s'\n",
+                         dat_name, g_game_dir);
         return -1;
     }
     if (dat_size <= 0) {
-        fprintf(stderr, "[RES] ERROR: resource data file '%s' is empty\n", dat_path);
+        host_error_print(HOST_ERR_GAME_FILE_BAD, dat_path, "[RES] ERROR: resource data file '%s' is empty\n", dat_path);
         return -1;
     }
     if (!find_game_data_file(ndx_name, ndx_path, sizeof ndx_path, &ndx_size)) {
-        fprintf(stderr, "[RES] ERROR: missing resource file '%s' in '%s'\n",
-                ndx_name, g_game_dir);
+        game_file_path(ndx_name, ndx_path, sizeof ndx_path);
+        host_error_print(HOST_ERR_GAME_FILE_MISSING, ndx_path,
+                         "[RES] ERROR: missing resource file '%s' in '%s'\n",
+                         ndx_name, g_game_dir);
         return -1;
     }
     if (ndx_size < 36 || ((ndx_size - 28) % 8) != 0) {
-        fprintf(stderr, "[RES] ERROR: index file '%s' is truncated or malformed (%ld bytes)\n",
+        host_error_print(HOST_ERR_GAME_FILE_BAD, ndx_path, "[RES] ERROR: index file '%s' is truncated or malformed (%ld bytes)\n",
                 ndx_path, ndx_size);
         return -1;
     }
     FILE *f = fopen(ndx_path, "rb");
     if (!f) {
-        fprintf(stderr, "[RES] ERROR: cannot open index file '%s'\n", ndx_path);
+        host_error_print(HOST_ERR_GAME_FILE_BAD, ndx_path, "[RES] ERROR: cannot open index file '%s'\n", ndx_path);
         return -1;
     }
     unsigned char *buf = (unsigned char *)malloc((size_t)ndx_size);
     if (!buf) {
         fclose(f);
-        fprintf(stderr, "[RES] ERROR: out of memory reading index file '%s'\n", ndx_path);
+        host_error_print(HOST_ERR_GAME_FILE_BAD, ndx_path, "[RES] ERROR: out of memory reading index file '%s'\n", ndx_path);
         return -1;
     }
     if (fread(buf, 1, (size_t)ndx_size, f) != (size_t)ndx_size) {
         fclose(f);
         free(buf);
-        fprintf(stderr, "[RES] ERROR: cannot read index file '%s'\n", ndx_path);
+        host_error_print(HOST_ERR_GAME_FILE_BAD, ndx_path, "[RES] ERROR: cannot read index file '%s'\n", ndx_path);
         return -1;
     }
     fclose(f);
@@ -4821,7 +4877,7 @@ static int validate_ndx_dat(const char *dat_name, const char *ndx_name,
     }
     free(buf);
     if ((unsigned long)dat_size <= max_off) {
-        fprintf(stderr, "[RES] ERROR: resource data file '%s' is truncated (%ld bytes, index requires at least %lu)\n",
+        host_error_print(HOST_ERR_GAME_FILE_BAD, dat_path, "[RES] ERROR: resource data file '%s' is truncated (%ld bytes, index requires at least %lu)\n",
                 dat_path, dat_size, max_off + 1UL);
         return -1;
     }
@@ -4860,7 +4916,7 @@ static int config_file_valid(void)
         size++;
         if (size > CFG_MAX_FILE_BYTES) {
             fclose(f);
-            fprintf(stderr,
+            host_error_print(HOST_ERR_CONFIG_BAD, path,
                     "[CFG] ERROR: configuration file '%s' is too large (more than %d bytes)\n",
                     path, CFG_MAX_FILE_BYTES);
             return -1;
@@ -4873,7 +4929,7 @@ static int config_file_valid(void)
         if (token == 0) token_start = size;
         if (++token > CFG_MAX_TOKEN_BYTES) {
             fclose(f);
-            fprintf(stderr,
+            host_error_print(HOST_ERR_CONFIG_BAD, path,
                     "[CFG] ERROR: configuration file '%s' has an overlong token at byte %ld (line %ld, max %d bytes)\n",
                     path, token_start, line, CFG_MAX_TOKEN_BYTES);
             return -1;

@@ -87,6 +87,10 @@ void crash_report_classify_guest_exit(int exit_code, char *kind,
                                       size_t kind_cap, char *summary,
                                       size_t summary_cap);
 
+/* 1 if the captured console output has this text.  Waits for the capture to
+ * catch up first. */
+int crash_report_console_contains(const char *text);
+
 /* Build/format helpers (also used by unit tests). */
 int crash_report_format_text(char *out, size_t out_cap,
                              const CrashReportInfo *info,
