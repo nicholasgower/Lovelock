@@ -229,6 +229,8 @@ never changes which prefs file is used, because it is read from that file.  It
 must exist, be writable and be outside the game folder.  Otherwise Lovelock stops
 with exit code 2 and an [error page](CRASH.md#error-page-issue-27), where you can
 choose another folder or try again.  It never saves somewhere else by itself.
+Without `save_dir`, all of this goes to the current folder, unless that is the
+[game folder](#started-in-the-game-folder).
 
 ## First-run setup
 
@@ -259,9 +261,29 @@ Setup does not open when:
   is wrong, the [error page](#error-page) opens instead.
 - Lovelock was started by RecompLauncher or the setup program's `--play`, which
   always name the folder.
-- On Linux and macOS, the current folder has `SIMEARTH.EXE`.  It is used, as before.
+- On Linux and macOS, the current folder has `SIMEARTH.EXE`.  It is used, but only
+  after the question below.
 - The run is headless, has a watchdog or uses scripted input.  It then prints an
   error and ends with exit code 1.
+
+### Started in the game folder
+
+Without a save folder, Lovelock writes to the folder it was started in.  If that is
+the game folder or a folder in it, only the second page opens at the start and says
+why.  It does not matter whether the game folder comes from `--game-dir`,
+`SIMEARTH_DIR`, the prefs file, the error page or F9.  **Start SimEarth** saves your
+choice as `save_dir`, so it asks once; Quit ends Lovelock with exit code 0.
+
+- Planets and quick-saves that are already in the game folder stay there.  The page
+  says where they are, and **Copy old saves** can copy them.  Quick-saves in
+  `work/quick` are copied to the same slots of the new folder.
+- If the prefs file is in the game folder too, it is not written, and the page
+  comes up at every start.
+- With `--data-dir`, `RECOMPLAUNCHER_DATA` or `LOVELOCK_DATA` it never opens.
+- If SimEarth is not in the named folder, the error page opens instead.  The log and
+  crash report then go to `data` beside the prefs file.
+- Headless, timed and scripted runs cannot ask.  They still write to the current
+  folder, so start them somewhere else or pass `--data-dir`.
 
 Folder windows on Linux need zenity or kdialog; dropping and typing work without
 them.

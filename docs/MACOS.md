@@ -68,7 +68,7 @@ game_dir = /Users/you/Games/SimEarth
 
 | Started from | Saves, screenshots and logs go to |
 |---|---|
-| A terminal | The current folder |
+| A terminal | The current folder; Lovelock asks for another if it is the game folder |
 | Finder | `~/Library/Application Support/Lovelock` |
 
 Planets saved through the macOS panel go wherever you choose, except the game

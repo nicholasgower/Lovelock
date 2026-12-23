@@ -284,6 +284,15 @@ static void report(const SaveOutcome *o, unsigned long now)
     snprintf(s, sizeof s, "%s: %s", name, why);
     fprintf(stderr, "[SAVE] %s '%s': %s\n",
             g.op == SAVE_OP_SAVE ? "save to" : "load of", g.path, why);
+    if (o->result == SAVE_FAIL_NO_FOLDER) {
+        char dir[HOST_PATH_MAX], full[HOST_PATH_MAX], shown[200];
+        if (host_path_dir(g.path, dir, sizeof dir) &&
+            host_path_abs(dir, full, sizeof full)) {
+            size_t n = strlen(s);
+            copy_text(shown, sizeof shown, full);
+            snprintf(s + n, sizeof s - n, " (%s)", shown);
+        }
+    }
     show(s, ERROR_MS, now);
 }
 
@@ -394,7 +403,8 @@ static void quick(SaveOp op, int slot, unsigned long now)
         !save_dir_prepare(dir, sim_runtime_game_dir(), err, sizeof err)) {
         SaveOutcome o;
         memset(&o, 0, sizeof o);
-        o.result = SAVE_FAIL_NOT_WRITABLE;
+        o.result = host_path_kind(".") == HOST_PATH_DIR ? SAVE_FAIL_NOT_WRITABLE
+                                                        : SAVE_FAIL_NO_FOLDER;
         fprintf(stderr, "[SAVE] quick slots: %s\n", err);
         if (!save_path_check(path, sim_runtime_game_dir(), err, sizeof err))
             o.result = SAVE_FAIL_REFUSED;

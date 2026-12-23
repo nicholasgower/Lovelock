@@ -115,7 +115,8 @@ static const struct {
         "error.save", "The planet was not saved",
         "error.save_fix",
         "Your planet is still in the game.  An earlier save with this name is unchanged.  Save again to another "
-        "folder, or free some disk space and check that the file is not read-only.",
+        "folder, or check that the drive is connected and not full and that the file "
+        "is not read-only.",
         COPY | FOLDER },
     [HOST_ERR_LOAD] = { "load",
         "error.load", "The planet was not loaded",

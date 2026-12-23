@@ -268,7 +268,9 @@ default button:
   matters for `game_dir`: without it the next start would ask for the folder
   again.  `save_dir` is kept too, because your planets would seem to be gone.  To
   get that on purpose, clear the row instead.  The save folder cannot be cleared if
-  Lovelock is started in the game folder, where planets would then be saved.
+  Lovelock is started in the game folder, because it never saves there.  A new
+  `game_dir` that is the start folder is accepted; after the restart Lovelock
+  [asks for a save folder](QOL.md#started-in-the-game-folder).
 - When there is nothing to reset, no dialog opens.
 
 ### Safe mode

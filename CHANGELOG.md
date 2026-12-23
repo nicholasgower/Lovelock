@@ -22,8 +22,10 @@
   window, see which files are missing or damaged, pick a folder for saves, and copy
   old saves if you like.  It remembers the choice in its settings file and never
   writes to the SimEarth folder.  The save folder is also a new setting: **Save
-  folder** on the Saves tab of the settings, or prefs `save_dir`.  Launchers, `--game-dir` and
-  runs without a window work as before.
+  folder** on the Saves tab of the settings, or prefs `save_dir`.  If you start Lovelock in the
+  SimEarth folder without a save folder, it asks for one, so nothing is written
+  there; saves already in it stay and can be copied.  Launchers, `--data-dir` and runs
+  without a window work as before.
 - **Volume per output device (`docs/AUDIO.md` section 10, #69):** each device you
   choose under **Output device** remembers its own volume.  Change **Volume** while it
   plays; the system default and new devices use the main volume.  `--volume` and

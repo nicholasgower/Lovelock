@@ -15,7 +15,7 @@ typedef char files_match[sizeof g_files / sizeof g_files[0] == PAGE_SETUP_FILES 
 
 static void say(PageSetup *ps, const char *fmt, ...)
 {
-    char line[PAGE_SETUP_PATH + 128];
+    char line[4 * PAGE_SETUP_PATH];
     va_list ap;
     if (!ps->host.log) return;
     va_start(ap, fmt);
@@ -73,11 +73,12 @@ static const char *intro(const PageSetup *ps)
 }
 
 /* Below the save folder. */
-static void data_note(const PageSetup *ps, char out[PAGE_SETUP_PATH + 64])
+#define NOTE_SIZE (PAGE_SETUP_PATH + 512)
+static void data_note(const PageSetup *ps, char out[NOTE_SIZE])
 {
-    if (ps->data_fixed) snprintf(out, PAGE_SETUP_PATH + 64, "%s", ps->data_fixed);
-    else snprintf(out, PAGE_SETUP_PATH + 64, "%s %s", T("game_is", "SimEarth folder:"),
-                  ps->game);
+    if (ps->only_saves) snprintf(out, NOTE_SIZE, "%s", ps->why);
+    else if (ps->data_fixed) snprintf(out, NOTE_SIZE, "%s", ps->data_fixed);
+    else snprintf(out, NOTE_SIZE, "%s %s", T("game_is", "SimEarth folder:"), ps->game);
 }
 
 static void layout(const PageSetup *ps, HwView v, Layout *lo)
@@ -108,7 +109,7 @@ static void layout(const PageSetup *ps, HwView v, Layout *lo)
     /* From the bottom up: buttons, two status lines. */
     int by = bottom - bh, x = ix;
     for (int i = PAGE_SETUP_QUIT; i <= PAGE_SETUP_NEXT; i++) {
-        if (i == PAGE_SETUP_BACK && !ps->screen) continue;
+        if (i == PAGE_SETUP_BACK && (!ps->screen || ps->only_saves)) continue;
         lo->item[i] = (HwRect){ x, by, wide[i], bh };
         x += wide[i] + GAP;
     }
@@ -121,7 +122,7 @@ static void layout(const PageSetup *ps, HwView v, Layout *lo)
         lo->note = (HwRect){ ix, y, iw, end > y ? end - y : 0 };
         return;
     }
-    char text[PAGE_SETUP_PATH + 64];
+    char text[NOTE_SIZE];
     data_note(ps, text);
     int nh = hw_text_wrap_count(text, iw / HW_FONT_W) * lh, most = end - y - bh - 3 * gap;
     if (nh > most) nh = most > 0 ? most : 0;            /* a very long path */
@@ -188,10 +189,11 @@ static void page_render(void *user, HwCtx *c)
 {
     PageSetup *ps = (PageSetup *)user;
     Layout lo;
-    char text[PAGE_SETUP_PATH + 64];
+    char text[NOTE_SIZE];
     layout(ps, c->view, &lo);
     hw_panel(c, lo.panel);
     hw_text(c, lo.title.x, lo.title.y, lo.font,
+            ps->only_saves ? T("title_only_data", "Choose a folder for saves") :
             ps->screen ? T("title_data", "Set up Lovelock (2 of 2): saves")
                        : T("title_game", "Set up Lovelock (1 of 2): your SimEarth folder"),
             lo.title.w / HW_FONT_W, hw_color(c, HW_COL_TITLE));
@@ -204,12 +206,14 @@ static void page_render(void *user, HwCtx *c)
         hw_text_box(c, lo.note, lo.font, ps->skip_hint, 2, hw_color(c, HW_COL_TEXT_MUTED));
     } else {
         data_note(ps, text);
-        hw_text_box(c, lo.note, lo.font, text, 2, hw_color(c, HW_COL_TEXT_MUTED));
+        hw_text_box(c, lo.note, lo.font, text, 2,
+                    hw_color(c, ps->only_saves ? HW_COL_TEXT : HW_COL_TEXT_MUTED));
         hw_text_box(c, lo.text2, lo.font, ps->save_note[0] ? ps->save_note :
+                    ps->old_note[0] ? ps->old_note :
                     T("saves_help", "Optional: copy the .pla files of planets you saved "
                       "before into the folder above.  You can also drop one or its "
                       "folder here.  The originals stay where they are."),
-                    2, hw_color(c, ps->save_note[0] ? HW_COL_TEXT : HW_COL_TEXT_MUTED));
+                    2, hw_color(c, ps->save_note[0] || ps->old_note[0] ? HW_COL_TEXT : HW_COL_TEXT_MUTED));
     }
     const char *note = ps->focus == PAGE_SETUP_FIELD ? host_text_field_note(&ps->field) : "";
     hw_text_box(c, lo.status, lo.font, *note ? note : ps->status, 2,
@@ -332,7 +336,8 @@ static void choose(PageSetup *ps, PageSetupFolder what)
 {
     char folder[PAGE_SETUP_PATH] = "", from[PAGE_SETUP_PATH];
     clean(what == PAGE_SETUP_PICK_DATA ? ps->data :
-          what == PAGE_SETUP_PICK_SAVES && ps->saves[0] ? ps->saves : ps->game, from);
+          what != PAGE_SETUP_PICK_SAVES ? ps->game :
+          ps->saves[0] ? ps->saves : ps->old_folder[0] ? ps->old_folder : ps->game, from);
     if (!ps->host.choose) return;
     ps->status[0] = '\0';
     ps->busy = 1;
@@ -411,7 +416,8 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView v)
     switch (key) {
     case HOST_UI_KEY_F9: return HOST_UI_EVENT_HANDLED;  /* would close the page */
     case HOST_UI_KEY_ESCAPE:
-        if (!ps->screen) return host_pages_close(ps->pages, HOST_PAGE_SETUP);
+        if (!ps->screen || ps->only_saves)
+            return host_pages_close(ps->pages, HOST_PAGE_SETUP);
         show(ps, 0);
         return HOST_UI_EVENT_HANDLED;
     case HOST_UI_KEY_TAB: case HOST_UI_KEY_DOWN:
@@ -522,9 +528,20 @@ int page_setup_init(PageSetup *ps, const PageSetupHost *host, HostPages *pages,
     return host_pages_register(pages, &g_def, ps);
 }
 
+void page_setup_only_saves(PageSetup *ps, const char *game, const char *why,
+                           const char *old_note, const char *old_folder)
+{
+    ps->only_saves = 1;
+    snprintf(ps->game, sizeof ps->game, "%s", game);
+    snprintf(ps->why, sizeof ps->why, "%s", why);
+    snprintf(ps->old_note, sizeof ps->old_note, "%s", old_note);
+    snprintf(ps->old_folder, sizeof ps->old_folder, "%s", old_folder);
+}
+
 void page_setup_open(PageSetup *ps)
 {
     say(ps, "[SETUP] page_open");
+    if (ps->only_saves) say(ps, "[SETUP] only saves: %s %s", ps->why, ps->old_note);
     host_pages_open(ps->pages, HOST_PAGE_SETUP);
-    show(ps, 0);
+    show(ps, ps->only_saves);
 }
