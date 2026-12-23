@@ -7,9 +7,15 @@
 - **Remembered window (`docs/QOL.md`, #43):** Lovelock reopens its window on the
   same monitor, at the same place and size, and maximized or fullscreen if it was.
   If that monitor is gone, the window opens where you can see all of it.
-  `--scale`, `--fullscreen` and `--windowed` still win and are not remembered.  Turn
-  it off with **Display > Remember window** in F9 or `--no-remember-window`; both
+  `--scale`, `--display-aspect`, `--fullscreen` and `--windowed` still win and are
+  not remembered.  Turn it off with **Display > Remember window** in F9 or `--no-remember-window`; both
   resets there also forget the saved place.
+- **Display filters and aspect ratio (`docs/QOL.md`, #42):** the Display tab has
+  three new settings.  Filter offers exact pixels, a sharp filter for uneven
+  window sizes, and a CRT look with scanlines.  Aspect offers square pixels, 4:3
+  as on a monitor of the time, or stretch.  Scaling offers whole-number sizes or
+  the largest fit.  They apply at once, and clicks still land where you point.
+  The defaults look exactly as before, and saves and screenshots do not change.
 - **Change host shortcuts (`docs/QOL.md`, #47):** the Input tab of the F9 settings
   has a Keyboard shortcuts page for fullscreen, screenshots and opening the
   settings.  It warns before taking a key from another function or from the game,

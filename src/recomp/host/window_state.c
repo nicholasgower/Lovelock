@@ -30,7 +30,7 @@ int window_state_format(const WindowState *s, char *out, size_t outsz)
                      s->client.x, s->client.y, s->client.w, s->client.h,
                      s->maximized != 0, s->fullscreen != 0,
                      s->monitor.x, s->monitor.y, s->monitor.w, s->monitor.h,
-                     s->native_w, s->native_h, s->set_scale,
+                     s->native_w, s->native_h, s->set_size,
                      s->set_fullscreen != 0, s->monitor_name);
     return n > 0 && (size_t)n < outsz;
 }
@@ -117,9 +117,9 @@ int window_state_parse(const char *text, WindowState *s)
             char *slash = strchr(val, '/');
             bit = SET;
             ok = slash && slash > val &&
-                 (size_t)(slash - val) < sizeof s->set_scale &&
+                 (size_t)(slash - val) < sizeof s->set_size &&
                  flag(slash + 1, &s->set_fullscreen);
-            if (ok) memcpy(s->set_scale, val, (size_t)(slash - val));
+            if (ok) memcpy(s->set_size, val, (size_t)(slash - val));
         }                       /* other words: written by a newer version */
         if (seen & bit) ok = 0;
         seen |= bit;
@@ -224,7 +224,7 @@ static void place(const WindowRestoreInput *in, int keep_size,
         /* The first launch does not shrink the default size either, and a
          * picture of 697 rows instead of 700 would look uneven. */
         int by_default = c.w == in->default_w && c.h == in->default_h;
-        if (!in->cli_scale && !by_default) {
+        if (!in->cli_size && !by_default) {
             c.w = clamp(c.w, 1, w.w);
             c.h = clamp(c.h, 1, w.h - title);
         }
@@ -244,22 +244,22 @@ void window_restore_decide(const WindowRestoreInput *in, WindowRestorePlan *plan
     plan->monitor = -1;
     plan->fullscreen = in->safe_mode ? 0 : in->set_fullscreen != 0;
     if (s && window_state_enabled(in->remember, in->headless, in->safe_mode)) {
-        int same_scale = in->set_scale && !strcmp(s->set_scale, in->set_scale);
-        int keep_size = same_scale && !in->cli_scale && s->client.w > 0;
+        int same_set = in->set_size && !strcmp(s->set_size, in->set_size);
+        int keep_size = same_set && !in->cli_size && s->client.w > 0;
         plan->have_keep = 1;
         plan->keep = *s;
-        if (!same_scale)
+        if (!same_set)
             plan->keep.client.w = plan->keep.client.h = plan->keep.maximized = 0;
         if ((s->set_fullscreen != 0) == (in->set_fullscreen != 0))
             plan->fullscreen = s->fullscreen;
         if (in->monitors && in->monitor_count > 0) {
             place(in, keep_size, plan);
-            plan->maximized = same_scale && !in->cli_scale && s->maximized;
+            plan->maximized = same_set && !in->cli_size && s->maximized;
         }
     }
     plan->keep.fullscreen = plan->fullscreen;
-    plan->one_off_scale = in->cli_scale != 0;
-    plan->one_off = in->cli_scale || in->cli_fullscreen >= 0;
+    plan->one_off_size = in->cli_size != 0;
+    plan->one_off = in->cli_size || in->cli_fullscreen >= 0;
     if (in->cli_fullscreen >= 0) plan->fullscreen = in->cli_fullscreen != 0;
 }
 
@@ -269,7 +269,7 @@ void window_tracker_init(WindowTracker *t, const WindowRestorePlan *plan)
 {
     memset(t, 0, sizeof *t);
     t->one_off = plan->one_off;
-    t->one_off_scale = plan->one_off_scale;
+    t->one_off_size = plan->one_off_size;
     t->have_keep = plan->have_keep;
     t->keep = plan->keep;
     t->touched_pos = t->touched_size = t->touched_max = t->touched_full =
@@ -350,8 +350,10 @@ void window_tracker_observe(WindowTracker *t, const WindowObservation *o)
     }
     if (o->client.x != t->base_client.x || o->client.y != t->base_client.y)
         t->touched_pos = 1;
-    if (o->client.w != t->base_client.w || o->client.h != t->base_client.h)
+    if (o->client.w != t->base_client.w || o->client.h != t->base_client.h) {
         t->touched_size = 1;
+        t->size_by_settings = 0;
+    }
 }
 
 void window_tracker_set_size(WindowTracker *t, int w, int h, int by_player)
@@ -359,14 +361,17 @@ void window_tracker_set_size(WindowTracker *t, int w, int h, int by_player)
     if (!plausible_size(w, h)) return;
     t->state.client.w = t->base_client.w = w;
     t->state.client.h = t->base_client.h = h;
-    if (by_player) t->touched_size = 1;
+    if (by_player) {
+        t->touched_size = 1;
+        t->size_by_settings = t->one_off_size;
+    }
 }
 
 void window_tracker_forget(WindowTracker *t)
 {
     memset(&t->keep, 0, sizeof t->keep);
-    t->have_keep = t->have_base = t->mode_pending = 0;
-    t->one_off = t->one_off_scale = 1;
+    t->have_keep = t->have_base = t->mode_pending = t->size_by_settings = 0;
+    t->one_off = t->one_off_size = 1;
     t->touched_pos = t->touched_size = t->touched_max = t->touched_full = 0;
     /* The reset itself may have just left fullscreen, so the last look at the
      * window can be out of date: compare with the next one. */
@@ -374,7 +379,7 @@ void window_tracker_forget(WindowTracker *t)
     t->armed_max = t->armed_full = 0;
 }
 
-int window_tracker_state(const WindowTracker *t, const char *set_scale,
+int window_tracker_state(const WindowTracker *t, const char *set_size,
                          int set_fullscreen, WindowState *out)
 {
     const WindowState *k = &t->keep;
@@ -397,11 +402,13 @@ int window_tracker_state(const WindowTracker *t, const char *set_scale,
             out->client.h = k->client.h;
             out->native_w = k->native_w;
             out->native_h = k->native_h;
-        } else if (t->one_off_scale) {
+        } else if (t->one_off_size) {
             out->client.w = out->client.h = 0;
         }
+    } else if (t->size_by_settings) {
+        out->client.w = out->client.h = 0;
     }
-    snprintf(out->set_scale, sizeof out->set_scale, "%s", set_scale);
+    snprintf(out->set_size, sizeof out->set_size, "%s", set_size);
     out->set_fullscreen = set_fullscreen != 0;
     return 1;
 }

@@ -657,6 +657,18 @@ static void test_page(void)
     host_pages_set_client(&pages, 960, 525);
     host_pages_update(&pages, &s);
     CHECK(opaque(&s, 464, 318, 560, 340) > 1000 && !opaque(&s, 0, 0, 460, 525));
+    /* With a border around the game, it follows the place the owner gives. */
+    host_pages_set_client(&pages, 1366, 768);
+    map_inspector_set_pointer(&mi, 200, 100);
+    host_pages_update(&pages, &s);
+    CHECK(mi.box.x == 200 + 14 * 2 && mi.box.y == 100 + 18 * 2);
+    frame = pages.frame;
+    map_inspector_set_pointer(&mi, 200, 100);
+    host_pages_update(&pages, &s);
+    CHECK(pages.frame == frame);
+    host_pages_mouse(&pages, HW_MOUSE_MOVE, 400, 300, 0, 0);    /* events win */
+    host_pages_update(&pages, &s);
+    CHECK(mi.box.x == 400 + 14 * 2 && mi.box.y == 300 + 18 * 2);
     map_inspector_set_mode(&mi, MAP_INSPECTOR_PINNED);
     host_pages_set_client(&pages, 640, 350);
     w16(SYM(GRAPH_VIEW_INDEX_WORD), 0);

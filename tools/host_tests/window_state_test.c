@@ -11,7 +11,7 @@
 
 static const char GOOD[] =
     "at=100,80 size=1600x900 max=0 full=0 screen=0,0,1920,1080 mode=640x350 "
-    "set=auto/0 name=\\\\.\\DISPLAY1";
+    "set=auto,square/0 name=\\\\.\\DISPLAY1";
 
 static WinRect rect(int x, int y, int w, int h)
 {
@@ -50,7 +50,7 @@ static void setup(void)
     g_in.default_h = 700;
     g_in.remember = 1;
     g_in.cli_fullscreen = -1;
-    g_in.set_scale = "auto";
+    g_in.set_size = "auto,square";
 }
 
 static void on_left_monitor(int x, int y, int w, int h)
@@ -78,7 +78,7 @@ static void test_text(void)
     CHECK(window_state_parse(GOOD, &s));
     CHECK(is(s.client, 100, 80, 1600, 900) && is(s.monitor, 0, 0, 1920, 1080));
     CHECK(!strcmp(s.monitor_name, "\\\\.\\DISPLAY1"));
-    CHECK(!strcmp(s.set_scale, "auto") && !s.set_fullscreen);
+    CHECK(!strcmp(s.set_size, "auto,square") && !s.set_fullscreen);
     CHECK(window_state_format(&s, out, sizeof out) && !strcmp(out, GOOD));
 
     /* Negative coordinates, set flags, names with spaces, '=' and UTF-8. */
@@ -101,7 +101,7 @@ static void test_text(void)
 
     /* Words from a newer version are skipped; the name may be empty. */
     CHECK(window_state_parse("future=1 at=1,2 size=640x350 max=0 full=0 "
-                             "screen=0,0,800,600 mode=640x350 set=2/0 name=",
+                             "screen=0,0,800,600 mode=640x350 set=2,4:3/0 name=",
                              &s));
 
     /* Every truncation before the name is rejected as a whole. */
@@ -123,8 +123,8 @@ static void test_text(void)
         { "size=1600x900", "size=1600,900" },
         { "max=0", "max=2" }, { "full=0", "full=yes" },
         { "screen=0,0,1920,1080", "screen=0,0,0,1080" },
-        { "mode=640x350", "mode=0x350" }, { "set=auto/0", "set=auto" },
-        { "set=auto/0", "set=/0" }, { "set=auto/0", "set=toolongname/0" },
+        { "mode=640x350", "mode=0x350" }, { "set=auto,square/0", "set=auto,square" },
+        { "set=auto,square/0", "set=/0" }, { "set=auto,square/0", "set=muchtoolongforasetting,x/0" },
     };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         const char *at = strstr(GOOD, bad[i][0]);
@@ -267,7 +267,7 @@ static void test_overrides(void)
     /* --scale: that size, even if too large, at the remembered place. */
     setup();
     g_saved.maximized = 1;
-    g_in.cli_scale = 1;
+    g_in.cli_size = 1;
     decide();
     CHECK(g_plan.placed && !g_plan.sized && !g_plan.maximized);
     CHECK(is(g_plan.client, 100, 80, 1280, 700));
@@ -323,11 +323,22 @@ static void test_overrides(void)
     g_in.set_fullscreen = 1;
     decide();
     CHECK(g_plan.fullscreen && g_plan.sized);
-    g_in.set_scale = "1";
+    g_in.set_size = "1,square";
     g_in.default_w = 640;
     g_in.default_h = 350;
     decide();
     CHECK(!g_plan.sized && is(g_plan.client, 100, 80, 640, 350));
+    /* So does the aspect: the size and maximized go, the place stays. */
+    setup();
+    g_saved.maximized = 1;
+    g_in.set_size = "auto,4:3";
+    g_in.default_h = 960;
+    decide();
+    CHECK(!g_plan.sized && !g_plan.maximized);
+    CHECK(is(g_plan.client, 100, 80, 1280, 960));
+    strcpy(g_saved.set_size, "auto,4:3");
+    decide();
+    CHECK(g_plan.sized && g_plan.maximized && g_plan.client.w == 1600);
 }
 
 static WindowTracker g_track;
@@ -355,7 +366,7 @@ static void relaunch(void)
 {
     char text[WINDOW_STATE_TEXT_MAX];
     WindowState s;
-    CHECK(window_tracker_state(&g_track, "auto", 0, &s));
+    CHECK(window_tracker_state(&g_track, "auto,square", 0, &s));
     CHECK(window_state_format(&s, text, sizeof text));
     CHECK(window_state_parse(text, &g_saved));
     decide();
@@ -371,7 +382,7 @@ static void test_tracking(void)
     g_in.saved = NULL;
     decide();
     window_tracker_init(&g_track, &g_plan);
-    CHECK(!window_tracker_state(&g_track, "auto", 0, &s));
+    CHECK(!window_tracker_state(&g_track, "auto,square", 0, &s));
     observe(rect(200, 100, 1280, 700), 1, 0, 0, 0);
     g_in.saved = &g_saved;
     relaunch();
@@ -432,8 +443,8 @@ static void test_tracking(void)
 static void test_default_size(void)
 {
     static const struct { int sw, sh, w, h; const char *scale; } k[] = {
-        { 1366, 768, 1280, 700, "auto" },
-        { 1920, 1080, 1920, 1050, "3" },
+        { 1366, 768, 1280, 700, "auto,square" },
+        { 1920, 1080, 1920, 1050, "3,square" },
     };
     for (int i = 0; i < 2; i++) {
         WindowState s;
@@ -445,7 +456,7 @@ static void test_default_size(void)
         g_in.monitor_count = 1;
         g_in.default_w = k[i].w;
         g_in.default_h = k[i].h;
-        g_in.set_scale = k[i].scale;
+        g_in.set_size = k[i].scale;
         g_in.saved = NULL;
         decide();
         CHECK(!g_plan.placed);
@@ -471,12 +482,12 @@ static void test_default_size(void)
 
 /* Start a session with the given options, as a backend does: one look before
  * the window goes fullscreen, then the planned state. */
-static void session(int cli_scale, int cli_full)
+static void session(int cli_size, int cli_full)
 {
     int mon;
-    g_in.cli_scale = cli_scale;
+    g_in.cli_size = cli_size;
     g_in.cli_fullscreen = cli_full;
-    if (cli_scale) { g_in.default_w = 1920; g_in.default_h = 1050; }
+    if (cli_size) { g_in.default_w = 1920; g_in.default_h = 1050; }
     decide();
     window_tracker_init(&g_track, &g_plan);
     if (!g_plan.placed) g_plan.client = rect(26, 57, g_in.default_w, g_in.default_h);
@@ -493,7 +504,7 @@ static void session(int cli_scale, int cli_full)
 static int closed(WindowState *s)
 {
     memset(s, 0, sizeof *s);
-    return window_tracker_state(&g_track, "auto", 0, s);
+    return window_tracker_state(&g_track, "auto,square", 0, s);
 }
 
 /* --scale, --fullscreen and --windowed are not remembered, only what the player
@@ -594,16 +605,30 @@ static void test_one_off(void)
     observe(g_mon[1].bounds, 1, 0, 0, 1);
     window_tracker_set_size(&g_track, 960, 600, 0);
     CHECK(closed(&s) && s.client.w == 1600);
-    /* A new scale setting while fullscreen is. */
-    window_tracker_set_size(&g_track, 640, 350, 1);
-    CHECK(closed(&s) && s.client.w == 640 && s.client.h == 350);
+    /* A new scale or aspect setting is, but its size also follows from the
+     * one-off option: the next start works it out again. */
+    window_tracker_set_size(&g_track, 640, 480, 1);
+    CHECK(closed(&s) && s.client.w == 0 && s.client.h == 0);
+    observe(rect(100, 80, 640, 480), 1, 0, 0, 0);
+    CHECK(closed(&s) && s.client.w == 0);
+    observe(rect(100, 80, 900, 500), 1, 0, 0, 0);
+    CHECK(closed(&s) && is(s.client, 100, 80, 900, 500));
+    /* Without one-off options the size itself is kept, also when it was set
+     * while fullscreen or maximized. */
+    setup();
+    session(0, -1);
+    observe(g_mon[1].bounds, 1, 0, 0, 1);
+    window_tracker_set_size(&g_track, 1280, 960, 1);
+    CHECK(closed(&s) && s.client.w == 1280 && s.client.h == 960);
+    observe(g_mon[1].work, 1, 0, 1, 0);
+    CHECK(closed(&s) && s.maximized && s.client.h == 960);
 
     /* A scale setting edited before a one-off session still wins later. */
     setup();
-    g_in.set_scale = "3";
+    g_in.set_size = "3,square";
     session(0, 1);
     observe(g_plan.client, 1, 0, 0, 0);
-    CHECK(window_tracker_state(&g_track, "3", 0, &s) && s.client.w == 0);
+    CHECK(window_tracker_state(&g_track, "3,square", 0, &s) && s.client.w == 0);
 
     /* Without options everything is saved, even if untouched. */
     setup();
@@ -667,12 +692,12 @@ static void test_mode_size(void)
     CHECK(w == 1600 && h == 900);
     CHECK(!window_tracker_mode_size(&g_track, 720, 348, &w, &h));   /* once */
 
-    g_in.cli_scale = 1;                         /* --scale: mode default */
+    g_in.cli_size = 1;                         /* --scale: mode default */
     decide();
     window_tracker_init(&g_track, &g_plan);
     CHECK(!window_tracker_mode_size(&g_track, 720, 348, &w, &h));
 
-    g_in.cli_scale = 0;                         /* maximized: stays so */
+    g_in.cli_size = 0;                         /* maximized: stays so */
     g_saved.maximized = 1;
     decide();
     window_tracker_init(&g_track, &g_plan);

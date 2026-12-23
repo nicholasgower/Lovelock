@@ -187,9 +187,9 @@ const WindowRestorePlan *window_place_plan(int default_w, int default_h)
     in.remember = g_cfg.remember;
     in.headless = g_cfg.headless;
     in.safe_mode = g_cfg.safe_mode;
-    in.cli_scale = g_cfg.cli_scale;
+    in.cli_size = g_cfg.cli_size;
     in.cli_fullscreen = g_cfg.cli_fullscreen;
-    in.set_scale = g_cfg.set_scale;
+    in.set_size = g_cfg.set_size;
     in.set_fullscreen = g_cfg.set_fullscreen;
     window_restore_decide(&in, &g_plan);
     window_tracker_init(&g_track, &g_plan);
@@ -252,11 +252,11 @@ void window_place_forget(void)
     window_place_host_resized();
 }
 
-int window_place_text(const char *set_scale, int set_fullscreen,
+int window_place_text(const char *set_size, int set_fullscreen,
                       char *out, size_t outsz)
 {
     WindowState s;
     return enabled() &&
-           window_tracker_state(&g_track, set_scale, set_fullscreen, &s) &&
+           window_tracker_state(&g_track, set_size, set_fullscreen, &s) &&
            window_state_format(&s, out, outsz);
 }

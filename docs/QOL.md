@@ -33,6 +33,13 @@ overlay use (default) nothing is drawn or logged.
 --remember-window / --no-remember-window
                         reopen the window as it was closed (default on; see
                         "Remembered window")
+--display-filter nearest|sharp|crt
+                        how the picture is scaled (default nearest); see
+                        "Filter, aspect and scaling"
+--display-aspect square|4:3|stretch
+                        pixel shape (default square)
+--display-scaling auto|integer|fit
+                        picture size in the window (default auto)
 --volume 0..100         export SIMEARTH_VOLUME=<n> before runtime/audio init
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
 --gain-speaker, --gain-adlib, --gain-covox, --gain-tandy 0..200
@@ -91,7 +98,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SOUND`,
    `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
    `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MOUSE_WHEEL`,
-   `SIMEARTH_MAP_INSPECTOR`)
+   `SIMEARTH_MAP_INSPECTOR`, `SIMEARTH_DISPLAY_FILTER`,
+   `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`)
 3. host prefs file
 4. built-in default
 
@@ -139,6 +147,9 @@ Supported keys (case-insensitive, last duplicate wins):
 scale = fit            # 1 | 2 | 3 | fit   (omit/auto = authentic default)
 fullscreen = false     # 1/0, true/false, yes/no, on/off
 remember_window = on   # reopen the window where it was closed
+display_filter = nearest # nearest | sharp | crt
+display_aspect = square # square | 4:3 | stretch
+display_scaling = auto # auto | integer | fit
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tandy
@@ -402,6 +413,27 @@ any duration therefore leaves the dropdown open; moving out of the bar while
 still held restores the real held state so press-drag-release item selection
 works unchanged.  Escape or clicking outside closes a sticky dropdown.
 
+## Filter, aspect and scaling
+
+Three settings change how the finished picture is shown.  All are on the Display
+tab of the F9 settings and take effect at once.  The defaults look exactly like
+before they existed, and none of them changes saves, screenshots or snapshots.
+
+- **Filter** (`display_filter`): `nearest` shows exact, hard pixels.  `sharp`
+  keeps hard pixels but evens out their size when the window is not a whole
+  multiple of the game.  `crt` adds scanlines and a faint colour mask; it needs a
+  scale of at least 2x.  The screen is not curved.
+- **Aspect** (`display_aspect`): `square` is the default.  `4:3` makes pixels
+  taller, as on a monitor of the time, so a 2x window is 1280x960 instead of
+  1280x700, or as large as the screen allows.  `stretch` fills the window or screen whatever its shape.
+- **Scaling** (`display_scaling`): `auto` fills a window, and in fullscreen uses
+  the largest whole-number size.  `integer` uses whole-number sizes in a window
+  too.  `fit` uses the largest size that keeps the aspect.  It has no effect with
+  `stretch`.
+
+Unused space is black.  How it works, what it costs and a visual checklist are in
+[VIDEO.md](VIDEO.md) section 6.
+
 ## Window scaling, virtual workspace and fullscreen
 
 - **Initial DOS-scale presentation:** the interactive window opens at the
@@ -509,12 +541,12 @@ the system.  Turn it off with **Display > Remember window** in F9,
 
 **What wins**, highest first:
 
-1. `--scale`, `--fullscreen` and `--windowed`.  `--scale` keeps the remembered
-   position.
-2. A `scale` or `fullscreen` setting that changed since the state was saved, so
+1. `--scale`, `--display-aspect`, `--fullscreen` and `--windowed`.  The first two
+   keep the remembered position.
+2. A `scale`, `display_aspect` or `fullscreen` setting that changed since the state was saved, so
    editing the prefs file or using a launcher still works.
 3. The remembered state.
-4. The `scale` and `fullscreen` settings.
+4. The `scale`, `display_aspect` and `fullscreen` settings.
 
 **One-off options are not remembered.**  In a session started with one of the
 options in step 1, only what you change yourself is saved, such as moving or
@@ -575,7 +607,8 @@ without options.
 7. Start with `--fullscreen`, close, reopen: a window as before.  Start with
    `--fullscreen`, press F11, close, reopen: a window.  Start with `--scale 1`,
    move it, close, reopen: the old size at the new place.
-8. Restart game from F9 reopens in the same place.
+8. Restart game from F9 reopens in the same place.  Repeat with Aspect set to 4:3,
+   and after changing Aspect while in fullscreen: the window has the 4:3 size.
 9. Turn Remember window off, move the window, reopen: usual size and place.
 10. Repeat step 2 with `Display Mode: H` or `V` in a copy of `SIMEARTH.CFG`.
 11. On Linux/X11, repeat step 2 and watch for drift by the height of the title bar.
@@ -933,12 +966,12 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 `tools/settings_golden_test.py` compares every option's help, messages, exit
-codes and precedence with a recorded baseline (420 cases).
+codes and precedence with a recorded baseline (462 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 10,731 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 40,575 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-35 boot cases (38 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+49 boot cases (73 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
 reset all, restart cancel,

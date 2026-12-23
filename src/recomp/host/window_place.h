@@ -17,9 +17,9 @@ extern "C" {
 typedef struct WindowPlaceConfig {
     const char *saved;          /* text of the window_state prefs key */
     int remember, headless, safe_mode;
-    int cli_scale;              /* scale is fixed for this session */
+    int cli_size;              /* scale or aspect fixed for this session */
     int cli_fullscreen;         /* same: 0 or 1, else -1 */
-    const char *set_scale;      /* the settings without one-off options */
+    const char *set_size;      /* the settings without one-off options */
     int set_fullscreen;
 } WindowPlaceConfig;
 
@@ -46,7 +46,7 @@ void window_place_set_remember(int on);
 /* The saved state was reset; see window_tracker_forget(). */
 void window_place_forget(void);
 /* The text to save on a clean close.  0 if the saved one should stay. */
-int window_place_text(const char *set_scale, int set_fullscreen,
+int window_place_text(const char *set_size, int set_fullscreen,
                       char *out, size_t outsz);
 
 #ifdef __cplusplus
