@@ -73,6 +73,16 @@
   scrollbar when the window is too small for the whole list.  Underneath is a
   new widget and page layer (`src/recomp/host/`) for future overlays.
 
+### Fixed
+
+- **Window and sound in the Linux download (`docs/RELEASE.md`):** the Linux
+  tarball and AppImage up to v0.6.0 could not open a window or play sound: the
+  setup window never appeared, and a game built with them ran unseen and silent.
+  Both now work on X11 (or Wayland through XWayland) with PulseAudio, PipeWire's
+  PulseAudio service or ALSA, on systems with glibc 2.17 or newer.  Without a
+  display, Lovelock now stops and says why, and it warns when it has no sound.
+  Run setup again after updating to rebuild the game.
+
 ## 0.6.0 — 2026-12-22
 
 Minor release after 0.5.0: a graphical builder menu, a resizable game

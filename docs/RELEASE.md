@@ -282,7 +282,7 @@ SHA-256-verified downloads:
 
 The script stages a trimmed `payload/{python,zig,app,licenses,BUILD_ID}` (plus
 `payload/sdl` on Linux), builds the stripped bootstrap with Zig for each target
-(`x86_64-windows-gnu` and static `x86_64-linux-musl`), verifies no generated
+(`x86_64-windows-gnu` and `x86_64-linux-gnu.2.17`), verifies no generated
 `recomp_*.c`, game files, `.pdb`, Python caches/packages or non-target Zig
 toolchain directories are present, and writes:
 
@@ -340,18 +340,42 @@ both the staged Windows payload and the extracted Linux tarball):
 Full audit, component breakdown and the Rust/Zig/compiler-requirement
 decision report are in [docs/SIZE.md](SIZE.md).
 
-**Linux SDL2 build prerequisite:** the script expects a static SDL2 bundle at
-`work/release_tools/sdl-linux/{include,lib/libSDL2.a}`.  It was built from the
-pinned SDL2 2.32.10 source with Zig targeting `x86_64-linux-musl`, X11 (shared
-loading) and PulseAudio (shared loading), and no ALSA/Wayland/OpenGL/Vulkan;
-X11 and PulseAudio development headers plus runtime `.so` files for
-soname detection came from Ubuntu packages.  On a Linux host, build the same
-configuration with CMake using `zig cc -target x86_64-linux-musl` (or a musl
-cross compiler) and copy `libSDL2.a` and the public SDL/X11 headers into that
-directory.  The resulting player-built Linux executable is a static ELF
-(no dynamic libc or SDL dependency) and still loads X11/PulseAudio libraries
-at runtime via SDL's dynamic loaders.  The same static bundle is linked into
-the Linux `Lovelock` bootstrap for the graphical builder menu.
+### Linux programs, glibc and SDL2
+
+The setup program and the game built on the player's PC are linked for
+`x86_64-linux-gnu.2.17`: they use the system's glibc, version 2.17 (2012) or
+newer, which the bundled Python needs as well.  SDL2 is linked in statically and
+opens these libraries when it starts:
+
+| Library | Needed for |
+|---|---|
+| `libX11.so.6`, `libXext.so.6` | A window.  On Wayland this goes through XWayland. |
+| `libXcursor`, `libXi`, `libXfixes`, `libXrandr`, `libXss` | Optional extras |
+| `libpulse.so.0` | Sound with PulseAudio or PipeWire |
+| `libasound.so.2` | Sound with ALSA, if there is no PulseAudio |
+
+Do not go back to `x86_64-linux-musl`.  A static musl program cannot open
+libraries at run time, so v0.6.0 and earlier packages had neither a window nor
+sound.  Distributions without glibc (Alpine) and without the usual loader path
+(NixOS) cannot run the package; its bundled Python never ran there either.
+
+`scripts/build_sdl_linux.py` builds the SDL2 bundle in
+`work/release_tools/sdl-linux` from the pinned SDL2 source and pinned Debian 10
+header packages, on Windows or Linux.  It needs CMake and Ninja.
+`package_builder.py` runs it when the bundle is missing or was built from other
+inputs.  It stops if SDL2 is configured without one of the libraries above, or
+with the `offscreen` driver, which makes a program without a display run on unseen.
+
+On Windows the AppImage step needs WSL.  On Linux, `package_builder.py --platform
+linux` builds both Linux archives directly, as the CI job `linux-package` does.
+
+Test both archives on Linux.  This needs no game files, and uses its own X and
+sound servers:
+
+```sh
+python3 tools/linux_package_test.py --stage <unpacked tarball>
+python3 tools/linux_package_test.py --appimage <file.AppImage>
+```
 
 Verification for the bootstrap is `tools/builder_test.py --stage
 <staged release> --game-dir <SimEarth dir>`; it creates an all-lowercase dump,
@@ -431,6 +455,9 @@ documented in [BUILDER.md](BUILDER.md).
       or game files.
 - [ ] `tools\builder_test.py` passes on the staged Windows release and on the
       extracted Linux tarball/AppImage with an all-lowercase SimEarth dump.
+- [ ] `tools/linux_package_test.py` passes on the Linux tarball and AppImage (the
+      CI job `linux-package` runs it), and a person has opened the AppImage on a
+      Linux desktop, built the game, and seen and heard it.
 - [ ] `tools\builder_gui_test.py --exe <bootstrap> --game-dir <dir>` passes
       headlessly on the staged Windows release and Linux tarball/AppImage
       (game-free checks + graphical Build and Play/restore flow).
@@ -460,7 +487,10 @@ documented in [BUILDER.md](BUILDER.md).
   `save_backup_test.py`, `audio_test.py`, `mode_test.py`,
   `error_config_test.py`, `playtest.py`) run locally or in the self-hosted
   workflow.
-  A second job, `arm64`, runs the game-free selftests on an ARM64 runner.  Release
+  The job `linux-package` builds the Linux tarball and AppImage like a release,
+  with a stand-in for the lifted code, and requires a real X11 window with the
+  right picture and a tone in a real PulseAudio stream, also on Ubuntu 18.04.
+  Another job, `arm64`, runs the game-free selftests on an ARM64 runner.  Release
   archives are x64 only; [ARM64.md](ARM64.md#packaging) lists what ARM64 ones need.
   A third job, `macos`, builds `Lovelock.app` with a stand-in for the lifted code
   and runs the game-free selftests on Apple Silicon ([MACOS.md](MACOS.md)).

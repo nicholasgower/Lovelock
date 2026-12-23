@@ -559,6 +559,7 @@ Lovelock/
     real_mouse_smoke.py    interactive-window real-mouse regression test
     real_window_smoke.py   real OS window input/save/load/resize/close QA suite
     mode_window_smoke.py   interactive display-mode window size/resize/input test
+    linux_package_test.py  Linux release: real X11 window and PulseAudio sound, game-free
     linux_window_smoke.py  WSLg X11 XSendEvent+XTEST interactive flow/close +
                            host CLI/prefs/keymap/enhancement, Save/Load/resize,
                            mute-focus/guest-trace + PulseAudio monitor PC-speaker
@@ -569,6 +570,7 @@ Lovelock/
     build.ps1              MSVC command-line build (Release optional)
     verify_release.ps1     lift/check_symbols/build/audit/smoke (+full/desktop tests/package) gate
     package_release.ps1    clean source-only release zip + sha256 + manifest
+    build_sdl_linux.py     static SDL2 for the Linux release (docs/RELEASE.md)
     package_builder.py     pinned-toolchain Windows/Linux/AppImage setup+play release builder
   src/
     main.c                 host harness, scripted input, watchdog/snapshots

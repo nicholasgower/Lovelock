@@ -113,7 +113,9 @@ back focused-ready for the next Play.
 The Windows bootstrap link adds `-Wl,--subsystem,windows` plus
 `-luser32 -lgdi32 -lshell32 -lole32` and the prebuilt icon object
 ([RELEASE.md](RELEASE.md#application-icon)); the Linux bootstrap links the already
-bundled `payload/sdl` static SDL2 (`-DLOVELOCK_GUI_SDL`).  Release staging
+bundled `payload/sdl` static SDL2 (`-DLOVELOCK_GUI_SDL`), which loads the X11
+libraries at run time ([RELEASE.md](RELEASE.md#linux-programs-glibc-and-sdl2)).  If
+no window can be opened, the program says why and exits with status 1.  Release staging
 also copies nested `src/recomp/platform/` headers into the setup payload;
 `payload/app/src/recomp/platform/font8x8.h` is needed by the Linux player's
 `crash_report.c` at player-build time.
