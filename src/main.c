@@ -685,7 +685,7 @@ static HostPresentView ui_present_view(int cw, int ch, int fullscreen)
 
 #ifdef SIMEARTH_USE_SDL2
 static SDL_Window *g_sdl_win;
-static Uint32 g_sdl_win_ms;         /* SDL_GetTicks() when it opened */
+static unsigned long g_sdl_win_ms;  /* host_elapsed_ms() when it opened */
 static SDL_Renderer *g_sdl_ren;
 static SDL_Texture *g_sdl_tex;
 static SDL_Cursor *g_sdl_blank_cursor;
@@ -3890,7 +3890,7 @@ void platform_ui_init(void)
         SDL_Quit();
         return;
     }
-    g_sdl_win_ms = SDL_GetTicks();
+    g_sdl_win_ms = host_elapsed_ms();
     sdl_set_window_icon();
     g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, SDL_RENDERER_ACCELERATED);
     if (!g_sdl_ren) g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, 0);
@@ -4442,7 +4442,7 @@ static void sdl_check_start_focus(void)
 {
 #ifndef __WIIU__    /* always in front; SDL may not report focus there */
     static int done;
-    if (done || SDL_GetTicks() - g_sdl_win_ms < SDL_START_FOCUS_MS) return;
+    if (done || host_elapsed_ms() - g_sdl_win_ms < SDL_START_FOCUS_MS) return;
     done = 1;
     ui_focus_changed(!g_ui_script_unfocused &&
                      (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_INPUT_FOCUS) != 0);
