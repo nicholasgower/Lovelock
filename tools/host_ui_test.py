@@ -1382,6 +1382,8 @@ class BootSuite:
 
 
 def main() -> int:
+    # Test programs print UTF-8 names that a Windows console may not have.
+    sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--exe", default=str(ROOT / "build" /

@@ -3,6 +3,7 @@
  * (see screenshot.h).
  */
 #include "screenshot.h"
+#include "host_path.h"
 #include "export_file.h"
 #include "png_write.h"
 
@@ -90,14 +91,10 @@ static uint8_t *build_bmp(const uint8_t *rgb, int w, int h, size_t *len)
 
 static char *absolute_path(const char *path)
 {
-#ifdef _WIN32
-    return _fullpath(NULL, path, 0);
-#elif defined(__WIIU__)
-    char *p = (char *)malloc(strlen(path) + 1);
-    return p ? strcpy(p, path) : NULL;
-#else
-    return realpath(path, NULL);
-#endif
+    char full[HOST_PATH_MAX];
+    if (!host_path_abs(path, full, sizeof full)) return NULL;
+    char *p = (char *)malloc(strlen(full) + 1);
+    return p ? strcpy(p, full) : NULL;
 }
 
 int screenshot_save(const char *dir, ScreenshotFormat fmt, time_t when,
@@ -213,12 +210,14 @@ static int desktop_copy(void *user, const uint8_t *dib, size_t n,
 
 static int desktop_reveal(void *user, const char *path, char *err, size_t err_sz)
 {
-    char args[2200];
-    if (snprintf(args, sizeof args, "/select,\"%s\"", path) >= (int)sizeof args) {
+    char args[HOST_PATH_MAX + 16];
+    wchar_t wide[HOST_PATH_MAX + 16];
+    if (snprintf(args, sizeof args, "/select,\"%s\"", path) >= (int)sizeof args ||
+        !host_text_wide(args, wide, HOST_PATH_MAX + 16)) {
         snprintf(err, err_sz, "screenshot path is too long");
         return -1;
     }
-    HINSTANCE rc = ShellExecuteA((HWND)user, "open", "explorer.exe", args,
+    HINSTANCE rc = ShellExecuteW((HWND)user, L"open", L"explorer.exe", wide,
                                  NULL, SW_SHOWNORMAL);
     if ((INT_PTR)rc > 32) return 0;
     snprintf(err, err_sz, "cannot open File Explorer (error %d)",
@@ -228,16 +227,17 @@ static int desktop_reveal(void *user, const char *path, char *err, size_t err_sz
 
 int desktop_open_folder(void *window, const char *dir, char *err, size_t err_sz)
 {
-    char path[2100];
+    char path[HOST_PATH_MAX + 2];
+    wchar_t wide[HOST_PATH_MAX];
     size_t n = strlen(dir);
     /* The separator keeps "game" from starting "game.exe" beside it. */
     if (snprintf(path, sizeof path, "%s%s", dir,
                  n && (dir[n - 1] == '\\' || dir[n - 1] == '/') ? "" : "\\") >=
-        (int)sizeof path) {
+        (int)sizeof path || !host_text_wide(path, wide, HOST_PATH_MAX)) {
         snprintf(err, err_sz, "folder path is too long");
         return -1;
     }
-    HINSTANCE rc = ShellExecuteA((HWND)window, "open", path, NULL, NULL,
+    HINSTANCE rc = ShellExecuteW((HWND)window, L"open", wide, NULL, NULL,
                                  SW_SHOWNORMAL);
     if ((INT_PTR)rc > 32) return 0;
     snprintf(err, err_sz, "cannot open File Explorer (error %d)",
