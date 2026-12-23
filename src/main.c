@@ -53,6 +53,7 @@
 #include "recomp/host/guide_goals.h"
 #include "recomp/host/guide_seen.h"
 #include "recomp/host/page_packs.h"
+#include "recomp/host/page_profiles.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/window_place.h"
 #include "recomp/host/host_dpi.h"
@@ -2766,6 +2767,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
             fprintf(stderr, "[HOST] shortcuts: %s\n", err);
     }
     host_shortcuts_page_register(host_ui_pages(&g_host_ui), err);
+    profiles_page_register(&g_host_ui);
     host_reference_page_register(host_ui_pages(&g_host_ui));
     const char *missing = host_reference_missing_action();
     if (missing)
