@@ -81,6 +81,13 @@ typedef struct WindowDpiResult {
     int save_w, save_h;         /* new size of the normal window, 0 = as it was */
 } WindowDpiResult;
 
+/* The monitor that a message about dpi is for.  Usually the window's own, but in a
+ * drag that can still be the old one: then the one under the pointer (px, py), or
+ * else any with that scaling.  Without a match it is current, which may be NULL. */
+const WindowMonitor *window_dpi_monitor(const WindowMonitor *m, int count,
+                                        const WindowMonitor *current, int dpi,
+                                        int px, int py);
+
 /* What to do on WM_DPICHANGED.  Clears *asked: it is good for one message. */
 void window_dpi_changed(const WindowDpiChange *c, WindowDpiAsked *asked,
                         WindowDpiResult *out);

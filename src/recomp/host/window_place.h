@@ -47,6 +47,10 @@ void window_place_force_dpi(int dpi);
 void window_place_simulate(const char *monitors);
 /* The monitor of the window, or the one it will open on.  Returns 0 if unknown. */
 int window_place_monitor(void *window, WindowMonitor *m);
+/* The same for a window message about dpi (window_dpi_monitor() in window_size.h);
+ * px, py is the pointer. */
+int window_place_message_monitor(void *window, int dpi, int px, int py,
+                                 WindowMonitor *m);
 /* 1 for a window with scale setting 1, else 2. */
 void window_place_set_scale(int scale);
 /* The last normal size and the scaling it is for. */

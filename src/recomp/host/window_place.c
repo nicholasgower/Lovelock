@@ -1,6 +1,7 @@
 /* The window system side of remembering the window; see window_place.h. */
 #include "window_place.h"
 #include "host_dpi.h"
+#include "window_size.h"
 #include "../platform/win_dpi.h"
 #include "../runtime16.h"
 
@@ -382,6 +383,20 @@ int window_place_monitor(void *window, WindowMonitor *m)
     }
 #endif
     return 1;
+}
+
+int window_place_message_monitor(void *window, int dpi, int px, int py,
+                                 WindowMonitor *m)
+{
+    WindowMonitor monitors[PLACE_MAX_MONITORS], own;
+    WindowRestoreInput in;
+    int known = window_place_monitor(window, &own);
+    restore_input(&in, monitors);
+    const WindowMonitor *at = window_dpi_monitor(monitors, in.monitor_count,
+                                                 known ? &own : NULL,
+                                                 window_place_message_dpi(dpi), px, py);
+    if (at) *m = *at;
+    return at != NULL;
 }
 
 int window_place_find_dpi(void *window, int px_w)

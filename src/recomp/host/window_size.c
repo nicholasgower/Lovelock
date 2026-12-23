@@ -2,6 +2,8 @@
 #include "window_size.h"
 #include "host_dpi.h"
 
+#include <stddef.h>
+
 int window_size_auto_4_3(const WindowSizing *s)
 {
     return s->present.aspect == HOST_ASPECT_4_3 && s->mode == HOST_SCALE_AUTO;
@@ -69,6 +71,22 @@ void window_size_rescaled(const WindowSizing *now, const WindowSizing *next,
         if (*cw > next->room_w) *cw = next->room_w;
         if (*ch > next->room_h) *ch = next->room_h;
     }
+}
+
+const WindowMonitor *window_dpi_monitor(const WindowMonitor *m, int count,
+                                        const WindowMonitor *current, int dpi,
+                                        int px, int py)
+{
+    const WindowMonitor *any = NULL;
+    if (current && current->dpi == dpi) return current;
+    for (int i = 0; i < count; i++) {
+        const WinRect *b = &m[i].bounds;
+        if (m[i].dpi != dpi) continue;
+        if (px >= b->x && px < b->x + b->w && py >= b->y && py < b->y + b->h)
+            return &m[i];
+        if (!any) any = &m[i];
+    }
+    return any ? any : current;
 }
 
 void window_dpi_changed(const WindowDpiChange *c, WindowDpiAsked *asked,

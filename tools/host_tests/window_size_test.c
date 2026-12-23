@@ -213,11 +213,47 @@ static void test_dpi_changed(void)
     CHECK(!r.move && !r.save_w);
 }
 
+static void test_dpi_monitor(void)
+{
+    static const WindowMonitor m[] = {
+        { { 0, 0, 1920, 1080 }, { 0, 0, 1920, 1040 }, 1, 96, 31, "A" },
+        { { 1920, 0, 1920, 1200 }, { 1920, 0, 1920, 1128 }, 0, 144, 45, "B" },
+        { { 3840, 0, 3840, 2160 }, { 3840, 0, 3840, 2100 }, 0, 144, 45, "C" },
+    };
+    /* The window's own monitor has the scaling: the pointer does not matter, as
+     * with Win+Shift+Arrow. */
+    CHECK(window_dpi_monitor(m, 3, &m[2], 144, 2000, 100) == &m[2]);
+    CHECK(window_dpi_monitor(m, 3, &m[0], 96, 2000, 100) == &m[0]);
+    /* Dragged from A, which still has most of it. */
+    CHECK(window_dpi_monitor(m, 3, &m[0], 144, 2000, 100) == &m[1]);
+    CHECK(window_dpi_monitor(m, 3, &m[0], 144, 3840, 0) == &m[2]);
+    CHECK(window_dpi_monitor(m, 3, &m[2], 96, 1919, 1079) == &m[0]);
+    /* Pointer on a monitor with another scaling, or on none. */
+    CHECK(window_dpi_monitor(m, 3, &m[0], 144, 100, 100) == &m[1]);
+    CHECK(window_dpi_monitor(m, 3, &m[0], 144, -500, 5000) == &m[1]);
+    /* No monitor has it. */
+    CHECK(window_dpi_monitor(m, 3, &m[0], 192, 2000, 100) == &m[0]);
+    CHECK(window_dpi_monitor(m, 0, NULL, 144, 0, 0) == NULL);
+
+    /* The size then fits the new monitor: 2x on B, 3x on C. */
+    WindowSizing now = on(HOST_SCALE_AUTO, HOST_ASPECT_SQUARE, 96, 1920, 1040);
+    for (int i = 1; i < 3; i++) {
+        const WindowMonitor *to = window_dpi_monitor(m, 3, &m[0], 144,
+                                                     m[i].bounds.x + 9, 9);
+        WindowSizing next = on(HOST_SCALE_AUTO, HOST_ASPECT_SQUARE, to->dpi,
+                               to->work.w, to->work.h);
+        int w, h;
+        window_size_rescaled(&now, &next, 1280, 700, 96, &w, &h);
+        CHECK(w == 640 * (i + 1) && h == 350 * (i + 1));
+    }
+}
+
 int main(void)
 {
     test_default();
     test_moves();
     test_details();
     test_dpi_changed();
+    test_dpi_monitor();
     return ht_finish("window_size");
 }

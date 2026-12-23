@@ -4416,6 +4416,13 @@ static int win32_frame_dpi(void)
 
 static WindowDpiAsked g_win_asked;
 
+static int win32_message_monitor(int dpi, WindowMonitor *m)
+{
+    POINT p = { 0, 0 };
+    GetCursorPos(&p);
+    return window_place_message_monitor(g_ui_hwnd, dpi, p.x, p.y, m);
+}
+
 /* Size of title bar and borders. */
 static void win32_frame_size(int dpi, int *w, int *h)
 {
@@ -4434,7 +4441,7 @@ static int win32_next_size(int dpi, SIZE *size)
     WindowDpiAsked a = { 0, 0, 0, 0, 0 };
     g_win_asked = a;
     if (!g_ui_active || g_win_fullscreen || IsZoomed(g_ui_hwnd) ||
-        !window_place_monitor(g_ui_hwnd, &at)) return 0;
+        !win32_message_monitor(dpi, &at)) return 0;
     WindowSizing now = ui_sizing();
     WindowSizing next = ui_sizing_at(window_place_message_dpi(dpi), at.work);
     ui_rescaled(&now, &next, &a.client_w, &a.client_h);
@@ -4462,7 +4469,7 @@ static void win32_apply_dpi(int dpi, const RECT *s)
     c.fullscreen = g_win_fullscreen;
     c.maximized = IsZoomed(g_ui_hwnd) != 0;
     c.minimized = IsIconic(g_ui_hwnd) != 0;
-    if (window_place_monitor(g_ui_hwnd, &at)) c.monitor = &at;
+    if (win32_message_monitor(dpi, &at)) c.monitor = &at;
     ui_adopt_dpi(use, c.monitor, &c.client_w, &c.client_h);
     win32_frame_size(dpi, &c.frame_w, &c.frame_h);
     window_dpi_changed(&c, &g_win_asked, &r);
