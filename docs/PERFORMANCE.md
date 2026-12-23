@@ -24,6 +24,7 @@ py -3.14 tools\perf_bench.py --game-dir "<SimEarth dir>" `
 | Variable | Effect |
 |---|---|
 | `SIMEARTH_VCLOCK_NS=<n>` | Replace wall time with `n` ns per guest call or loop poll, plus every host sleep |
+| `SIMEARTH_VCLOCK_LOOP_NS=<n>` | Different cost for a loop poll, which stands for 8,192 loop iterations (default: same as a call).  Tests use 400,000, about its real cost; the results below do not use it |
 | `SIMEARTH_VCLOCK_END_MS=<ms>` | Exit cleanly at that virtual time |
 | `SIMEARTH_ENTER_POLL=<n>` | Guest calls between interrupt and input polls (default 16) |
 

@@ -124,6 +124,10 @@
 
 ### Changed
 
+- **Faster tests (`docs/TESTING.md`):** the suites that boot the game run on a
+  virtual clock and no longer wait for real time to pass; `--real-time` turns that
+  off.  `playtest.py` runs the 90-second Uncapped scenario only with `--all`, which
+  release verification uses.
 - **Much lower CPU use (`docs/PERFORMANCE.md`):** the same simulation work now takes
   less than half the CPU time, with identical results.  Uncapped still uses a full core but simulates faster.
 - **Safer saves (`docs/SAVE_FORMAT.md`, issue #35):** a planet save now replaces

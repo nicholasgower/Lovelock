@@ -13,14 +13,18 @@ py -3.14 tools/playtest.py
 ```
 
 Scenarios run in isolated per-scenario directories and are executed in
-parallel by default (`--jobs`, default `min(8, cpu_count//2)`; `--jobs 1`
+parallel by default (`--jobs`, default 4, or 8 with `--real-time`; `--jobs 1`
 sequential).  The multi-run `save_as_edges`, `snapshot_edges` (7 subruns),
 `write_error_paths`, `model_views`, `graph_views`, `tool_palettes`,
 `climate_layers` and `planets` scenarios also run their subruns in parallel
 when `--jobs > 1`, as do `map_paint` (5 subruns) and `air_sample` subruns.
-On the 16-core/24-thread host the full suite passes in about 100 s with
-`--jobs 8` (the original 15-scenario suite took 337 s at `--jobs 1`;
-`window_globe` adds the real Globe open/animate/close path, `int09_async`
+They use the [virtual clock](TESTING.md#virtual-clock), so the
+suite takes seconds, not minutes.  `uncapped_long_run` is by far the slowest, so
+it runs only with `--all`, as in `verify_release.ps1 --full-tests`, or when named
+in `--only`.  Run it after
+changing guest stack handling, simulation overrides, pacing or the lifter.
+
+Among the scenarios, `window_globe` covers the real Globe open/animate/close path, `int09_async`
 covers loop-back-edge keyboard IRQ delivery, `help_wheel` covers host
 mouse-wheel scrolling/clamping/hidden-window rejection, `window_drag` compares
 live window dragging with the original outline, and the latest
@@ -28,12 +32,12 @@ scenarios add deep snapshot numbering/bounds, read-only Save As/Snapshot
 failure, OMEGA spending/regeneration and energy-budget rejection, data-layer
 combinations, post-evolution-notice dismissal runs, all
 terrain/civilization palette brush rows, multi-stroke map editing, Graphs ->
-Air Sample and the 90 s Uncapped 5-billion-year stack-overflow regression).
+Air Sample and the 90 s Uncapped 5-billion-year stack-overflow regression.
 Run a subset or
 show detailed metrics with:
 
 ```powershell
-py -3.14 tools/playtest.py --jobs 8
+py -3.14 tools/playtest.py --all
 py -3.14 tools/playtest.py --only view_icons,file_actions --verbose
 ```
 
