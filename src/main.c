@@ -260,10 +260,16 @@ static void host_restart_leave_safe_mode(void)
 static int g_restart_drop_game;
 
 /* Change the arguments of the restart: add --safe-mode first, where no option
- * can take it for its value, or leave out settings (bit 1 << HostUiSettingId). */
-#define RESTART_DROP(id) (1ull << (id))
-#define RESTART_DROP_GAME (RESTART_DROP(HOST_UI_SET_GAME_DIR) | RESTART_DROP(HOST_UI_SET_EXE))
-static int host_restart_edit_args(int add_safe_mode, unsigned long long drop_ids)
+ * can take it for its value, or leave out settings. */
+enum { RESTART_DROP_GAME = 1, RESTART_DROP_KEYMAP = 2 };
+
+static int restart_drops(int what, int id)
+{
+    if (id == HOST_UI_SET_GAME_DIR || id == HOST_UI_SET_EXE) return what & RESTART_DROP_GAME;
+    return id == HOST_UI_SET_KEYMAP ? what & RESTART_DROP_KEYMAP : 0;
+}
+
+static int host_restart_edit_args(int add_safe_mode, int what)
 {
     char **v = (char **)calloc((size_t)g_restart_argc + 2, sizeof *v);
     int n = 0;
@@ -275,7 +281,7 @@ static int host_restart_edit_args(int add_safe_mode, unsigned long long drop_ids
         const char *iv = NULL;
         int drop = 0;
         for (int id = 0; id < HOST_UI_SET_COUNT; id++)
-            if ((drop_ids & RESTART_DROP(id)) && host_setting(id)->cli_value &&
+            if (restart_drops(what, id) && host_setting(id)->cli_value &&
                 host_opt_match(arg, host_setting(id)->cli_value, &iv)) drop = 1;
         int pair = i + 1 < g_restart_argc &&
             (host_settings_arg_takes_value(arg) || !strcmp(arg, "--prefs") ||
@@ -288,7 +294,7 @@ static int host_restart_edit_args(int add_safe_mode, unsigned long long drop_ids
     }
     g_restart_argv = v;         /* kept until the process ends */
     g_restart_argc = n;
-    if (drop_ids & RESTART_DROP_GAME) g_restart_drop_game = 1;
+    if (what & RESTART_DROP_GAME) g_restart_drop_game = 1;
     return 0;
 }
 
@@ -8290,7 +8296,7 @@ static int error_act(void *user, HostErrorAction action, char *msg, size_t msgsz
     case HOST_ERR_ACT_SAFE_MODE:
         /* The command line wins over safe mode, so the bad file must go. */
         rc = host_restart_edit_args(1, e && e->code == HOST_ERR_KEYMAP ?
-                                    RESTART_DROP(HOST_UI_SET_KEYMAP) : 0) == 0 ? 1 : -1;
+                                    RESTART_DROP_KEYMAP : 0) == 0 ? 1 : -1;
         break;
     case HOST_ERR_ACT_RESET_DISPLAY: rc = error_reset_display(msg, msgsz); break;
     default: break;
