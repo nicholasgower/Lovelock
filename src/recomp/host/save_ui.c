@@ -21,6 +21,8 @@ static struct {
     int want_slot;
     char note[96];              /* a request that was dropped */
     int note_wanted, note_again;
+    int hint;                   /* a confirmed load may need the player */
+    unsigned long hint_at;
     unsigned long note_until;
     SaveTicket ticket;
     SaveOp op;
@@ -205,14 +207,14 @@ static int unfinished(void)
     return g.ticket || g.asking || save_service_busy();
 }
 
-static int submit(SaveOp op, unsigned flags)
+static int submit(SaveOp op, unsigned flags, unsigned long max_wait_ms)
 {
     SaveRequest r;
     memset(&r, 0, sizeof r);
     r.op = op;
     r.flags = flags;
     r.path = g.path;
-    r.max_wait_ms = SAVE_UI_WAIT_MS;
+    r.max_wait_ms = max_wait_ms;
     g.op = op;
     g.ticket = save_service_request(&r);
     return g.ticket != 0;
@@ -244,7 +246,7 @@ static void slot_label(int slot, char *out, size_t n)
 
 int save_ui_load(const char *path, const char *label)
 {
-    if (!unfinished() && set_target(path, label) && submit(SAVE_OP_LOAD, 0))
+    if (!unfinished() && set_target(path, label) && submit(SAVE_OP_LOAD, 0, SAVE_UI_WAIT_MS))
         return 1;
     drop(SAVE_OP_LOAD, label);
     return 0;
@@ -295,7 +297,7 @@ static void quick(SaveOp op, int slot, unsigned long now)
         report(&o, now);
         return;
     }
-    if (!submit(op, 0)) drop(op, label);
+    if (!submit(op, 0, SAVE_UI_WAIT_MS)) drop(op, label);
 }
 
 void save_ui_poll(unsigned long now)
@@ -314,12 +316,24 @@ void save_ui_poll(unsigned long now)
         g.asking = 0;
         if (trace_enabled())
             trace_log("[HOST] load question: %s\n", g.accepted ? "load" : "cancel");
-        if (g.accepted && !submit(SAVE_OP_LOAD, SAVE_DISCARD_UNSAVED))
-            drop(SAVE_OP_LOAD, g.label);
+        /* The player has decided, so wait as long as it takes: the game may
+         * be showing an event notice behind the question. */
+        if (g.accepted) {
+            if (!submit(SAVE_OP_LOAD, SAVE_DISCARD_UNSAVED, 0))
+                drop(SAVE_OP_LOAD, g.label);
+            g.hint_at = now + SAVE_UI_WAIT_MS;
+            g.hint = g.ticket != 0;
+        }
     }
     if (!g.ticket) return;
     SaveState s = save_service_poll(g.ticket, &o);
+    if (s == SAVE_STATE_PENDING && g.hint && (long)(now - g.hint_at) >= 0) {
+        g.hint = 0;
+        show(host_text("save.load_waiting", "Close the game's message to go on "
+                       "loading."), ERROR_MS, now);
+    }
     if (s == SAVE_STATE_PENDING || s == SAVE_STATE_RUNNING) return;
+    g.hint = 0;
     g.ticket = 0;
     if (s != SAVE_STATE_DONE) return;
     if (o.result == SAVE_FAIL_UNSAVED && g.op == SAVE_OP_LOAD && g.pages) {

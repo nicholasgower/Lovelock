@@ -79,7 +79,8 @@ The safe point is `host_command_point` in `runtime16.c`: the entry of `fn_04CA4`
 from the main loop (`0D85`), with no event, menu or dialog in progress.  Seen: a
 request made during an open menu, the Save dialog, a notice or a window drag
 waits until that ends.  Quick slots give up after 1.5 seconds with "Not
-available right now".
+available right now".  A load that the player has confirmed waits without a limit,
+and says so if a message of the game is in the way.
 
 During the call `10D4` is 1 and `1396` holds the command number, as the game has
 them.  Both are put back afterwards, so it does not matter if the queue sets

@@ -530,6 +530,20 @@ static void test_ui(void)
     passes();
     CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: Slot 2"));
 
+    /* A confirmed load waits for an event notice, however long. */
+    step();
+    save_ui_quick_load(2);
+    passes();
+    guest.busy = 1;
+    host_pages_key(&g_pages, HOST_UI_KEY_TAB, 0);
+    host_pages_key(&g_pages, HOST_UI_KEY_ENTER, 0);
+    for (int i = 0; i < 20; i++) pass();
+    CHECK(strstr(osd(), "Close the game's message") && get16(DG(0x0AC0)) == 41);
+    for (int i = 0; i < 100; i++) pass();
+    guest.busy = 0;
+    passes();
+    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: Slot 2"));
+
     /* Mouse, and any path through the shared entry point. */
     step();
     CHECK(save_ui_load("work/quick/slot_2.pla", "other.pla"));
