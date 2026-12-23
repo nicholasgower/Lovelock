@@ -24,6 +24,7 @@ which tests to add.  The reference docs it links to hold the details.
 | Read guest state consistently, between steps | `runtime_set_main_loop_hook()` in `runtime16.h` | `src/recomp/host/page_dashboard.c`, `page_mapview.c` |
 | Know when the game tells the player something | [EVENT_LOG.md](EVENT_LOG.md#for-other-features) | `ui_events_poll` in `src/main.c` |
 | Show help beside the running game, or remember what the player has seen | [GUIDE.md](GUIDE.md#for-other-features) | `src/recomp/host/guide_checklist.c` |
+| Load a planet file by path, or list recent planets | [OPEN_FILES.md](OPEN_FILES.md#the-list) | `open_request_submit`, `recents.h` |
 | Read or edit save files | [SAVE_FORMAT.md](SAVE_FORMAT.md) | `tools/save_format.py`, `src/recomp/host/pla_file.c` |
 | Write a save, a copy of one, or a file the player names | [SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes) | `src/recomp/host/save_paths.h`, `save_txn.h`, `save_backup.h`, `host_path.h` |
 | List autosaves and backups | [AUTOSAVE.md](AUTOSAVE.md#listing-autosaves-and-backups) | `src/recomp/host/save_archive.h` |
