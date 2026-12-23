@@ -217,7 +217,7 @@ add status history or counts here; put details in the topic doc.
 | Gamepads | `docs/GAMEPAD.md` |
 | Reading pages and messages aloud | `docs/SPEECH.md` |
 | Extension packs | `docs/EXTENSION_PACKS.md` |
-| Sticky keys, held buttons, key repeat, double-click time | `docs/ACCESSIBILITY.md` |
+| Sticky keys, held buttons, key repeat, double-click time, ready-made profiles | `docs/ACCESSIBILITY.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
 | Autosaves, listing autosaves and backups | `docs/AUTOSAVE.md` |

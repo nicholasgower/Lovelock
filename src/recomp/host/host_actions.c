@@ -19,6 +19,7 @@
 #define MODS_ALL (HOST_UI_MOD_SHIFT | HOST_UI_MOD_CTRL | HOST_UI_MOD_ALT)
 #define EXT HOST_KEY_EXT
 #define PAD_PREFIX "Pad:"
+#define MOUSE_PREFIX "Mouse:"
 
 enum { ENTRY_MAX = 64, ID_MAX = 32, KEYS_MAX = 160, HELD_MAX = 8 };
 
@@ -103,6 +104,9 @@ static const struct { uint16_t code; const char *name; } g_keys[] = {
     { EXT | 0x52, "Insert" }, { EXT | 0x53, "Delete" },
     { HOST_KEY_PAUSE, "Pause" }, { EXT | 0x5D, "Menu" },
 };
+
+static const char *const g_mouse[] = { "Middle", "Back", "Forward" };
+enum { MOUSE_NAMES = sizeof g_mouse / sizeof g_mouse[0] };
 
 uint16_t host_key_f(int n)
 {
@@ -192,6 +196,14 @@ HostBinding host_bind_pad(int button)
     return b;
 }
 
+HostBinding host_bind_mouse(int button)
+{
+    HostBinding b = { HOST_BIND_MOUSE, 0, (uint16_t)button };
+    if (button < HOST_MOUSE_MIDDLE || button >= HOST_MOUSE_MIDDLE + MOUSE_NAMES)
+        b.kind = HOST_BIND_NONE, b.code = 0;
+    return b;
+}
+
 int host_binding_equal(HostBinding a, HostBinding b)
 {
     return a.kind == b.kind &&
@@ -211,6 +223,10 @@ static const char *binding_format(HostBinding b, int local, char *buf,
     if (b.kind == HOST_BIND_PAD) {
         snprintf(buf, bufsz, PAD_PREFIX "%s",
                  host_pad_button_name((HostPadButton)b.code));
+        return buf;
+    }
+    if (b.kind == HOST_BIND_MOUSE) {
+        snprintf(buf, bufsz, MOUSE_PREFIX "%s", g_mouse[b.code - HOST_MOUSE_MIDDLE]);
         return buf;
     }
     if (b.kind != HOST_BIND_KEY) {
@@ -260,6 +276,12 @@ int host_binding_parse(const char *text, HostBinding *out)
     char *colon = strchr(s, ':');
     if (colon) {
         *colon = '\0';
+        if (same_text(keymap_trim(s), "Mouse")) {
+            for (int i = 0; i < MOUSE_NAMES; i++)
+                if (same_text(keymap_trim(colon + 1), g_mouse[i]))
+                    *out = host_bind_mouse(HOST_MOUSE_MIDDLE + i);
+            return out->kind == HOST_BIND_MOUSE ? 0 : -1;
+        }
         if (!same_text(keymap_trim(s), "Pad")) return -1;
         *out = host_bind_pad(host_pad_button_find(keymap_trim(colon + 1)));
         return out->kind == HOST_BIND_PAD ? 0 : -1;
@@ -445,6 +467,7 @@ static const char *binding_refusal(HostBinding b)
         return b.code >= HOST_PAD_UP && b.code <= HOST_PAD_RIGHT ?
             host_text("shortcuts.refuse.dpad",
                       "The directional pad always moves the pointer.") : NULL;
+    if (b.kind == HOST_BIND_MOUSE) return NULL;
     if (binding_is_recovery(b))
         return host_text("shortcuts.refuse.recovery",
                          "Ctrl+Shift+F9 always opens the Lovelock menu.");
@@ -1039,7 +1062,8 @@ static void capture_key(HostBinding b, int down, int repeat)
         else if (g_cap.state == HOST_CAPTURE_ASK && b.code == HOST_PAD_A) capture_commit();
         return;
     }
-    if (pad_slot && b.kind != HOST_BIND_PAD && b.code != HOST_KEY_ESC &&
+    if (pad_slot && b.kind != HOST_BIND_PAD &&
+        !(b.kind == HOST_BIND_KEY && b.code == HOST_KEY_ESC) &&
         g_cap.state == HOST_CAPTURE_LISTEN) {
         snprintf(g_cap.message, sizeof g_cap.message, "%s",
                  host_text("shortcuts.refuse.not_pad",
@@ -1064,7 +1088,7 @@ static void capture_key(HostBinding b, int down, int repeat)
         return;
     }
     if (g_cap.state == HOST_CAPTURE_ASK) {
-        if (b.code == HOST_KEY_ENTER) capture_commit();
+        if (b.kind == HOST_BIND_KEY && b.code == HOST_KEY_ENTER) capture_commit();
         return;
     }
     g_cap.message[0] = '\0';
@@ -1194,7 +1218,14 @@ int host_profile_check(const char *name, const HostShortcut *list, int n, int *a
                 set_err(err, errsz, "%s", why);
                 return -1;
             }
-            if (guest_conflict(all[i][s], err, errsz) != HOST_CONFLICT_NONE) return -1;
+            /* A default, such as Pause, takes nothing away that is not taken already. */
+            HostBinding def[HOST_ACTION_SLOTS];
+            int own = 0;
+            default_bindings(host_action_find(list[i].id), def);
+            for (int k = 0; k < HOST_ACTION_SLOTS; k++)
+                if (host_binding_equal(def[k], all[i][s])) own = 1;
+            if (!own && guest_conflict(all[i][s], err, errsz) != HOST_CONFLICT_NONE)
+                return -1;
             for (int k = 0; k < i * HOST_ACTION_SLOTS + s; k++)
                 if (host_binding_equal(all[k / HOST_ACTION_SLOTS][k % HOST_ACTION_SLOTS],
                                        all[i][s])) {

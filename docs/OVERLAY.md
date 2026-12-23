@@ -694,7 +694,7 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `wheel:x:y:n` | n notches, positive = up |
 | `click:x:y` | a left click through `ui_wndproc` or the SDL mouse handler; it reaches the game when no page is open |
 | `motion:dx:dy` | move a simulated system pointer by that much and send the event to the backend; it starts at the center.  Only without a window |
-| `button:x:y:1:1` | one press (last number 1) or release (0) of the left (0) or right (1) button, the same way as `click`; button -1 only moves the pointer |
+| `button:x:y:1:1` | one press (last number 1) or release (0) of the left (0), right (1), middle (2) or a side button (3 back, 4 forward), the same way as `click`; button -1 only moves the pointer.  Without a window, left and right do not reach Lovelock's pages; use `mouse` there |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` `PAUSE` and arrows |
 | `window:focus` / `blur` / `minimize` / `restore` | that event through `ui_wndproc` or the SDL window handler; no window changes |
 | `pad:connect` / `pad:down:A` / `pad:axis:LX:32767` ... | a gamepad; see [GAMEPAD.md](GAMEPAD.md#tests) |

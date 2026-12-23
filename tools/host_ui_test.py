@@ -1288,6 +1288,15 @@ class BootSuite:
                               r"\[HOST\] mouse button (\d) (down|up) at", r["text"])]
             return r, [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
 
+        # The middle and side buttons do nothing until a shortcut has them.
+        extra = [f"button:100:100:{b}:{down}" for b in (2, 3, 4) for down in (1, 0)]
+        r, fails = run("extra_buttons", [], [*extra, "press:K"])
+        if r["keys"] != ["+256B", "-2500"] or r["mouse"]:
+            fails.append(f"keys {r['keys']}, mouse {r['mouse']}")
+        if "[HOST] action" in r["text"] or "[UI] menu_open" in r["text"]:
+            fails.append("a button did something")
+        self.check("assist_extra_buttons", fails)
+
         sticky = ["--sticky-modifiers"]
 
         # One key after the other gives the game the same as the chord.

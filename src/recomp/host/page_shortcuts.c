@@ -3,6 +3,7 @@
 #include "host_actions.h"
 #include "host_clipboard.h"
 #include "host_gamepad.h"
+#include "page_profiles.h"
 #include "host_text.h"
 
 #include <stdio.h>
@@ -168,6 +169,8 @@ static const char *button_label(int i)
             break;
         case MODE_NAME:
             if (i == 0) return host_text("shortcuts.create", "Create");
+            if (i == 1 && host_pages_has(g.pages, HOST_PAGE_PROFILES))
+                return host_text("shortcuts.ready", "Ready-made");
             break;
         case MODE_ASK_DELETE:
             if (i == 0) return host_text("shortcuts.delete", "Delete");
@@ -274,6 +277,15 @@ static void do_accept(void)
     show_result(rc != 0, rc ? err : host_text("shortcuts.done", "Done"));
 }
 
+/* Instead of a name: the profiles that come with Lovelock. */
+static void do_ready(void)
+{
+    if (host_pages_open(g.pages, HOST_PAGE_PROFILES) == HOST_UI_EVENT_IGNORED) return;
+    g.mode = MODE_LIST;
+    g.focus = -1;
+    show_result(0, "");
+}
+
 static void do_cancel(void)
 {
     if (host_capture()->state != HOST_CAPTURE_OFF) {
@@ -332,6 +344,8 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView view)
             (key == HOST_UI_KEY_ENTER && g.focus == 3)) {
             do_cancel();
             g.focus = -1;
+        } else if (key == HOST_UI_KEY_ENTER && page_mode() == MODE_NAME && g.focus == 1) {
+            do_ready();
         } else if (key == HOST_UI_KEY_ENTER) {
             do_accept();
             if (page_mode() == MODE_LIST) g.focus = -1;
@@ -416,6 +430,7 @@ static int page_mouse(void *user, const HwMouse *m, HwView view)
         g.focus = -1;
         if (mode != MODE_LIST) {
             if (i == 0) do_accept();
+            else if (i == 1) do_ready();
             else do_cancel();
         } else {
             return do_button(i);
@@ -489,9 +504,9 @@ static HwColor build_help(char *out, size_t outsz)
     }
     if (!g.row) {
         snprintf(out, outsz, "%s", host_text("shortcuts.profile.help",
-                 "A profile is a named set of shortcuts.  A new one starts as a "
-                 "copy of this one.  Ctrl+Shift+F9 opens the Lovelock menu in "
-                 "every profile."));
+                 "A profile is a named set of shortcuts.  A new one is a "
+                 "copy of this one, or ready-made for one hand, a keyboard "
+                 "or a mouse.  Ctrl+Shift+F9 always opens the menu."));
         return HW_COL_TEXT;
     }
     int i = g.row - 1;
@@ -612,7 +627,7 @@ static void page_render(void *user, HwCtx *c)
         col = HW_COL_TEXT_WARN;
         if (!*hint) {
             hint = host_text("shortcuts.hint.name",
-                             "Name of the new profile  Enter create  Esc cancel");
+                             "Name of the new profile  Enter create  Tab buttons  Esc cancel");
             col = HW_COL_TEXT_MUTED;
         }
     } else if (mode == MODE_LISTEN) {

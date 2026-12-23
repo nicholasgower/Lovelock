@@ -162,6 +162,10 @@ int  platform_next_wheel_event(int *x, int *y, int *delta);
 /* Host queue calls this after enqueueing a wheel event so runtime polls can
  * skip platform_next_wheel_event() entirely while no wheel input is pending. */
 void runtime_wheel_notify(void);
+/* gx, gy: where the game has its pointer.  hx, hy: what platform_mouse() said last.
+ * Returns 1 when the game has moved the pointer itself since, for the arrow keys, with
+ * the place in the pixels of platform_mouse(). */
+int runtime_key_pointer(int gx, int gy, int hx, int hy, int *x, int *y);
 void platform_sleep_ms(unsigned ms);
 /* Host native file dialog support: release/restore input around a modal OS
  * dialog, and return the main window handle (HWND on Win32, NULL otherwise). */
