@@ -1308,6 +1308,28 @@ class BootSuite:
             fails.append(f"keys {r['keys']} by default")
         self.check("assist_repeat_off", fails)
 
+        # Settings file, then environment, then command line; quiet by default.
+        body = ("sticky_modifiers = on\ntoggle_right_click = on\ndrag_lock = 400\n"
+                "double_click = 700\nkey_repeat = 5\nkey_repeat_delay = 300\n")
+        over = {"SIMEARTH_STICKY_MODIFIERS": "0", "SIMEARTH_DRAG_LOCK": "600",
+                "SIMEARTH_KEY_REPEAT": "10"}
+        cli = ["--drag-lock", "800", "--no-toggle-right-click",
+               "--double-click", "1100", "--key-repeat-delay", "600"]
+        fails = []
+        for args, prefs, extra, want in (
+                ([], "# c\n", {}, []),
+                ([], body, {}, ["sticky=1 right=1 drag=400 double=700 repeat=5/300"]),
+                ([], body, over,
+                 ["sticky=0 right=1 drag=600 double=700 repeat=10/300"]),
+                (cli, body, over,
+                 ["sticky=0 right=0 drag=800 double=1100 repeat=10/600"])):
+            r = self.run("assist_options", g + args, prefs_body=prefs,
+                         env_extra={**env, **extra}, seconds=1)
+            got = re.findall(r"\[HOST\] assists ([^\r\n]+)", r["text"])
+            if got != want:
+                fails.append(f"{got}, want {want}")
+        self.check("assist_options", fails)
+
     def run_mute_cases(self) -> None:
         """Focus and minimize events through ui_wndproc / the SDL event handler."""
         g = ["--game-dir", str(self.game)]

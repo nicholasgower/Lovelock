@@ -7792,8 +7792,112 @@ def scenario_gamepad(args, verbose):
     return c, run
 
 
+def scenario_input_assists(args, verbose):
+    """Input assists (issue #63) in the game: menus by drag lock, a slow
+    double-click on a Map icon, and a right click that holds its button."""
+    name = "input_assists"
+    # The whole flow starts with real clicks, 900 ms apart where it matters.
+    t = 600
+    script, holds = [], []
+
+    def button(at, b, down, wait=150):
+        nonlocal t
+        script.append(f"{t}:button:{at[0]}:{at[1]}:{b}:{down}")
+        t += wait
+
+    def click(at, b=0, wait=150):
+        button(at, b, 1, 100)
+        button(at, b, 0, wait)
+
+    def until(what):
+        nonlocal t
+        holds.append((t, what))
+        t += 150
+
+    def menu(title, item):
+        """Press for 0.6 s and let go: the menu stays, a click picks the item."""
+        button(title, 0, 1, 600)
+        button(title, 0, 0, 600)
+        button(item, -1, 0, 300)
+        click(item, wait=300)
+
+    until("window:7")
+    click((320, 340))
+    until("window:26")
+    t += 500
+    click(HELP_CLOSE_BOX)
+    until("window:1")
+    menu((10, 8), FILE_NEW_PLANET)
+    until("window:30")
+    t += 500
+    click(DLG_CONTINUE)
+    until("window:6")
+    t += 500
+    click(NEW_PLANET_EASY)
+    t += 500
+    click(NEW_PLANET_RANDOM)
+    until("window:12")
+    t += 500
+    click(NEW_PLANET_GEOLOGIC)
+    t += 500
+    click(NEW_PLANET_BEGIN)
+    until("intro")
+    t += 500
+    click(NEW_PLANET_INTRO_DISMISS)
+    until("planet")
+    menu((375, 8), SPEED_PAUSE)
+    until("paused")
+    click((400, 150), 1, 900)               # holds the right button
+    click((400, 150), 1)
+    until("window:26")                      # the game's help
+    t += 500
+    click(HELP_CLOSE_BOX)
+    until("window:1")
+    click((104, 300), wait=900)             # too slow for the game by itself
+    click((104, 300))
+    until("window:28")
+    t += 500
+    menu((70, 8), WINDOWS_MENU_GLOBE)
+    until("window:9")
+    t += 500
+    click((320, 170), wait=900)
+    click((320, 170))
+    until("window:0")
+    menu((10, 8), FILE_SAVE_AS)
+    until("window:24")
+    t += 500
+    click(SAVE_AS_DIALOG_NAME)
+    for what, wait in (("down:K", 1250), ("up:K", 300), ("snap:typed", 300)):
+        script.append(f"{t}:{what}")
+        t += wait
+    run = run_scenario(name, "", "", "", t // 1000 + 3, args.exe, args.game_dir,
+                       extra={"SIMEARTH_UI_SCRIPT": ";".join(script),
+                              "SIMEARTH_TOGGLE_RIGHT_CLICK": "1",
+                              "SIMEARTH_DRAG_LOCK": "500",
+                              "SIMEARTH_DOUBLE_CLICK": "1500",
+                              "SIMEARTH_KEY_REPEAT": "5"}, holds=holds)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    edges = [(int(b), way) for b, way in
+             re.findall(r"\[HOST\] mouse button (\d) (down|up) at", run.text)]
+    for b in (0, 1):
+        ways = [w for x, w in edges if x == b]
+        c.need(ways and ways == ["down", "up"] * (len(ways) // 2),
+               f"button {b} events are not pairs: {ways}")
+    c.need([e for e in edges if e[0]] == [(1, "down"), (1, "up")],
+           "two right clicks must be one press and one release")
+    held = ["Left button held", "Button released"]
+    want = [*held, *held, "Right button held", "Button released", *held, *held]
+    got = osd_texts(run)
+    c.need(got == want, f"status texts {got}, want {want}")
+    repeats = run.text.count("[HOST] key repeat 256B")
+    c.need(3 <= repeats <= 5, f"{repeats} repeats of a key held for 1.25 s")
+    return c, run
+
+
 SCENARIOS = {
     "gamepad": scenario_gamepad,
+    "input_assists": scenario_input_assists,
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
     "wheel_windows": scenario_wheel_windows,
