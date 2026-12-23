@@ -451,6 +451,37 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# save_dir = C:\\path\\to\\saves  # folder for planets only; may be synced\n",
         .validate = host_validate_save_dir,
     },
+    [HOST_UI_SET_OPEN_FILES] = {
+        .key = "open_files", .label = "Open planet files",
+        .help = "Load a .pla file that you drop on the window, open from your "
+                "desktop or name with --open.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_OPEN_FILES",
+        .cli_on = "--open-files", .cli_off = "--no-open-files",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --open-files / --no-open-files\n"
+        "                          load planets dropped on the window, opened\n"
+        "                          from the desktop or named with --open\n"
+        "                          (default on; env SIMEARTH_OPEN_FILES)\n",
+        .prefs_line = "# open_files = on        # load dropped files and --open FILE\n",
+        .apply = host_apply_open_files,
+    },
+    [HOST_UI_SET_RECENT_FILES] = {
+        .key = "recent_files", .label = "Recent planets",
+        .help = "Keep a list of the planets you saved or loaded last.  See Recent "
+                "planets in the Lovelock menu.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_RECENT_FILES",
+        .cli_on = "--recent-files", .cli_off = "--no-recent-files",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --recent-files / --no-recent-files\n"
+        "                          list the planets saved or loaded last\n"
+        "                          (default on; env SIMEARTH_RECENT_FILES)\n",
+        .prefs_line = "# recent_files = on      # list planets saved or loaded last\n",
+        .apply = host_apply_recent_files,
+    },
     [HOST_UI_SET_SOUND] = {
         .key = "sound", .key_alias = "sound_mode", .label = "Sound",
         .help = "Sound hardware the game uses.  Config keeps the Sound Mode "
@@ -937,6 +968,8 @@ void host_settings_print_help(FILE *out, const char *version)
         fputs("\n", out);
     }
     fputs("Other:\n"
+          "  --open FILE             load this .pla file; if Lovelock is already\n"
+          "                          running, it does.  Just FILE works too\n"
           "  --safe-mode             start in a 1x window with default settings.\n"
           "                          Ignores the host prefs file and setting\n"
           "                          variables except for the game files; other\n"

@@ -67,6 +67,7 @@ static struct {
     int short_read;             /* the loader gives up after this many chunks */
     int calls;
     int nested_request;         /* what a request inside the call returned */
+    int refuse;                 /* the copy-protection question is not answered */
 } guest;
 
 static const char *g_game_dir = "";
@@ -155,7 +156,7 @@ static uint16_t native_save(void)
 static uint16_t native_load(void)
 {
     enum { BUF = 0x9000, SS = 0x6000 };
-    if (!sys("fn_1676C", 0, 0, 0, 0)) return 0;
+    if (!sys("fn_1676C", 0, 0, 0, 0) || guest.refuse) return 0;
     if (g_cpu.mem[DG(0x138E)] && sys("fn_1AB70", 0x6B10, 0x5169, 1, 0) != 1) return 0;
     if (!sys("ovl24_2E937", BUF, SS, 0, 0)) return 0;
     memcpy(g_cpu.mem + NAME, g_cpu.mem + 0x69000, 100);
@@ -749,6 +750,91 @@ static void test_ui(void)
     CHECK(file_size("work/quick/slot_1.pla") < 0);
 }
 
+static char g_used[HOST_PATH_MAX];
+static int g_uses;
+static void used(const char *path)
+{
+    snprintf(g_used, sizeof g_used, "%s", path);
+    g_uses++;
+}
+
+/* Files from outside: --open, a drop, recent planets. */
+static void test_open(void)
+{
+    static const HostPageDef menu = { .id = "menu", .layer = HOST_PAGE_MODAL };
+    setup();
+    host_pages_init(&g_pages, NULL);
+    host_pages_set_client(&g_pages, 1280, 700);
+    CHECK(host_osd_init(&g_pages) == 0 && save_ui_init(&g_pages) == 0 &&
+          host_pages_register(&g_pages, &menu, NULL) == 0);
+    save_service_on_file(used);
+    CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK && !strcmp(g_used, "a.pla"));
+    CHECK(go(SAVE_OP_SAVE, "auto.pla", SAVE_KEEP_UNSAVED).result == SAVE_OK && g_uses == 1);
+    CHECK(go(SAVE_OP_LOAD, "missing.pla", 0).result == SAVE_FAIL_NOT_FOUND && g_uses == 1);
+
+    /* The game's question is asked until it was answered, and only then skipped.
+     * The stand-in's native_load() counts it and goes on, as after a right answer. */
+    g_cpu.mem[DG(0x7C0C)] = 0;
+    guest.natives = 0;
+    CHECK(save_ui_open("a.pla", "a.pla"));
+    passes();
+    CHECKF(guest.natives == 1 && !strcmp(osd(), "Loaded: a.pla (Testworld)"), "%d, %s",
+           guest.natives, osd());
+    CHECK(g_uses == 2 && !strcmp(g_used, "a.pla"));
+    guest.natives = 0;
+    CHECK(save_ui_load("a.pla", "x"));          /* a quick-load does not ask */
+    passes();
+    CHECK(guest.natives == 0);
+
+    /* Refused: the planet stays, and it is no error. */
+    host_osd_hide();
+    guest.refuse = 1;
+    CHECK(save_ui_open("a.pla", "a.pla"));
+    passes();
+    guest.refuse = 0;
+    CHECKF(get16(DG(0x0ABE)) == 1 && !osd()[0] && !save_service_busy(), "%s", osd());
+
+    /* At the title or behind a dialog it waits, with a hint, and pages close.  A
+     * newer file takes its place. */
+    guest.busy = 1;
+    host_pages_open(&g_pages, "menu");
+    CHECK(save_ui_open("missing.pla", "missing.pla") && !host_pages_modal_open(&g_pages));
+    for (int i = 0; i < 40; i++) pass();
+    CHECK(save_service_busy());
+    CHECK(save_ui_open("a.pla", "a.pla"));
+    for (int i = 0; i < 20; i++) pass();
+    CHECKF(strstr(osd(), "Close the game's message"), "%s", osd());
+    guest.busy = 0;
+    passes();
+    CHECK(!strcmp(osd(), "Loaded: a.pla (Testworld)"));
+
+    /* The same question about unsaved progress; another file replaces it too. */
+    step();
+    CHECK(save_ui_open("missing.pla", "missing.pla"));
+    passes();
+    CHECK(!host_pages_modal_open(&g_pages) && strstr(osd(), "missing.pla"));
+    CHECK(save_ui_open("auto.pla", "auto.pla"));
+    passes();
+    CHECK(host_pages_is_open(&g_pages, SAVE_UI_PAGE) && get16(DG(0x0AC0)) == 41);
+    CHECK(save_ui_open("a.pla", "a.pla"));
+    passes();
+    CHECK(host_pages_is_open(&g_pages, SAVE_UI_PAGE));
+    host_pages_key(&g_pages, HOST_UI_KEY_TAB, 0);
+    host_pages_key(&g_pages, HOST_UI_KEY_ENTER, 0);
+    passes();
+    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: a.pla (Testworld)"));
+
+    /* Not while the player is asked about leaving. */
+    step();
+    CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 0);
+    pass();
+    CHECK(!save_ui_open("a.pla", "a.pla") && host_pages_is_open(&g_pages, SAVE_UI_PAGE));
+    host_pages_key(&g_pages, HOST_UI_KEY_ESCAPE, 0);
+    passes();
+    CHECK(get16(DG(0x0AC0)) == 41 && !save_ui_leave_ready());
+    save_service_on_file(NULL);
+}
+
 static struct { int calls, result; const char *path; char title[300]; } g_dialog;
 
 static int ask_name(const char *title, char *out, size_t n)
@@ -1206,6 +1292,7 @@ int main(void)
         test_other_planet();
         test_player();
         test_ui();
+        test_open();
         test_leave();
         test_autosave();
     }

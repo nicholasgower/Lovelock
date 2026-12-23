@@ -47,7 +47,10 @@ enum {
     SAVE_NO_BACKUP = 0x02u,
     /* Load: throw away unsaved progress.  Without it, a load with unsaved
      * progress ends in SAVE_FAIL_UNSAVED and changes nothing. */
-    SAVE_DISCARD_UNSAVED = 0x04u
+    SAVE_DISCARD_UNSAVED = 0x04u,
+    /* Load: let the game ask its copy-protection question if it has not been
+     * answered yet, as its own Load Planet does.  Without it, it is skipped. */
+    SAVE_ASK_PROTECTION = 0x08u
 };
 
 typedef struct SaveRequest {
@@ -139,14 +142,14 @@ int save_service_game_asks(const struct CPU *cpu);
  * would repeat what is already on disk. */
 int save_service_autosave_due(const struct CPU *cpu);
 
-/* Changes with every planet that is started or loaded. */
-uint32_t save_service_planet(void);
-
 /* How many times the player has saved, from the game's menus or through a
  * request without SAVE_KEEP_UNSAVED.  Only good for noticing a change. */
 unsigned save_service_player_saves(void);
 /* The file of the newest of these, or "" if it is not known. */
 const char *save_service_player_saved(void);
+
+/* Changes with every planet that is started or loaded. */
+uint32_t save_service_planet(void);
 
 /* The file the player last saved this planet to or loaded it from with the
  * game's menus, or "" if there is none or it is not known.  Quick slots and
@@ -159,6 +162,10 @@ typedef enum SaveFileChange {
     SAVE_FILE_SAME = 0, SAVE_FILE_CHANGED, SAVE_FILE_GONE
 } SaveFileChange;
 SaveFileChange save_service_file_change(void);
+
+/* Called with the path after the player saved to or loaded from a file, in the
+ * game's menus or through this service.  Autosaves do not count. */
+void save_service_on_file(void (*fn)(const char *path));
 
 /* ---- driven by the runtime ---------------------------------------------- */
 
