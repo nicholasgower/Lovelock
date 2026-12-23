@@ -275,7 +275,7 @@ def data(c: Case, what: str) -> None:
     elif what == "unwritable":
         (c.dir / "file").write_text("x")
         c.run(begin + pick + start + "close", f"folder:{c.dir / 'file' / 'saves'}")
-        c.says("[SETUP] finish result=0", "cannot write to the folder")
+        c.says("[SETUP] finish result=0", f"cannot write to {c.dir / 'file' / 'saves'}")
         c.left()
     elif what == "share":
         # The same folder by its network name, if this account may use that.
@@ -433,7 +433,7 @@ def lost(c: Case, what: str) -> None:
                "in the game folder" if what == "in_game" else "it does not exist")
     elif what == "retry_fails":
         c.run(retry + "key:ESC")
-        c.says("status Still not usable: it does not exist")
+        c.says(f"status {bad} still cannot be used: it does not exist")
     elif what == "choose_cancel":
         c.run(choose + "key:ESC", "cancel")
         c.says("action choose_save_dir result=0")
@@ -517,6 +517,120 @@ def pair(c: Case, what: str) -> None:
         c.says("Saves go to a folder in there")
     c.expect(c.prefs.read_text(encoding="utf-8") == body, f"saved {c.saved()}")
     c.expect(tree(game2, mine) == before, "the other game folder changed")
+
+
+def inside(c: Case, what: str) -> None:
+    """Started in the game folder without a save folder: only that is asked for."""
+    ask, back = "[SETUP] only saves: Lovelock was started in your SimEarth folder", "key:BACKTAB;"
+    used, mine = c.prefs.parent / "data", c.dir / "mine"
+    cwd = c.cwd = c.game
+    named = ["--game-dir", str(c.game)]
+    c.prefs.parent.mkdir()
+    c.prefs.write_text("volume = 40\n", encoding="utf-8")
+    want = {"volume": "40", "save_dir": str(used)}
+    if what == "cli":
+        c.run(ENTER, None, named)
+        c.says("[SETUP] screen=2")
+    elif what == "env":
+        c.run(ENTER, None, None, SIMEARTH_DIR=str(c.game))
+    elif what == "prefs":
+        c.prefs.write_text(f"game_dir = {c.game}\n", encoding="utf-8")
+        c.run(ENTER)
+        want = {"game_dir": str(c.game), "save_dir": str(used)}
+    elif what == "safe_mode":
+        c.run(ENTER, None, [*named, "--safe-mode"])
+    elif what == "below":           # in a folder of the game folder
+        c.cwd = c.game / "Lovelock"
+        c.cwd.mkdir()
+        c.run(ENTER, None, named)
+    elif what == "choose":
+        c.run(back * 3 + ENTER + TAB * 3 + ENTER, f"folder:{mine}", named)
+        used = mine
+        want["save_dir"] = str(mine)
+    elif what in ("error_page", "f9"):
+        # The restarted program asks; its script comes from the variable.
+        env = {"SIMEARTH_PREBOOT_SCRIPT_RESTART": ENTER}
+        other = c.dir / "gone"
+        if what == "f9":            # so far another copy was used
+            shutil.copytree(c.game, other)
+            c.skip = c.game / "work"        # until then this is an ordinary folder
+            env["SIMEARTH_UI_SCRIPT"] = ui(
+                *GAME_ROW, f"str:{c.game}", "key:ENTER", "key:END", "key:UP",
+                "key:ENTER", "key:RIGHT", "key:ENTER")
+            env["SIMEARTH_WATCHDOG"] = "5"
+        c.prefs.write_text(f"game_dir = {other}\n", encoding="utf-8")
+        c.run(None if what == "f9" else back + ENTER, f"folder:{c.game}", **env)
+        c.expect(c.rc == 0 and c.text.count(BOOT) == (2 if what == "f9" else 1),
+                 f"exit {c.rc}, {c.text.count(BOOT)} boots")
+        c.expect((used / "logs" / "lovelock.log").is_file() and
+                 (used / "work" / "timeout.bmp").is_file(), "not in the save folder")
+        c.expect(not (c.game / "work" / "timeout.bmp").exists(), "written to the game")
+        want = {"game_dir": str(c.game), "save_dir": str(used)}
+    elif what in ("old_saves", "old_saves_kept"):
+        (c.game / "mars.pla").write_bytes(pla(1))
+        (c.game / "work" / "quick").mkdir(parents=True)
+        (c.game / "work" / "quick" / "slot_1.pla").write_bytes(pla(2))
+        copy = what == "old_saves"
+        c.run((back * 2 + ENTER + TAB * 3 if copy else "") +
+              ENTER, f"folder:{c.game}", named)
+        c.says(f"There are saves in it, which stay there: {c.game} (1), "
+               f"{c.game / 'work' / 'quick'} (1)")
+        got = {str(p.relative_to(used)): p.read_bytes()[-1] for p in used.rglob("*.pla")}
+        c.expect(got == ({"mars.pla": 1, str(Path("work/quick/slot_1.pla")): 2}
+                         if copy else {}), f"copied {got}")
+        if copy:
+            c.says("[SETUP] saves=2", "[SETUP] copied 2 saves")
+    elif what in ("quit", "escape", "close"):
+        c.run({"quit": back + ENTER, "escape": "key:ESC", "close": "close"}[what],
+              None, named)
+        c.says(ask, "setup was closed; nothing was changed")
+        c.expect(c.rc == 0 and BOOT not in c.text and c.saved() == {"volume": "40"} and
+                 not used.exists(), f"exit {c.rc}, saved {c.saved()}")
+        return
+    elif what == "refused":         # the page insists on a folder outside
+        c.run(back * 3 + ENTER + TAB * 3 + ENTER + "close", f"folder:{c.game / 'saves'}",
+              named)
+        c.says("[SETUP] finish result=0", "keeps your SimEarth folder unchanged")
+        c.expect(c.rc == 0 and BOOT not in c.text, f"exit {c.rc}")
+        return
+    elif what == "prefs_inside":    # that file is in the game folder: for this start
+        c.prefs = c.game / "host.ini"
+        c.prefs.write_text("volume = 40\n", encoding="utf-8")
+        c.run(back * 3 + ENTER + TAB * 3 + ENTER, f"folder:{mine}", named)
+        c.says("this is asked at every start")
+        c.expect(c.saved() == {"volume": "40"}, f"saved {c.saved()}")
+        c.played(mine)
+        return
+    elif what in ("headless", "data_dir", "launcher"):      # never asked
+        if what == "headless":
+            c.skip = c.game / "work"
+            c.run(None, None, named)
+            c.played_plain()
+        elif what == "data_dir":
+            c.run("key:ESC", None, [*named, "--data-dir", str(mine)])
+            c.played(mine)
+        else:
+            c.run("key:ESC", None, named, RECOMPLAUNCHER_DATA=str(mine))
+            c.played(mine)
+        c.expect("[SETUP]" not in c.text, "setup came up")
+        return
+    elif what == "incomplete":      # belongs to the error page
+        (c.game / "SIMEARTH.EXE").unlink()
+        c.run("key:ESC", None, named)
+        c.says("page_open code=game-exe-missing")
+        c.expect(c.rc == 1 and "[SETUP]" not in c.text, f"exit {c.rc}")
+        c.expect((used / "work" / "crash_report.txt").is_file(), "no crash report")
+        return
+    c.says(ask, "[SETUP] page_close done=1")
+    if what not in ("error_page", "f9"):
+        c.played(used)
+    c.expect(c.saved() == want, f"saved {c.saved()}")
+    if what in ("cli", "error_page"):       # and never again
+        c.cwd = cwd
+        c.run(None, None, named)
+        c.played(used)
+        c.run("key:ESC", None, named)
+        c.expect("[SETUP]" not in c.text, "asked again")
 
 
 def ui(*steps: str) -> str:
@@ -609,6 +723,10 @@ CASES = {
                     "choose", "choose_cancel", "choose_in_game", "safe", "safe_page",
                     "safe_in_game", "safe_good"]),
     "pair": (pair, ["f9_game_dir", "f9_save_dir", "page", "page_cancel", "page_fixed"]),
+    "inside": (inside, ["cli", "env", "prefs", "safe_mode", "below", "choose",
+                        "error_page", "f9", "old_saves", "old_saves_kept", "quit",
+                        "escape", "close", "refused", "prefs_inside", "headless",
+                        "data_dir", "launcher", "incomplete"]),
     "f9": (f9, ["reset_all", "reset_tab", "clear", "clear_in_game"]),
     "skipped": (skipped, ["headless", "bad_folder", "cli", "env", "launcher"]),
 }

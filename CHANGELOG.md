@@ -9,8 +9,10 @@
   window, see which files are missing or damaged, pick a folder for saves, and copy
   old saves if you like.  It remembers the choice in its settings file and never
   writes to the SimEarth folder.  The save folder is also a new setting: **Save
-  folder** on the Saves tab of F9, or prefs `save_dir`.  Launchers, `--game-dir` and
-  runs without a window work as before.
+  folder** on the Saves tab of F9, or prefs `save_dir`.  If you start Lovelock in the
+  SimEarth folder without a save folder, it asks for one, so nothing is written
+  there; saves already in it stay and can be copied.  Launchers, `--data-dir` and runs
+  without a window work as before.
 - **Quick-save and quick-load (`docs/QOL.md`, #31):** Ctrl+1, 2 and 3 save the
   planet to one of three slots, and Ctrl+Shift+1, 2 and 3 load it again.  If the
   planet has changed since your last save or load, Lovelock asks before it loads

@@ -176,9 +176,11 @@ can skip it.  A refused plain name fails the DOS call and logs
 as on a pulled USB stick.  Then its path and, on Windows, its file ID from the
 start decide.  If they do not match either, the save goes on and the log says
 `[SAVE] cannot check ...; saving anyway`.  Exports and screenshots are refused
-instead.  If
-Lovelock was started inside the game folder, its plain names and the default
-backup folder are still allowed, because they have no other place to go.
+instead.  A
+windowed start in the game folder first
+[asks for a save folder](QOL.md#started-in-the-game-folder), so nothing is written
+there.  Only runs that cannot ask (headless, timed or scripted) may still use plain
+names and the default backup folder there, because they must not wait.
 
 **Path text.**  Host paths are UTF-8 and go through `src/recomp/host/host_path.c`,
 which calls the wide Windows API.  Names outside the system code page and full

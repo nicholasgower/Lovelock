@@ -62,6 +62,10 @@ typedef struct PageSetup {
     HostPages *pages;
     char skip_hint[1400];       /* how to do without this page */
     const char *data_fixed;     /* why the save folder cannot change, or NULL */
+    int only_saves;             /* the game folder is known: second screen only */
+    char why[PAGE_SETUP_PATH + 512];    /* then: why it is asked */
+    char old_note[2 * PAGE_SETUP_PATH + 256];   /* and which saves are there, or "" */
+    char old_folder[PAGE_SETUP_PATH];   /* where Copy old saves starts, or "" */
     int screen;                 /* 0 = game folder, 1 = saves */
     char game[PAGE_SETUP_PATH], data[PAGE_SETUP_PATH], saves[PAGE_SETUP_PATH];
     HwTextField field;          /* over game or data */
@@ -81,6 +85,10 @@ typedef struct PageSetup {
  * Returns 0, or -1. */
 int page_setup_init(PageSetup *ps, const PageSetupHost *host, HostPages *pages,
                     const char *prefs, const char *data, const char *data_fixed);
+/* Ask only for the save folder; before page_setup_open().  game is the game folder.
+ * The other texts are described in PageSetup. */
+void page_setup_only_saves(PageSetup *ps, const char *game, const char *why,
+                           const char *old_note, const char *old_folder);
 void page_setup_open(PageSetup *ps);
 
 /* For preboot_set_tick() and preboot_set_drop().  A dropped path must be a

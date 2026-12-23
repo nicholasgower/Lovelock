@@ -134,6 +134,8 @@ static const HostReferenceEntry g_entries[] = {
       "The folder must exist, and it cannot be inside your SimEarth folder.  "
       "If it is missing at the next start, Lovelock says so instead of saving "
       "somewhere else.\n\n"
+      "Without a save folder, Lovelock uses the folder it was started in.  If "
+      "that is your SimEarth folder, it asks for another one first.\n\n"
       "Reset all settings keeps this folder.",
       "directory location where planets data drive network save_dir", NULL,
       "docs/QOL.md, First-run setup; host_settings.c, save_dir" },

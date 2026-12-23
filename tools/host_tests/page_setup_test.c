@@ -30,7 +30,7 @@ static PageSetup g_page;
 static struct {
     int choose, checks, scans, finishes, finish_ok;
     PageSetupFolder what;
-    char checked[1024], data[1024], saves[1024];
+    char checked[1024], data[1024], saves[1024], initial[1024];
 } g;
 
 /* Folders: "good", "part" lacks SIM.OVL, "bad" has a damaged one, else empty. */
@@ -53,7 +53,8 @@ static int check(void *user, const char *game, PageSetupFile *f, char *msg, size
 static int choose(void *user, PageSetupFolder what, const char *initial, char *out,
                   size_t outsz, char *msg, size_t msgsz)
 {
-    (void)user; (void)initial;
+    (void)user;
+    snprintf(g.initial, sizeof g.initial, "%s", initial);
     g.what = what;
     switch (g.choose) {
     case 1: snprintf(out, outsz, "%s", what == PAGE_SETUP_PICK_GAME ? "good" :
@@ -283,6 +284,43 @@ static void test_fixed_data(void)
     CHECK(g_page.done && !strcmp(g.data, "fixed"));
 }
 
+/* The game folder is known: one screen, and Escape leaves. */
+static void test_only_saves(void)
+{
+    static const int size[][2] = { { 640, 350 }, { 320, 200 }, { 1920, 1080 } };
+    HwRect r, o;
+    HwSurface s = { 0 };
+    for (int leave = 0; leave < 2; leave++) {
+        start(NULL, NULL);
+        host_pages_close(&g_pages, HOST_PAGE_SETUP);
+        page_setup_only_saves(&g_page, "good", "Lovelock was started in your SimEarth "
+                              "folder.", "There are saves in it.", "good/old");
+        page_setup_open(&g_page);
+        CHECK(g_page.screen == 1 && !strcmp(g_page.data, "beside good"));
+        for (size_t i = 0; i < sizeof size / sizeof size[0]; i++) {
+            HwView v = hw_view_for_client(size[i][0], size[i][1], 0);
+            CHECK(!page_setup_item_rect(&g_page, v, PAGE_SETUP_BACK, &r));
+            CHECK(page_setup_item_rect(&g_page, v, PAGE_SETUP_SAVES, &r) &&
+                  page_setup_item_rect(&g_page, v, PAGE_SETUP_NEXT, &o) &&
+                  r.y + r.h <= o.y);
+            host_pages_set_client(&g_pages, size[i][0], size[i][1]);
+            host_pages_invalidate(&g_pages);
+            CHECK(host_pages_render(&g_pages, &s));
+        }
+        if (leave) {
+            KEYS(HOST_UI_KEY_ESCAPE);
+            CHECK(!g_page.done && !g.finishes);
+        } else {
+            click(PAGE_SETUP_SAVES);
+            CHECK(!strcmp(g.initial, "good/old") && !strcmp(g_page.saves, "old"));
+            click(PAGE_SETUP_NEXT);
+            CHECK(g_page.done && !strcmp(g.data, "beside good") && !strcmp(g.saves, "old"));
+        }
+        CHECK(!host_pages_is_open(&g_pages, HOST_PAGE_SETUP));
+    }
+    hw_surface_free(&s);
+}
+
 /* Buttons stay inside the window and apart, and every size can be drawn. */
 static void test_layout(void)
 {
@@ -401,6 +439,7 @@ int main(void)
     test_drop();
     test_typing();
     test_fixed_data();
+    test_only_saves();
     test_layout();
     test_import();
     return ht_finish("page_setup_test");

@@ -90,7 +90,9 @@ wherever it was before.
   started the game, it says to run setup again instead.  A saved `exe` is
   removed, because it would be used instead of the chosen folder.
   If your save folder is inside the chosen game folder, it asks for another one
-  right away, and changes nothing unless you choose both.
+  right away, and changes nothing unless you choose both.  If you have none and
+  Lovelock was started in that game folder, it
+  [asks for one](QOL.md#started-in-the-game-folder) after the restart.
 - **Choose another save folder** saves the folder as `save_dir` and starts again.
   Planets in the old folder stay there.  **Try again** starts again once the old
   folder is back, for example after connecting its drive.  A missing save folder is
@@ -127,7 +129,8 @@ buttons are in the table in `host_error.c`.  `host/preboot.h` (also used by
 and after the game, `SIMEARTH_UI_SCRIPT` the one during it, and
 `SIMEARTH_DISPLAY_FAULT=1` pretends that the game window failed.
 `SIMEARTH_SAVE_DIR_FAULT=1` pretends that the save folder is missing until the page
-looks again.
+looks again.  `SIMEARTH_PREBOOT_SCRIPT_RESTART` becomes the script of the program that
+a button or F9 starts again.
 
 Check by hand on a real desktop: start with an empty `--game-dir` and use each
 button, close the page with Esc, a click and the window's close button, and paste
