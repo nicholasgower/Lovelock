@@ -259,7 +259,7 @@ CHUNK_ROLES: dict[int, str] = {
     88: "word (3B2D:E716) scenario/civilization scalar initialized/computed as min(8, formula) in ovl27_3029D; compared in status panels/fn_02052",
     89: "word (3B2D:EC49) map color/tile base index initialized by ovl27_3015C as arg*16+0x16F; read by MAP.OVL fn_05CA7/fn_06022",
     90: "scenario ID word (5169:0CF4): observed Random/long=4, Aquarium=5, Stag=6, Earth Cambrian=7, Earth Modern=8, Mars=9, Venus=10, Daisy=11",
-    91: "random-world selection flag (5169:0CF6): copied from new-planet UI choice in fn_0BEF5; observed 1 Random/long, 0 built-in scenarios; checked fn_05603",
+    91: "New Planet mode (5169:0CF6): 0 Experimental, 1 Easy, 2 Average, 3 Hard; copied from the UI choice in fn_0BEF5, sets chunk 96; checked fn_05603",
     92: "word (3B2D:FF26) scenario clock sub-digit 0..9 incremented by fn_03D96; wrap 9->0 carries +1 into chunk93; reset 0 by fn_03D4C",
     93: "dword (5169:0CF8) scenario clock fractional accumulator: reset from scenario arg2 by fn_03D4C; delta added and rollover 1,000,000 carries into chunk94",
     94: "dword (5169:0CFC) scenario clock whole-age/time counter: reset from scenario arg1 by fn_03D4C; >10000 triggers 'Planet dead of old age'; incremented on chunk93 rollover",
@@ -809,7 +809,7 @@ def _print_fields() -> None:
           "Population 3B2D:05E4 dword (chunk 54); BioMass 3B2D:05FC dword (chunk 56)")
     print("  land count 3B2D:05A2 dword (chunk 55); "
           "Fossils 05EC / Atomic fuel 05E8 / Food 05E0 dwords (chunks 51/52/53)")
-    print("  scenario id DGROUP:0CF4 (chunk90), random-world flag DGROUP:0CF6 (chunk91); "
+    print("  scenario id DGROUP:0CF4 (chunk90), New Planet mode DGROUP:0CF6 (chunk91); "
           "clock digit 3B2D:FF26 (chunk92), fraction DGROUP:0CF8 (chunk93), age DGROUP:0CFC (chunk94)")
     print("  OMEGA energy DGROUP:0D00 used (chunk95), DGROUP:0D04 budget (chunk96)")
     print(f"  history buffer chunk99 3B2D:E731 {HISTORY_SAMPLE_ROWS}x{HISTORY_SAMPLE_WORDS} words; "
