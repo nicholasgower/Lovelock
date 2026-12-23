@@ -2246,43 +2246,6 @@ static void recover_start(int on)
     if (g_recover_path[0]) (void)guest_command_submit_call(recover_load, NULL, 0, 0);
 }
 
-typedef enum RecoverAnswer {
-    RECOVER_NONE,               /* nothing to ask, or the player said not now */
-    RECOVER_YES,                /* out has the name of a copy */
-    RECOVER_CLOSED              /* the window was closed: ask again next time */
-} RecoverAnswer;
-
-/* Ask in a window of its own and wait.  Nothing is written but the notes. */
-static RecoverAnswer recover_ask(int here, char *out, size_t n)
-{
-    static HostPages pages;
-    static PageRecover page;
-    static SaveRecover found;
-    RecoverAnswer answer = RECOVER_NONE;
-    int forget = 1;
-    out[0] = '\0';
-    if (save_recover_find(&found, here) > 0) {
-        PrebootResult r = PREBOOT_UNAVAILABLE;
-        forget = 0;
-        host_pages_init(&pages, NULL);
-        if (preboot_available() &&
-            page_recover_open(&page, &found, &pages, ui_host_ui_log) == 0)
-            r = preboot_run(&pages, "Lovelock");
-        if (r == PREBOOT_UNAVAILABLE)
-            fprintf(stderr, "[RECOVER] this run cannot ask; the next start will\n");
-        else if (page.choice < 0)
-            answer = RECOVER_CLOSED;
-        else {
-            forget = 1;
-            if (page.choice == RECOVER_LOAD &&
-                save_recover_name(&found.list.items[page.selected], out, n))
-                answer = RECOVER_YES;
-        }
-    }
-    save_recover_free(&found, forget);
-    return answer;
-}
-
 static void ui_show_window(void);
 
 /* Returns 1 when it is time to end the game. */
@@ -8795,6 +8758,46 @@ static void record_guest_exit(const char *game_dir)
         snprintf(path, sizeof path, "%s/SIMEARTH.CFG", game_dir);
     host_error_report_native(code, path, "SimEarth stopped: %s", line);
     if (preboot_available()) hide_game_window();
+}
+
+typedef enum RecoverAnswer {
+    RECOVER_NONE,               /* nothing to ask, or the player said not now */
+    RECOVER_YES,                /* out has the name of a copy */
+    RECOVER_CLOSED              /* the window was closed: ask again next time */
+} RecoverAnswer;
+
+/* Ask in a window of its own and wait.  Nothing is written but the notes. */
+static RecoverAnswer recover_ask(int here, char *out, size_t n)
+{
+    static HostPages pages;
+    static PageRecover page;
+    static SaveRecover found;
+    RecoverAnswer answer = RECOVER_NONE;
+    int forget = 1;
+    out[0] = '\0';
+    if (save_recover_find(&found, here) > 0) {
+        PrebootResult r = PREBOOT_UNAVAILABLE;
+        forget = 0;
+        preboot_pages_init(&pages);
+        if (preboot_available() &&
+            page_recover_open(&page, &found, &pages, ui_host_ui_log) == 0) {
+            if (here) ui_speech_apply();        /* it ended with the game */
+            r = preboot_run(&pages, "Lovelock");
+            if (here) speech_out_end();
+        }
+        if (r == PREBOOT_UNAVAILABLE)
+            fprintf(stderr, "[RECOVER] this run cannot ask; the next start will\n");
+        else if (page.choice < 0)
+            answer = RECOVER_CLOSED;
+        else {
+            forget = 1;
+            if (page.choice == RECOVER_LOAD &&
+                save_recover_name(&found.list.items[page.selected], out, n))
+                answer = RECOVER_YES;
+        }
+    }
+    save_recover_free(&found, forget);
+    return answer;
 }
 
 /* After a crash that has been reported: offer newer copies.  Recovering starts

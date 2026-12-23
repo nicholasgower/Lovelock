@@ -19,6 +19,9 @@ or a backup, and when it was made.  It comes
 - after the [crash window](CRASH.md), when you have closed that, or
 - before the game starts the next time, if Lovelock could not ask then.
 
+The page has the contrast and text size of the settings and is read aloud if that is on.
+The arrow keys mark a copy, Enter recovers it, and Tab goes on to the buttons.
+
 | Choice | What happens |
 |---|---|
 | **Recover** | The game starts and loads the marked copy.  After a crash, Lovelock first starts again |

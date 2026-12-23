@@ -4702,6 +4702,24 @@ def scenario_crash_recovery(args, verbose):
     c.need(not sessions(yes), f"sessions left {sessions(yes)}")
     c.need((yes.run_dir / "work" / "ui_recover.ppm").is_file(), "no picture")
 
+    # The page follows the look and is read aloud, before the start and after a crash.
+    def said(text):
+        return re.findall(r'^\[SPEECH\] (?:say|then) "(.*)"\r?$', text, re.M)
+    look = again("look", crash, SIMEARTH_UI_CONTRAST="high", SIMEARTH_UI_TEXT_SIZE="large",
+                 SIMEARTH_SPEECH="1", SIMEARTH_PREBOOT_SCRIPT="tick;snap:recover;"
+                 "key:TAB;key:TAB;key:ENTER")
+    common_boot_checks(c, look)
+
+    def shot(run, tag):
+        return (run.run_dir / "work" / f"ui_{tag}.ppm").read_bytes()
+    c.need(shot(look, "recover") != shot(yes, "recover"), "the look was ignored")
+    c.need("[SPEECH]" not in yes.text, "speech left output while off")
+    heard = said(look.text)
+    c.need(heard and heard[0].startswith("Recover your planet? Random World, ") and
+           "Autosave from" in heard[0] and "did not close normally" in heard[0],
+           f"said {heard[:2]}")
+    c.need(not service_results(look) and not sessions(look), "Not now did something")
+
     # A planet opened from outside or by Start with waits for the answer, and Recover
     # replaces it.
     for name, key, opt, want in (
@@ -4741,11 +4759,14 @@ def scenario_crash_recovery(args, verbose):
     c.need("[RECOVER]" not in r.text and len(sessions(r)) == 1, "off: not off")
 
     # 2. The same run asks after the crash window and starts Lovelock again.
-    here = play("here", [(75000, "crash:segv")], SIMEARTH_PREBOOT_SCRIPT="key:ENTER")
+    here = play("here", [(75000, "crash:segv")], SIMEARTH_SPEECH="1",
+                SIMEARTH_PREBOOT_SCRIPT="tick;key:ENTER")
     c.need(here.rc == 0, f"exit code {here.rc} after recovering")
     text = ended(here)
     c.need(text.count("booting recompiled SimEarth") == 2, "Lovelock was not started again")
     c.need(text.count("[RECOVER] page_open") == 1, "asked twice")
+    c.need(any("Recover your planet?" in s and "stopped because of an error" in s
+               for s in said(text)), f"not read after the crash: {said(text)[-4:]}")
     c.need(re.findall(r"\[SERVICE\] load '([^']*)' result=(\d+)", text)[1:] ==
            [(f"work/autosaves/{autosaves(here)[0].name}", "0")], "not loaded")
     c.need((here.run_dir / "work" / "crash_report.txt").is_file(), "no crash report")

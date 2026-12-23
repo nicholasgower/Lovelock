@@ -11,11 +11,14 @@
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/pla_file.c
  * host-test-sources: src/recomp/host/guest_state.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/save_txn.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #ifndef _WIN32
 #define _XOPEN_SOURCE 700
 #endif
 #include "save_fixture.h"
+#include "speaks.h"
+#include "layout_audit.h"
 #include "recomp/host/page_recover.h"
 #include "recomp/host/save_backup.h"
 #include "recomp/host/save_catalog.h"
@@ -323,10 +326,23 @@ static void test_page(void)
     open_page(640, 350);
     key(HOST_UI_KEY_ESCAPE);
     CHECK(g_page.choice == RECOVER_LATER && !host_pages_modal_open(&g_pages));
+
+    /* Tab goes from the copies through the buttons. */
+    static const int tab[] = { RECOVER_LOAD, RECOVER_LATER, RECOVER_LOAD, RECOVER_LATER };
+    for (int i = 0; i < 4; i++) {
+        open_page(640, 350);
+        key(HOST_UI_KEY_SPACE);                 /* not from the list */
+        CHECK(g_page.choice == -1);
+        for (int k = 0; k <= i % 2; k++)
+            key(i < 2 ? HOST_UI_KEY_TAB : HOST_UI_KEY_RIGHT);
+        key(i < 2 ? HOST_UI_KEY_ENTER : HOST_UI_KEY_SPACE);
+        CHECKF(g_page.choice == tab[i], "%d: chose %d", i, g_page.choice);
+    }
     open_page(640, 350);
-    key(HOST_UI_KEY_TAB);
-    key(HOST_UI_KEY_ENTER);
-    CHECK(g_page.choice == RECOVER_LATER);
+    key(HOST_UI_KEY_BACKTAB);
+    CHECK(g_page.focus == RECOVER_LATER);
+    key(HOST_UI_KEY_DOWN);
+    CHECK(g_page.focus == RECOVER_LIST && g_page.selected == 1);
 
     for (int i = 0; i < 5; i++) {
         open_page(size[i][0], size[i][1]);
@@ -362,6 +378,38 @@ static void test_page(void)
     CHECK(page_recover_open(&g_page, &g_r, &g_pages, NULL) == -1);      /* nothing */
 }
 
+/* One and many copies, each text, each focus: it fits, and the marked copy is read. */
+static void test_looks(void)
+{
+    static const char *const text[] = { "did not close normally", "because of an error",
+                                        "Slot 1, is missing or damaged" };
+    copies();
+    for (int many = 0; many < 2; many++) {
+        put_log(OLD_LOG, many ? HEAD "copy " A1 "\ncopy " B1 "\ncopy " A2 "\ncopy " A3 "\n"
+                              : HEAD "copy " A1 "\n");
+        CHECK(find() == (many ? 4 : 1));
+        for (int k = 0; k < 3; k++) {
+            char want[300];
+            g_r.here = k == 1;
+            g_r.saved_bad = k == 2;
+            snprintf(g_r.saved, sizeof g_r.saved, "%s", k == 2 ? "work/quick/slot_1.pla" : "");
+            open_page(640, 350);
+            layout_check(&g_pages, "recovery");
+            snprintf(want, sizeof want, "Recover your planet?|World %d|Autosave from 20|"
+                     "%s||Recover loads the marked copy", many ? 4 : 1, text[k]);
+            SPEAKS(&g_pages, HOST_PAGE_RECOVER, want);
+            key(HOST_UI_KEY_TAB);
+            layout_check(&g_pages, "recovery, button");
+            SPEAKS(&g_pages, HOST_PAGE_RECOVER, "Recover your planet?|Recover, button");
+            key(HOST_UI_KEY_TAB);
+            SPEAKS(&g_pages, HOST_PAGE_RECOVER, "Recover your planet?|Not now, button");
+            key(HOST_UI_KEY_END);
+            layout_check(&g_pages, "recovery, last copy");
+        }
+        save_recover_free(&g_r, 1);
+    }
+}
+
 int main(void)
 {
     host_mkdir("work");
@@ -373,6 +421,7 @@ int main(void)
     test_bad_copies();
     test_here();
     test_page();
+    test_looks();
     wipe();
     hw_surface_free(&g_surface);
     return ht_finish("save_recover");

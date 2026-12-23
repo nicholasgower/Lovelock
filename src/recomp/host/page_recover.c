@@ -64,6 +64,11 @@ static void layout(PageRecover *p, HwView v, Layout *lo)
     int hint_h = hw_text_wrap_count(host_text("recover.hint", RECOVER_HINT), lo->cols) * lh;
     int frame = 2 * pad_y + lh + body_h + hint_h + bh + 4 * gap;
     int rows = p->found->list.n, room = v.h - 2 * m - frame;
+    if (room < (rows > 1 ? 2 : 1) * row) {      /* the copies matter more */
+        frame -= hint_h + gap;
+        room += hint_h + gap;
+        hint_h = 0;
+    }
     int list_h = rows * row < room ? rows * row : room / row * row;
     if (list_h < row) list_h = room > 0 ? room : 0;
     int ph = frame + list_h, y = (v.h - ph) / 2;
@@ -76,9 +81,13 @@ static void layout(PageRecover *p, HwView v, Layout *lo)
     lo->body = (HwRect){ ix, y, iw, body_h };
     y += body_h + gap;
     hw_list_layout(&p->list, (HwRect){ ix, y, iw, list_h }, rows, row);
+    if (v.w != p->view.w || v.h != p->view.h) {
+        p->view = v;
+        hw_list_show(&p->list, p->selected);
+    }
     y += list_h + gap;
     lo->hint = (HwRect){ ix, y, iw, hint_h };
-    y += hint_h + gap;
+    if (hint_h) y += hint_h + gap;
     for (int a = 0, x = ix; a < RECOVER_AREAS; a++) {
         int w = (hw_text_cols(label(a)) + 3) * HW_FONT_W;
         lo->button[a] = (HwRect){ x, y, w, bh };
@@ -106,7 +115,7 @@ int page_recover_row_rect(PageRecover *p, HwView v, int row, HwRect *out)
 static void draw_row(PageRecover *p, HwCtx *c, const Layout *lo, int i, HwRect r)
 {
     const SaveArchiveItem *it = &p->found->list.items[i];
-    char a[200], b[200], clock[80], made[40] = "?", name[120];
+    char a[200], b[200], clock[80], made[40] = "?", name[200];
     time_t t = (time_t)it->time_utc;
     struct tm *lt = localtime(&t);
     int lh = (int)lo->font + 2, sel = i == p->selected, cols = (r.w - 8) / HW_FONT_W;
@@ -119,10 +128,18 @@ static void draw_row(PageRecover *p, HwCtx *c, const Layout *lo, int i, HwRect r
     else {
         if (it->origin[0]) save_file_label(it->origin, name, sizeof name);
         else snprintf(name, sizeof name, "%s.pla", it->group);
-        snprintf(b, sizeof b, host_text("recover.row_backup",
-                 "Backup of %s from %s"), name, made);
+        const char *form = host_text("recover.row_backup", "%s, backup %s");
+        snprintf(b, sizeof b, form, "", made);
+        int room = cols - hw_text_cols(b);          /* the date matters more */
+        if (hw_text_cols(name) > room && room > 3) {
+            const char *end = name;
+            for (int k = 3; k < room; k++) (void)hw_utf8_next(&end);
+            snprintf(name + (end - name), sizeof name - (size_t)(end - name), "...");
+        }
+        snprintf(b, sizeof b, form, name, made);
     }
-    hw_list_draw_row(c, r, sel ? HW_SELECTED : 0);
+    hw_list_draw_row(c, r, !sel ? 0 : HW_SELECTED |
+                     (p->focus == RECOVER_LIST ? 0 : HW_INACTIVE));
     hw_text(c, r.x + 4, r.y + 2, lo->font, a, cols,
             hw_color(c, sel ? HW_COL_TEXT_SELECTED : HW_COL_TEXT));
     hw_text(c, r.x + 4, r.y + 2 + lh, lo->font, b, cols,
@@ -147,8 +164,9 @@ static void page_render(void *user, HwCtx *c)
         if (hw_list_row(&p->list, i, &r)) draw_row(p, c, &lo, i, r);
     hw_clip_pop(c);
     hw_list_draw_scrollbar(c, &p->list);
-    hw_text_box(c, lo.hint, lo.font, host_text("recover.hint", RECOVER_HINT), 2,
-                hw_color(c, HW_COL_TEXT_MUTED));
+    if (lo.hint.h)
+        hw_text_box(c, lo.hint, lo.font, host_text("recover.hint", RECOVER_HINT), 2,
+                    hw_color(c, HW_COL_TEXT_MUTED));
     for (int a = 0; a < RECOVER_AREAS; a++)
         hw_button(c, lo.button[a], label(a), (p->focus == a ? HW_FOCUSED : 0) |
                                              (p->hover == a ? HW_HOVERED : 0));
@@ -159,7 +177,7 @@ static void page_render(void *user, HwCtx *c)
 static int choose(PageRecover *p, int a)
 {
     char line[400];
-    p->focus = p->choice = a;
+    p->choice = a;
     snprintf(line, sizeof line, "[RECOVER] chose %s '%s'",
              a == RECOVER_LOAD ? "recover" : "later",
              a == RECOVER_LOAD ? p->found->list.items[p->selected].name : "");
@@ -175,16 +193,23 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView v)
     layout(p, v, &lo);
     switch (key) {
     case HOST_UI_KEY_TAB: case HOST_UI_KEY_BACKTAB:
+        p->focus = (p->focus + (key == HOST_UI_KEY_TAB ? 1 : RECOVER_AREAS)) %
+                   (RECOVER_AREAS + 1);
+        return HOST_UI_EVENT_HANDLED;
     case HOST_UI_KEY_LEFT: case HOST_UI_KEY_RIGHT:
         p->focus = p->focus == RECOVER_LOAD ? RECOVER_LATER : RECOVER_LOAD;
         return HOST_UI_EVENT_HANDLED;
-    case HOST_UI_KEY_ENTER: case HOST_UI_KEY_SPACE:
-        return choose(p, p->focus);
+    case HOST_UI_KEY_SPACE:
+        if (p->focus == RECOVER_LIST) return HOST_UI_EVENT_HANDLED;     /* takes an Enter */
+        /* fall through */
+    case HOST_UI_KEY_ENTER:
+        return choose(p, p->focus == RECOVER_LATER ? RECOVER_LATER : RECOVER_LOAD);
     case HOST_UI_KEY_ESCAPE:
         return choose(p, RECOVER_LATER);
     default:
         if (!hw_list_key(&p->list, &p->selected, key)) return HOST_UI_EVENT_IGNORED;
         hw_list_show(&p->list, p->selected);
+        p->focus = RECOVER_LIST;
         return HOST_UI_EVENT_HANDLED;
     }
 }
@@ -201,7 +226,10 @@ static int page_mouse(void *user, const HwMouse *m, HwView v)
     if (m->type == HW_MOUSE_DOWN && m->button == 0) {
         int row = hw_list_hit(&p->list, m->x, m->y);
         if (p->hover >= 0) return choose(p, p->hover);
-        if (row >= 0) p->selected = row;
+        if (row >= 0) {
+            p->selected = row;
+            p->focus = RECOVER_LIST;
+        }
     }
     return HOST_UI_EVENT_HANDLED;
 }
@@ -220,6 +248,7 @@ int page_recover_open(PageRecover *p, const SaveRecover *found, HostPages *pages
     p->pages = pages;
     p->log = log;
     p->hover = p->choice = -1;
+    p->focus = RECOVER_LIST;
     if (found->list.n < 1 || host_pages_register(pages, &g_def, p) != 0) return -1;
     snprintf(line, sizeof line, "[RECOVER] page_open copies=%d", found->list.n);
     if (log) log(NULL, line);

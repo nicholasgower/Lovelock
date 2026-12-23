@@ -11,7 +11,11 @@
 
 #define HOST_PAGE_RECOVER "recover"
 
-typedef enum RecoverArea { RECOVER_LOAD, RECOVER_LATER, RECOVER_AREAS } RecoverArea;
+typedef enum RecoverArea {
+    RECOVER_LOAD, RECOVER_LATER,
+    RECOVER_AREAS,              /* the buttons end here */
+    RECOVER_LIST = RECOVER_AREAS    /* the copies; Enter recovers */
+} RecoverArea;
 
 typedef struct PageRecover {
     const SaveRecover *found;
@@ -19,8 +23,9 @@ typedef struct PageRecover {
     void (*log)(void *user, const char *line);
     HwList list;
     int selected;               /* in found->list */
+    HwView view;                /* last laid out */
     int focus, hover;           /* RecoverArea; hover -1 = none */
-    int choice;                 /* -1 = none yet, else RecoverArea */
+    int choice;                 /* -1 = none yet, else one of the buttons */
 } PageRecover;
 
 /* Register and open the page.  found stays the caller's.  Returns 0, or -1. */

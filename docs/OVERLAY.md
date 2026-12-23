@@ -754,14 +754,14 @@ every C test it finds:
 | `tools/host_tests/extension_packs_test.c` | 14,941 | the sample pack; damaged, hostile and incompatible packs; links and limits; turning on and off; the page |
 | `tools/host_tests/guide_test.c` | 31,858 | the guide: saved progress, the game's windows, what ticks off each step, the panel at 6 sizes, the page by keyboard and mouse |
 | `tools/host_tests/save_catalog_test.c` | 92 | saved planets: listing, damaged files, previews equal to the map viewer; copy, rename, remove, trash; the game folder stays unchanged ([SAVE_MANAGER.md](SAVE_MANAGER.md)) |
-| `tools/host_tests/page_saves_test.c` | 48,435 | the Saved planets page by keyboard and mouse at 6 client sizes, list and grid |
+| `tools/host_tests/page_saves_test.c` | 66,843 | the Saved planets page by keyboard and mouse at 6 client sizes, list and grid |
 | `tools/host_tests/open_files_test.c` | 11,949 | recent planets and their page, open requests, `--open`, handing a file to another process, the desktop association against made-up targets |
 | `tools/host_tests/assist_test.c` | 3,256 | the [assists](ASSISTS.md) and their page by keyboard and mouse at 5 client sizes |
 | `tools/host_tests/mapview_test.c` | 1,561,838 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
 | `tools/host_tests/host_actions_test.c` | 895 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_hub_test.c` | 33,607 | the menu: entries, keys, mouse at 3 sizes, commands sent, refused and withdrawn, pause, messages, redraws |
 | `tools/host_tests/page_shortcuts_test.c` | 12,217 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
-| `tools/host_tests/save_recover_test.c` | 196 | recovery after a crash: the session log and its lock, which copies count, damaged and missing ones, the page at 5 client sizes ([RECOVERY.md](RECOVERY.md)) |
+| `tools/host_tests/save_recover_test.c` | 15,214 | recovery after a crash: the session log and its lock, which copies count, damaged and missing ones, the page at 5 client sizes, in every look and read aloud ([RECOVERY.md](RECOVERY.md)) |
 | `tools/host_tests/device_volumes_test.c` | 265 | the volume of each output device as one prefs line: names with special characters, SDL's numbers, damage, a full line |
 | `tools/host_tests/page_audio_test.c` | 12,781 | the Output device page by keyboard and mouse at 3 client sizes; missing, returning and many devices; the selection after a refresh; a locked setting |
 | `tools/host_tests/page_reference_test.c` | grows with the topics | the reference: every topic's id, source, length and characters, live shortcut names, search, scrolling, levels of Esc, mouse, 8 client sizes |
