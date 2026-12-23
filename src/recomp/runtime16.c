@@ -1339,9 +1339,7 @@ unsigned long sim_int_calls(int vec) { return g_int_calls[vec & 0xFF]; }
 
 void sim_runtime_set_game_dir(const char *dir)
 {
-    /* From argv, the environment or the settings, so in the system code page. */
-    if (dir && !host_path_from_native(dir, g_game_dir, sizeof g_game_dir))
-        snprintf(g_game_dir, sizeof g_game_dir, "%s", dir);
+    if (dir) snprintf(g_game_dir, sizeof g_game_dir, "%s", dir);
 }
 
 const char *sim_runtime_game_dir(void)
@@ -1358,6 +1356,16 @@ static void read_dos_string(CPU *cpu, uint16_t seg, uint16_t off, char *out, int
     int i = 0;
     for (; i < n - 1 && cpu->mem[a + i]; i++) out[i] = (char)cpu->mem[a + i];
     out[i] = 0;
+}
+
+/* Guest names are bytes in the system code page, as the DOS file list gives them.
+ * Convert before looking for separators: a byte of a two-byte character can look
+ * like one, and two such bytes can look like UTF-8. */
+#define GUEST_PATH_UTF8 1600        /* 511 bytes, each at most three in UTF-8 */
+
+static void guest_path_utf8(const char *name, char *out, size_t n)
+{
+    if (!host_path_from_native(name, out, n)) snprintf(out, n, "%s", name);
 }
 
 static const char *strip_dos_path(const char *name)
@@ -1443,8 +1451,8 @@ static int parent_dir_exists(const char *path)
  *     says explicitly that fallback resources are in use.  Default behavior
  *     (option off) is unchanged. */
 #define SUBST_TILE_LEN 0x4000
-static char g_subst_dir[600];
-static char g_subst_path[3][2][700];
+static char g_subst_dir[1024];     /* UTF-8, like the paths in it */
+static char g_subst_path[3][2][1100];
 static int g_subst_ready;
 static int g_subst_init_done;
 static int g_subst_logged[3][2];
@@ -1576,7 +1584,7 @@ static int subst_write_file(const char *path, const unsigned char *data, long le
     int ok = (len >= 0 && (len == 0 ||
               fwrite(data, 1, (size_t)len, f) == (size_t)len)) &&
              fclose(f) == 0;
-    if (!ok) remove(path);
+    if (!ok) (void)host_remove(path);
     return ok;
 }
 
@@ -1735,10 +1743,11 @@ static void subst_cleanup_files(void)
 {
     for (int p = 0; p < 3; p++)
         for (int e = 0; e < 2; e++)
-            if (g_subst_path[p][e][0]) remove(g_subst_path[p][e]);
+            if (g_subst_path[p][e][0]) (void)host_remove(g_subst_path[p][e]);
     if (g_subst_dir[0]) {
 #ifdef _WIN32
-        _rmdir(g_subst_dir);
+        wchar_t w[HOST_PATH_MAX];
+        if (host_path_wide(g_subst_dir, w, HOST_PATH_MAX)) RemoveDirectoryW(w);
 #else
         rmdir(g_subst_dir);
 #endif
@@ -1770,13 +1779,15 @@ static void sim_substitute_resources_init(void)
         return;
     }
 #ifdef _WIN32
-    char tmp[MAX_PATH];
-    DWORD tn = GetTempPathA((DWORD)sizeof tmp, tmp);
-    if (tn == 0 || tn >= sizeof tmp) snprintf(tmp, sizeof tmp, ".");
+    wchar_t wtmp[MAX_PATH + 1];
+    char tmp[MAX_PATH * 3];
+    DWORD tn = GetTempPathW(MAX_PATH + 1, wtmp);
+    if (tn == 0 || tn > MAX_PATH || !host_text_utf8(wtmp, tmp, sizeof tmp))
+        snprintf(tmp, sizeof tmp, ".");
     snprintf(g_subst_dir, sizeof g_subst_dir,
              "%s/Lovelock_subst_%lu_%lu", tmp,
              (unsigned long)GetCurrentProcessId(), (unsigned long)time(NULL));
-    if (!CreateDirectoryA(g_subst_dir, NULL)) g_subst_dir[0] = 0;
+    if (!host_mkdir(g_subst_dir)) g_subst_dir[0] = 0;
 #else
     const char *tmp = getenv("TMPDIR");
     if (!tmp || !*tmp) tmp = "/tmp";
@@ -1859,12 +1870,10 @@ static void cwd_write_candidates(const char *name, char *primary,
                                  size_t primary_n, char *fallback,
                                  size_t fallback_n)
 {
-    char norm[512];
-    size_t j = 0;
-    for (size_t i = 0; name[i] && i < sizeof norm - 1; i++)
-        norm[j++] = (name[i] == '\\') ? '/' : name[i];
-    norm[j] = 0;
-    const char *base = strip_dos_path(name);
+    char norm[GUEST_PATH_UTF8];
+    guest_path_utf8(name, norm, sizeof norm);
+    for (char *q = norm; *q; q++) if (*q == '\\') *q = '/';
+    const char *base = strip_dos_path(norm);
     snprintf(fallback, fallback_n, "%s", base);
     primary[0] = 0;
     int has_drive = norm[0] && norm[1] == ':';
@@ -1916,7 +1925,7 @@ static void maybe_backup_pla_before_open(const char *name, int is_create)
             return;
         }
     }
-    char primary[600], fallback[600];
+    char primary[GUEST_PATH_UTF8], fallback[GUEST_PATH_UTF8];
     cwd_write_candidates(name, primary, sizeof primary,
                          fallback, sizeof fallback);
     const char *target = NULL;
@@ -2066,12 +2075,10 @@ static FILE *open_config_with_sound_override(const char *name, const char *base,
 
 static FILE *open_game_file(const char *name, const char *mode)
 {
-    char norm[512];
-    size_t j = 0;
-    for (size_t i = 0; name[i] && i < sizeof norm - 1; i++)
-        norm[j++] = (name[i] == '\\') ? '/' : name[i];
-    norm[j] = 0;
-    const char *base = strip_dos_path(name);
+    char norm[GUEST_PATH_UTF8];
+    guest_path_utf8(name, norm, sizeof norm);
+    for (char *q = norm; *q; q++) if (*q == '\\') *q = '/';
+    const char *base = strip_dos_path(norm);
     int writable = (strchr(mode, 'w') != NULL || strchr(mode, 'a') != NULL ||
                     strchr(mode, '+') != NULL);
     {
@@ -2200,7 +2207,7 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
         *out = save_txn_begin(mapped, 1, backup_if_enabled);
     } else {
         if (!has_pla_extension(name)) return 0;
-        char primary[600], fallback[600];
+        char primary[GUEST_PATH_UTF8], fallback[GUEST_PATH_UTF8];
         cwd_write_candidates(name, primary, sizeof primary,
                              fallback, sizeof fallback);
         char err[200];
@@ -2674,8 +2681,18 @@ static void dos_find_add_name(const char *name, unsigned long size)
     if (save_txn_is_temp_name(name)) return;
     char up[64];
     int i = 0;
-    for (; name[i] && i < (int)sizeof up - 1; i++)
+    for (; name[i] && i < (int)sizeof up - 1; i++) {
+#ifdef _WIN32
+        /* The second byte of a character can look like a lowercase letter. */
+        if (IsDBCSLeadByte((BYTE)name[i]) && name[i + 1] && i + 2 < (int)sizeof up) {
+            up[i] = name[i];
+            i++;
+            up[i] = name[i];
+            continue;
+        }
+#endif
         up[i] = (char)toupper((unsigned char)name[i]);
+    }
     up[i] = 0;
     strncpy(g_find_names[g_find_count], up, sizeof g_find_names[0] - 1);
     g_find_names[g_find_count][sizeof g_find_names[0] - 1] = 0;
@@ -3048,9 +3065,11 @@ static void dos_int21_impl(CPU *cpu)
                                                removed ? 1 : 0, 0);
                 break;
             }
-            const char *base = strip_dos_path(name);
+            char utf8[GUEST_PATH_UTF8];
+            guest_path_utf8(name, utf8, sizeof utf8);
+            const char *base = strip_dos_path(utf8);
             /* only touch the cwd copy; never delete from the game dir */
-            int removed = (*base != 0 && remove(base) == 0);
+            int removed = *base != 0 && host_remove(base);
             trace_recent("delete");
             trace_log("[DOS] delete '%s' (cwd '%s') -> %s\n", name, base,
                       removed ? "ok" : "fail");

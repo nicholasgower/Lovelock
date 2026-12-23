@@ -610,6 +610,21 @@ class Suite:
         def missing_win(case):
             self.prepare_game(case, cfg="bytes", cfg_bytes=STD_CFG,
                               skip=("SIMEARTH.WIN",))
+        # A folder name whose bytes in the system code page are also valid UTF-8,
+        # as one Chinese character is on a Chinese system.
+        if os.name == "nt":
+            odd = b"\xcd\xa8".decode("mbcs")
+
+            def odd_folder(case):
+                shutil.copytree(self.prepare_game(case), case / odd)
+
+            self.resource_boot_ok(
+                "code_page_folder", odd_folder,
+                lambda case: ["--game-dir", str(case / odd)])
+            self.resource_boot_ok(
+                "code_page_exe", odd_folder,
+                lambda case: ["--game-dir", str(case / "game"),
+                              "--exe", str(case / odd / "SIMEARTH.EXE")])
         self.resource_boot_ok("missing_SIMEARTH.WIN", missing_win)
 
         def trunc_win(case):
