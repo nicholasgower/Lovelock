@@ -1161,7 +1161,6 @@ static void wiiu_pointer_stick_axis(int axis, Sint16 value)
 #endif /* __WIIU__ */
 #elif defined(_WIN32)
 static HWND g_ui_hwnd;
-static int g_ui_closed;
 static int g_ui_file_dialog_modal;
 static uint8_t g_ui_bgr[UI_FB_MAX_PIXELS * 3];
 static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -4010,6 +4009,10 @@ static void sdl_key_down(const SDL_KeyboardEvent *ev)
     SDL_Keycode sym = ev->keysym.sym;
     Uint8 mod = ev->keysym.mod;
     unsigned hmods = sdl_host_ui_mods(ev->keysym.mod);
+    /* SDL or the window manager closes the window.  The game would take it for
+     * F4 and open a menu. */
+    if (sym == SDLK_F4 && (ev->keysym.mod & KMOD_ALT) &&
+        !(ev->keysym.mod & KMOD_CTRL)) return;
     if (ui_host_key_down(sdl_host_ui_key(sym, sc, hmods),
                          sdl_binding(&ev->keysym), ev->repeat))
         return;
@@ -4715,6 +4718,12 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             int repeat = (lp & (1 << 30)) != 0;
             int is_alt = wp == VK_MENU || wp == VK_LMENU || wp == VK_RMENU;
             unsigned hmods = win32_host_ui_mods();
+            /* Alt+F4, as DefWindowProc does it.  The game has no use for it,
+             * but would take it for F4 and open a menu. */
+            if (msg == WM_SYSKEYDOWN && wp == VK_F4 && (lp & (1L << 29))) {
+                if (!repeat) ui_wndproc(hwnd, WM_CLOSE, 0, 0);
+                return 0;
+            }
             if (ui_host_key_down(win32_host_ui_key(wp, hmods),
                                  win32_binding(wp, lp), repeat))
                 return 0;
@@ -4888,7 +4897,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         case WM_CLOSE:
-            g_ui_closed = 1;
+            g_leave_request = SAVE_UI_CLOSE;        /* at the next poll */
             return 0;
         case WM_DESTROY:
             win32_free_overlay();
@@ -5319,10 +5328,6 @@ void platform_ui_poll(CPU *cpu)
     if (ui_check_host_restart() || g_restart_pending) {
         sim_terminate(0);
         return;
-    }
-    if (g_ui_closed) {
-        g_ui_closed = 0;
-        g_leave_request = SAVE_UI_CLOSE;        /* at the next poll */
     }
     if (g_ui_screenshot_req) {
         enum UiShotAction action = g_ui_screenshot_req;

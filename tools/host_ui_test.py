@@ -689,6 +689,19 @@ class BootSuite:
                 fails.append(f"guest keys {got}, expected {want}")
             return r, fails
 
+        # Alt+F4 is not for the game.  Windows leaves closing to the program; SDL
+        # does it before it reports the key.
+        r = self.run("alt_f4", g, prefs_body="# c\n", env_extra=env, seconds=4,
+                     ui_script="2500:press:Alt+F4")
+        closes = b"SDL2" not in self.exe.read_bytes()
+        fails = []
+        if ("[HOST] leaving: close" in r["text"], r["rc"]) != (
+                (True, 0) if closes else (False, 3)):
+            fails.append(f"exit {r['rc']}, closes: {closes}")
+        if "+3E" in guest_keys(r["text"]):
+            fails.append("the game saw F4")
+        self.check("alt_f4", fails)
+
         # Scan codes: 1D Ctrl, 1E A, 2D X, 2E C, 2F V, 38 Alt, 14 T, 2A Shift.
         r, fails = run("clipboard_edit", [
             "press:F9", *["press:TAB"] * 4, "press:ENTER",
