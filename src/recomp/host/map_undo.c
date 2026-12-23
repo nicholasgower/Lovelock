@@ -3,6 +3,7 @@
 #include "map_undo.h"
 
 #include "../runtime16.h"
+#include "assist.h"
 #include "guest_command.h"
 #include "host_text.h"
 
@@ -327,8 +328,9 @@ static int apply(void *user, CPU *cpu)
     }
     Edit *e = &g.edit[i];
     int32_t used = rd32(cpu, A_ENERGY), budget = rd32(cpu, A_BUDGET);
+    int free_energy = assist_get(ASSIST_ENERGY);
     /* The game's own test, omega_energy_spend. */
-    if (redo && e->refunded && budget >= used && budget < used + e->cost) {
+    if (!free_energy && redo && e->refunded && budget >= used && budget < used + e->cost) {
         say(host_text("undo.energy", "Not enough energy to redo"));
         return 1;
     }
@@ -360,7 +362,9 @@ static int apply(void *user, CPU *cpu)
         memcpy(cpu->mem + A_PRNG, redo ? e->prng_after : e->prng_before, PRNG_SIZE);
     if (redo ? e->refunded : done == e->n) {
         used += redo ? e->cost : -e->cost;
-        wr32(cpu, A_ENERGY, used < 0 ? 0 : used);   /* some came back by itself */
+        /* Some came back by itself.  The assist gives everything back, but only
+         * where the game charges for something, which is not here. */
+        wr32(cpu, A_ENERGY, used < 0 || free_energy ? 0 : used);
         e->refunded = !redo;
     }
     cpu->mem[A_UNSAVED] = 1;

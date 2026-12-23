@@ -356,10 +356,15 @@ opens these libraries when it starts:
 
 | Library | Needed for |
 |---|---|
-| `libX11.so.6`, `libXext.so.6` | A window.  On Wayland this goes through XWayland. |
+| `libX11.so.6`, `libXext.so.6` | A window on X11, or on Wayland through XWayland.  SDL2 tries this first. |
 | `libXcursor`, `libXi`, `libXfixes`, `libXrandr`, `libXss` | Optional extras |
+| `libwayland-client` (1.18 or newer), `libwayland-egl`, `libwayland-cursor`, `libxkbcommon`, `libEGL`, `libGLESv2` | A native Wayland window: without XWayland, or with `SDL_VIDEODRIVER=wayland` |
+| `libdecor-0` and one of its plugins | The title bar of a native window on desktops that leave it to the program, such as GNOME |
 | `libpulse.so.0` | Sound with PulseAudio or PipeWire |
 | `libasound.so.2` | Sound with ALSA, if there is no PulseAudio |
+
+SDL2 can draw in a Wayland window only through OpenGL ES.  On X11 the programs keep
+drawing without the graphics driver (`src/recomp/platform/sdl_video_start.h`).
 
 Do not go back to `x86_64-linux-musl`.  A static musl program cannot open
 libraries at run time, so v0.6.0 and earlier packages had neither a window nor
@@ -367,8 +372,11 @@ sound.  Distributions without glibc (Alpine) and without the usual loader path
 (NixOS) cannot run the package; its bundled Python never ran there either.
 
 `scripts/build_sdl_linux.py` builds the SDL2 bundle in
-`work/release_tools/sdl-linux` from the pinned SDL2 source and pinned Debian 10
-header packages, on Windows or Linux.  It needs CMake and Ninja.
+`work/release_tools/sdl-linux` from the pinned SDL2 source and pinned Debian
+header packages, on Windows or Linux.  It also builds `wayland-scanner`, which turns
+SDL's protocol files into C.  Keep the Wayland headers at 1.18: code made with 1.20 or
+later does not load on older systems.  The licences of the protocols and headers are
+collected in `licenses/Wayland-LICENSES.txt` of the package.  It needs CMake and Ninja.
 `package_builder.py` runs it when the bundle is missing or was built from other
 inputs.  It stops if SDL2 is configured without one of the libraries above, or
 with the `offscreen` driver, which makes a program without a display run on unseen.
@@ -383,6 +391,10 @@ sound servers:
 python3 tools/linux_package_test.py --stage <unpacked tarball>
 python3 tools/linux_package_test.py --appimage <file.AppImage>
 ```
+
+`--wayland` also opens both programs natively in Weston.  For input, scaling and
+monitors in a native window there is `tools/linux_wayland_test.py`, which needs the
+game ([TESTING.md](TESTING.md#native-wayland-without-a-desktop)).
 
 Verification for the bootstrap is `tools/builder_test.py --stage
 <staged release> --game-dir <SimEarth dir>`; it creates an all-lowercase dump,

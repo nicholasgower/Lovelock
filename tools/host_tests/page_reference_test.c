@@ -106,7 +106,7 @@ static void test_content(void)
         }
     }
     for (int c = 0; c < HOST_REF_CATEGORIES; c++) {
-        CHECKF(seen[c], "category %d is empty", c);
+        CHECKF(seen[c] || c == HOST_REF_PACKS, "category %d is empty", c);
         CHECK(host_reference_category((HostReferenceCategory)c)[0]);
     }
     CHECK(host_reference_missing_action() == NULL);

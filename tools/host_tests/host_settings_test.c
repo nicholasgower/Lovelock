@@ -69,7 +69,8 @@ static void test_table(void)
                (text || i != -99), "%s: default parses", s->key);
         int hidden = (s->flags & HOST_SET_HIDDEN) != 0;
         CHECKF(hidden == (id == HOST_UI_SET_WINDOW_STATE || id == HOST_UI_SET_DEVICE_VOLUMES ||
-                          id == HOST_UI_SET_GUIDE_SEEN), "%s: hidden", s->key);
+                          id == HOST_UI_SET_GUIDE_SEEN || id == HOST_UI_SET_EXTENSIONS),
+               "%s: hidden", s->key);
         CHECKF(!s->safe || host_setting_parse(s, s->safe, &i) == 0,
                "%s: safe value parses", s->key);
         CHECKF(hidden ? !s->cli_value && !s->cli_on && !s->cli_off && !s->env :

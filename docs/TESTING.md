@@ -106,7 +106,7 @@ Latest results:
 | Atomic saves (`tools/save_atomic_test.py`) | 8 game-free C/Python validator parity cases (`--selftest-only`), then 9 lifted-writer cases: successful overwrite, short write, disk full, failed rename, new save on a full disk, host-dialog destination, kill mid-write, temp cleanup on the next start, and game dir unchanged |
 | Architecture fixture (`tools/arch_fixture_test.py`, issue #72) | 11 game-free digests of CPU helpers, video, PNG and audio match the recorded x64 values with GCC, MSVC and on ARM64 |
 | ARM64 emulation (`tools/arm64_emu_test.py`, issue #72) | Needs Zig and QEMU ([ARM64.md](ARM64.md)): smoke test and two playtests on ARM64 Linux, and two whole Mars games whose saves and final frames are byte-identical to x64 |
-| Linux package (`tools/linux_package_test.py`) | Linux only, game-free: the release tarball or AppImage opens a real X11 setup window, builds a stand-in game with its bundled tools, shows the right picture and plays a tone through PulseAudio; also ALSA, no display, no sound server, and the oldest glibc.  Runs in CI job `linux-package`, and on Ubuntu 18.04 there ([RELEASE.md](RELEASE.md#linux-programs-glibc-and-sdl2)) |
+| Linux package (`tools/linux_package_test.py`) | Linux only, game-free: the release tarball or AppImage opens a real X11 setup window, builds a stand-in game with its bundled tools, shows the right picture and plays a tone through PulseAudio; also native Wayland windows in Weston (`--wayland`), ALSA, no display, no sound server, and the oldest glibc.  Runs in CI job `linux-package`, and on Ubuntu 18.04 there ([RELEASE.md](RELEASE.md#linux-programs-glibc-and-sdl2)) |
 | macOS app (`tools/macos_app_test.py`, issue #71) | Mac only, game-free: bundle contents, icon, linked libraries, `--version`/`--help`, start without game files from a folder and from `/`, and 24 save/open panel checks.  `--stub --modal` runs in CI job `macos` ([MACOS.md](MACOS.md)) |
 | Host file dialog adapter (`tools/file_dialog_test.py`) | 14 cases pass headlessly with `SIMEARTH_FILE_DIALOG_SCRIPT` fake provider (no visible dialogs): Save Planet to chosen path outside cwd, Save As to a name no single code page holds, Load from chosen path (copy protection + resume), Save/Load Cancel, overwrite with mapped backup, backups disabled, `SIMEARTH_BACKUP_DIR` override, invalid save destination, missing load file, `guest` fallback picker, game-dir refusal (directly and through a folder link), and isolated/original game dirs unchanged. Native dialog appearance is manual-only (see `docs/QOL.md` checklist) |
 | Host options (`tools/host_options_test.py`) | 67/67 headless CLI/prefs/env/keymap/screenshot-format/mouse-wheel cases; before the PNG change, 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
@@ -185,8 +185,29 @@ python3 tools/playtest.py --exe "$PWD/build/linux/Lovelock" --game-dir "$GAME" -
 
 `SIMEARTH_UI_DPI` and `SIMEARTH_UI_MONITORS` simulate scaling as on Windows, where
 window sizes are pixels.  SDL's dummy driver cannot draw more pixels than the window
-has units, so points (macOS, Wayland) are covered only by `host_dpi_test.c` and
-`window_size_test.c`.
+has units, so points (macOS, Wayland) are covered by `host_dpi_test.c`,
+`window_size_test.c` and the test below.
+
+### Native Wayland without a desktop
+
+`tools/linux_wayland_test.py` opens the real game in a native Wayland window.  Sway and
+Weston draw into a private Xvfb, and xdotool gives them a pointer and a keyboard, so the
+input takes the real way through the compositor.  Use the program that the Linux package
+built, because it has the SDL2 players get:
+
+```bash
+sudo apt install xvfb xdotool x11-utils x11-apps sway grim zenity weston libdecor-0-plugin-1-cairo
+python3 tools/linux_wayland_test.py --exe "$DATA/build/Lovelock" --game-dir "$GAME"
+```
+
+It checks picture and clicks at 100, 125, 150 and 200%, resizing, F11, two monitors with
+different scaling, focus, zenity's file window, closing, and libdecor's title bar.  In
+WSL, first run `sudo umount /tmp/.X11-unix`: WSLg's folder is read-only, and Xvfb needs
+to write there.
+
+It cannot show what depends on a real desktop: GNOME's and KDE's own rules for windows,
+a graphics driver, tearing and smoothness, touchpads, input methods, portals, icons, and
+dragging a window between monitors by hand.  `docs/QOL.md` has a list to try.
 
 ## Script holds
 

@@ -18,6 +18,7 @@ static struct {
     int row;                    /* selected row, -1 when nothing was found */
     int reading;                /* the text has the keyboard, not the list */
     int hover_button;
+    unsigned revision;          /* of the topics that rows[] holds */
     HwList list;
     HwScroll text;
     HwView view;                /* last laid out */
@@ -44,6 +45,7 @@ static void refresh(void)
     int hits[HOST_REFERENCE_MAX], keep = topic(), row = -1;
     int all = g.query[strspn(g.query, " ")] == '\0';
     g.found = host_reference_search(g.query, hits, HOST_REFERENCE_MAX);
+    g.revision = host_reference_revision();
     g.row_n = 0;
     for (int i = 0; i < g.found; i++) {
         int c = (int)host_reference_entry(hits[i])->category;
@@ -80,6 +82,7 @@ static void layout(HwView v, Layout *lo)
     int compact = v.w < 380 || v.h < 240;
     int both = !compact && v.w >= 560;
     int margin = compact ? 4 : 10, pad = compact ? 6 : 8;
+    if (g.revision != host_reference_revision()) refresh();
     memset(lo, 0, sizeof *lo);
     lo->font = compact ? HW_FONT_8 : HW_FONT_14;
     lo->gap = compact ? 2 : 3;

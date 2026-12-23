@@ -20,7 +20,7 @@ static const HostReferenceEntry g_entries[] = {
     { "menu", HOST_REF_LOVELOCK, "The Lovelock menu",
       "This menu brings together what Lovelock adds and what you often need: "
       "pause, save, load, your saved and recent planets, settings, this reference, the map "
-      "viewer, the dashboard, the event log, the guide for a first planet, restart and quit.  Saving uses the game's own commands.  "
+      "viewer, the dashboard, the event log, the guide for a first planet, extension packs, restart and quit.  Saving uses the game's own commands.  "
       "Restart and Quit ask first if you would lose unsaved progress.\n\n"
       "Esc goes back one step, and the shortcut closes everything.  "
       "Ctrl+Shift+F9 always works too, even if you change the shortcut.\n\n"
@@ -70,6 +70,17 @@ static const HostReferenceEntry g_entries[] = {
       "game.  Choose the file in the settings ({settings}), on the Input tab.  "
       "Lovelock's own shortcuts are changed separately.",
       "keyboard layout input keys", NULL, "docs/QOL.md, Optional remap file" },
+    { "packs", HOST_REF_LOVELOCK, "Extension packs",
+      "A pack is a folder with extras made by other players: topics for this "
+      "reference, a set of shortcuts, or picture settings.  A pack cannot change the "
+      "game's rules or your saves.\n\n"
+      "Choose Extension packs in the Lovelock menu ({overlay}).  Every pack is off "
+      "until you turn it on, and also after its files have changed.  Its topics are "
+      "then at the end of this list.  Its shortcuts and picture are used only when "
+      "you choose the button for it, and are then yours: they stay when you turn the "
+      "pack off.",
+      "extensions addons mods share profile preset", NULL,
+      "docs/EXTENSION_PACKS.md; extension_packs.c" },
     { "enhancements", HOST_REF_LOVELOCK, "Enhancements",
       "Enhancements are optional extras.  They are all off until you name them "
       "in the settings ({settings}).  For example, mute-focus silences the game "
@@ -548,6 +559,14 @@ static const HostReferenceEntry g_entries[] = {
       "moment while you play.",
       "notification notice message history news alert war toast", NULL,
       "docs/EVENT_LOG.md" },
+    { "assists", HOST_REF_PLAYING, "Assists",
+      "Assists make the planet you are playing easier.  Open the Lovelock menu "
+      "({overlay}) and choose Assists.  Have fewer random disasters or none, or "
+      "get back at once the energy you spend.\n\n"
+      "The menu and the window title show when an assist is on.  Assists end when "
+      "you start or load a planet or close Lovelock, and are never saved.",
+      "assist sandbox easy easier cheat relax disasters energy unlimited help",
+      NULL, "docs/ASSISTS.md" },
     { "messages", HOST_REF_PLAYING, "Messages",
       "The game stops to tell you about important changes.  Press Enter to "
       "continue.  Messages in the Options menu turns them on or off.",
@@ -665,19 +684,34 @@ static const HostReferenceEntry g_entries[] = {
 };
 
 enum { ENTRIES = sizeof g_entries / sizeof g_entries[0] };
-typedef char entries_fit[ENTRIES <= HOST_REFERENCE_MAX ? 1 : -1];
+typedef char entries_fit[ENTRIES <= HOST_REFERENCE_OWN_MAX ? 1 : -1];
 
-int host_reference_count(void) { return ENTRIES; }
+static const HostReferenceEntry *g_extra;
+static int g_extra_n;
+static unsigned g_revision;
+
+void host_reference_set_extra(const HostReferenceEntry *list, int n)
+{
+    g_extra = list;
+    g_extra_n = !list || n < 0 ? 0 :
+                n > HOST_REFERENCE_EXTRA_MAX ? HOST_REFERENCE_EXTRA_MAX : n;
+    g_revision++;
+}
+
+unsigned host_reference_revision(void) { return g_revision; }
+
+int host_reference_count(void) { return ENTRIES + g_extra_n; }
 
 const HostReferenceEntry *host_reference_entry(int index)
 {
-    return index >= 0 && index < ENTRIES ? &g_entries[index] : NULL;
+    if (index < 0 || index >= host_reference_count()) return NULL;
+    return index < ENTRIES ? &g_entries[index] : &g_extra[index - ENTRIES];
 }
 
 int host_reference_find(const char *id)
 {
-    for (int i = 0; id && i < ENTRIES; i++)
-        if (!strcmp(g_entries[i].id, id)) return i;
+    for (int i = 0; id && i < host_reference_count(); i++)
+        if (!strcmp(host_reference_entry(i)->id, id)) return i;
     return -1;
 }
 
@@ -697,6 +731,8 @@ const char *host_reference_category(HostReferenceCategory c)
             return host_text("reference.category.planet", "Planet and climate");
         case HOST_REF_LIFE:
             return host_text("reference.category.life", "Life and civilization");
+        case HOST_REF_PACKS:
+            return host_text("reference.category.packs", "From extension packs");
         case HOST_REF_CATEGORIES:
             break;
     }
@@ -706,14 +742,15 @@ const char *host_reference_category(HostReferenceCategory c)
 static const char *entry_text(int index, const char *part, const char *english)
 {
     char key[80];
+    if (index >= ENTRIES) return english;
     snprintf(key, sizeof key, "reference.%s.%s", g_entries[index].id, part);
     return host_text(key, english);
 }
 
 const char *host_reference_title(int index)
 {
-    return index >= 0 && index < ENTRIES ?
-           entry_text(index, "title", g_entries[index].title) : "";
+    const HostReferenceEntry *e = host_reference_entry(index);
+    return e ? entry_text(index, "title", e->title) : "";
 }
 
 static void append(char *out, size_t outsz, size_t *n, const char *s, size_t len)
@@ -748,8 +785,9 @@ const char *host_reference_body(int index, char *out, size_t outsz)
     char buf[96];
     size_t n = 0;
     out[0] = '\0';
-    if (index < 0 || index >= ENTRIES) return out;
-    const char *list = g_entries[index].actions;
+    const HostReferenceEntry *e = host_reference_entry(index);
+    if (!e) return out;
+    const char *list = e->actions;
     int several = list && strchr(list, ' ');
     char id[40];
     int action;
@@ -764,7 +802,7 @@ const char *host_reference_body(int index, char *out, size_t outsz)
         append(out, outsz, &n, "\n", 1);
     }
     if (n) append(out, outsz, &n, "\n", 1);
-    const char *s = entry_text(index, "body", g_entries[index].body);
+    const char *s = entry_text(index, "body", e->body);
     while (*s) {
         size_t len = strcspn(s, "{");
         append(out, outsz, &n, s, len);
@@ -803,7 +841,7 @@ static int contains(const char *text, const char *word, size_t len)
 static int match(int index, const char *query)
 {
     char body[HOST_REFERENCE_BODY_MAX];
-    const HostReferenceEntry *e = &g_entries[index];
+    const HostReferenceEntry *e = host_reference_entry(index);
     const char *title = host_reference_title(index);
     int rank = 2;
     host_reference_body(index, body, sizeof body);
@@ -822,11 +860,11 @@ static int match(int index, const char *query)
 
 int host_reference_search(const char *query, int *out, int cap)
 {
-    unsigned char rank[ENTRIES];
-    int n = 0;
-    for (int i = 0; i < ENTRIES; i++) rank[i] = (unsigned char)match(i, query);
+    unsigned char rank[HOST_REFERENCE_MAX];
+    int n = 0, all = host_reference_count();
+    for (int i = 0; i < all; i++) rank[i] = (unsigned char)match(i, query);
     for (int want = 2; want > 0; want--)
-        for (int i = 0; i < ENTRIES; i++)
+        for (int i = 0; i < all; i++)
             if (rank[i] == want && n < cap) out[n++] = i;
     return n;
 }

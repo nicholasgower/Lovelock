@@ -21,7 +21,7 @@ setup step copies them into a canonical uppercase layout under `{data}`).
   `progress 1 Already built` and launch immediately.  No network access or
   system compiler is needed.
 - **Linux needs** an x64 system with glibc 2.17 or newer (not Alpine), and X11 or
-  Wayland with XWayland.  If the AppImage does not start because FUSE is missing,
+  Wayland.  If the AppImage does not start because FUSE is missing,
   run it with `--appimage-extract-and-run`, or use the tarball.
 - **After an update**, open Lovelock and press Build again.  Your saves and
   settings stay.
@@ -356,6 +356,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_EVENT_TOAST` | `1` shows each new event for a moment (default `0`); CLI `--event-toast` |
 | `SIMEARTH_CHECKLIST` | `1` shows a checklist for a first planet (default `0`; [docs/GUIDE.md](docs/GUIDE.md)); CLI `--checklist` |
 | `SIMEARTH_SCREEN_CARDS` | `1` explains each game window the first time it is opened (default `0`; [docs/GUIDE.md](docs/GUIDE.md)); CLI `--screen-cards` |
+| `SIMEARTH_GOALS` | `1` follows three goals on a Random World (default `0`; [docs/GUIDE.md](docs/GUIDE.md)); CLI `--goals` |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
@@ -554,6 +555,7 @@ Lovelock/
     SAVE_FORMAT.md         .pla header/chunks and .pcx snapshot format rules
     SAVE_SERVICE.md        saving and loading without dialogs, and the quick slots
     OPEN_FILES.md          planets opened from outside the game, recent planets
+    EXTENSION_PACKS.md     extras that players can share
     TESTING.md             verification results and limits
     PLAYTEST.md            scripted playtest suite
     CONFORMANCE.md         headless dosbox-automation reference comparisons
@@ -608,6 +610,7 @@ Lovelock/
     mode_window_smoke.py   interactive display-mode window size/resize/input test
     check_packages.py      no game files or lifted code in finished packages
     linux_package_test.py  Linux release: real X11 window and PulseAudio sound, game-free
+    linux_wayland_test.py  native Wayland window: scaling, input, monitors, title bar
     linux_window_smoke.py  WSLg X11 XSendEvent+XTEST interactive flow/close +
                            host CLI/prefs/keymap/enhancement, Save/Load/resize,
                            mute-focus/guest-trace + PulseAudio monitor PC-speaker
