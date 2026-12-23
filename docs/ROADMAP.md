@@ -126,8 +126,8 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   and range-relation checks); `check_symbols.py --selftest` 24 drift cases;
   `check_docs.py` (+ `--selftest`) current-state docs/test-count drift checks;
   `enhancements_test.py` 17 cases; `host_options_test.py` 53 headless + 58
-  real-window cases; `audio_test.py` 19 live + 91 offline cases;
-  `error_config_test.py` 72 cases; `save_backup_test.py` 7 cases;
+  real-window cases; `audio_test.py` 19 live + 88 offline cases;
+  `error_config_test.py` 74 cases; `save_backup_test.py` 7 cases;
   `mode_test.py` default + `--substitute` E/V/e/M/m/H/T/2/C/L cases;
   `mode_window_smoke.py` 6/6 default modes plus opt-in T/2 on Win32 GDI;
   `audit_repo.py .` clean.
