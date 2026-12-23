@@ -648,7 +648,7 @@ every C test it finds:
 | `tools/host_tests/page_reference_test.c` | grows with the topics | the reference: every topic's id, source, length and characters, live shortcut names, search, scrolling, levels of Esc, mouse, 8 client sizes |
 | `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |
 | `tools/host_tests/save_sync_test.c` | 143 | names of conflict copies and names that are not, unfinished saves, files held open (Windows), reasons for the player |
-| `tools/host_tests/window_size_test.c` | 4756 | window size for each `scale`, aspect and monitor scaling, and moves between them |
+| `tools/host_tests/window_size_test.c` | 4,756 | window size for each `scale`, aspect and monitor scaling, and moves between them |
 | `tools/host_tests/window_state_test.c` | 970 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 | `tools/host_tests/host_dpi_test.c` | 590 | monitor scaling at 100 to 300% ([QOL.md](QOL.md#monitor-scaling)): sizes, moving there and back, units, pointer, placement |
 | `tools/host_tests/host_present_test.c` | 27543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
