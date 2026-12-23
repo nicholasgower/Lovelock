@@ -63,7 +63,8 @@ static void settle(Cmd *c, GuestCmdState state, GuestCmdReason why)
 static GuestCmdTicket submit(unsigned command, GuestCmdCall fn, void *user,
                              unsigned flags, unsigned long max_wait_ms)
 {
-    if (g_closed || g_live >= GUEST_CMD_QUEUE_MAX) return 0;
+    int room = GUEST_CMD_QUEUE_MAX - (flags & GUEST_CMD_FIRST ? 0 : 1);
+    if (g_closed || g_live >= room) return 0;
     do {
         if (!++g_last) g_last = 1;
     } while (is_live(&g_cmd[g_last % GUEST_CMD_HISTORY]));

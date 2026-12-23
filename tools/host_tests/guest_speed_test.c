@@ -179,9 +179,14 @@ static void test_queue(void)
     /* A full queue refuses; an old pending command survives the history. */
     game.dialog = 1;
     GuestCmdTicket first = guest_command_submit(0x10, 0, 0);
-    for (int i = 1; i < GUEST_CMD_QUEUE_MAX; i++)
+    for (int i = 2; i < GUEST_CMD_QUEUE_MAX; i++)
         CHECK(guest_command_submit(0x11, 0, 0) != 0);
     CHECK(guest_command_submit(0x11, 0, 0) == 0);
+    a = guest_command_submit(0x12, GUEST_CMD_FIRST, 0);
+    CHECK(a != 0 && guest_command_submit(0x12, GUEST_CMD_FIRST, 0) == 0);
+    game.dialog = 0;
+    loop(1);
+    CHECK(guest_command_state(a, NULL) == GUEST_CMD_DELIVERED);
     setup(GUEST_SPEED_FAST);
     game.dialog = 1;
     first = guest_command_submit(0x10, 0, 0);
@@ -270,6 +275,13 @@ static void test_calls(void)
         loop(4);
         CHECKF(!strcmp(game.log, "53 m3 m3 50 "), "%s", game.log);
     }
+
+    /* Also with the queue full of calls. */
+    setup(GUEST_SPEED_FAST);
+    while (guest_command_submit_call(saw_mode, &ok, 0, 0)) {}
+    guest_speed_pause(GUEST_PAUSE_OVERLAY, 1);
+    loop(3);
+    CHECKF(!strncmp(game.log, "53 m3 ", 6), "%s", game.log);
 
     /* Rules shared with commands. */
     setup(GUEST_SPEED_FAST);

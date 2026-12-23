@@ -81,6 +81,8 @@ typedef enum GuestCmdReason {
 /* Ahead of everything queued without this flag. */
 #define GUEST_CMD_FIRST 0x02u
 
+/* The last place is only for GUEST_CMD_FIRST, so a full queue cannot keep a pause
+ * from going ahead of it. */
 #define GUEST_CMD_QUEUE_MAX 16
 
 /* Queue a command.  max_wait_ms limits the time spent PENDING; 0 waits
