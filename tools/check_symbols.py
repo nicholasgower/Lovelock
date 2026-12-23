@@ -906,7 +906,7 @@ def check_save_contract(catalog: dict) -> tuple[list[str], dict]:
     eq("atomic_fuel_counter_offset", contract.get("atomic_fuel_counter_offset"), sf.ATOMIC_FUEL_COUNTER["offset"])
     eq("food_counter_offset", contract.get("food_counter_offset"), sf.FOOD_COUNTER["offset"])
     eq("scenario_id_offset", contract.get("scenario_id_offset"), sf.SCENARIO_ID_WORD["offset"])
-    eq("random_world_flag_offset", contract.get("random_world_flag_offset"), sf.RANDOM_WORLD_FLAG["offset"])
+    eq("new_planet_mode_offset", contract.get("new_planet_mode_offset"), sf.NEW_PLANET_MODE["offset"])
     eq("scenario_time_digit_offset", contract.get("scenario_time_digit_offset"), sf.SCENARIO_TIME_DIGIT["offset"])
     eq("scenario_time_fraction_offset", contract.get("scenario_time_fraction_offset"), sf.SCENARIO_TIME_FRACTION["offset"])
     eq("scenario_time_age_offset", contract.get("scenario_time_age_offset"), sf.SCENARIO_TIME_AGE["offset"])
@@ -978,7 +978,7 @@ def check_save_contract(catalog: dict) -> tuple[list[str], dict]:
         ("atomic_fuel_counter", sf.ATOMIC_FUEL_COUNTER),
         ("food_counter", sf.FOOD_COUNTER),
         ("scenario_id_word", sf.SCENARIO_ID_WORD),
-        ("random_world_flag", sf.RANDOM_WORLD_FLAG),
+        ("new_planet_mode", sf.NEW_PLANET_MODE),
         ("scenario_time_digit", sf.SCENARIO_TIME_DIGIT),
         ("scenario_time_fraction", sf.SCENARIO_TIME_FRACTION),
         ("scenario_time_age", sf.SCENARIO_TIME_AGE),
@@ -1545,7 +1545,7 @@ fossils_counter_offset = 0x05EC
 atomic_fuel_counter_offset = 0x05E8
 food_counter_offset = 0x05E0
 scenario_id_offset = 0x0CF4
-random_world_flag_offset = 0x0CF6
+new_planet_mode_offset = 0x0CF6
 scenario_time_digit_offset = 0xFF26
 scenario_time_fraction_offset = 0x0CF8
 scenario_time_age_offset = 0x0CFC
@@ -1573,7 +1573,7 @@ _SYNTHETIC_EXTRA_DATA_SPECS = (
     ("atomic_fuel_counter", "dword", 0x3B8B8, 0x3B2D, 0x05E8, 4),
     ("food_counter", "dword", 0x3B8B0, 0x3B2D, 0x05E0, 4),
     ("scenario_id_word", "word", 0x52384, 0x5169, 0x0CF4, 2),
-    ("random_world_flag", "word", 0x52386, 0x5169, 0x0CF6, 2),
+    ("new_planet_mode", "word", 0x52386, 0x5169, 0x0CF6, 2),
     ("scenario_time_digit", "word", 0x4B1F6, 0x3B2D, 0xFF26, 2),
     ("scenario_time_fraction", "dword", 0x52388, 0x5169, 0x0CF8, 4),
     ("scenario_time_age", "dword", 0x5238C, 0x5169, 0x0CFC, 4),

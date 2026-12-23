@@ -131,7 +131,7 @@ FOSSILS_COUNTER = {"segment": 0x3B2D, "offset": 0x05EC, "size": 4, "chunk": 51}
 ATOMIC_FUEL_COUNTER = {"segment": 0x3B2D, "offset": 0x05E8, "size": 4, "chunk": 52}
 FOOD_COUNTER = {"segment": 0x3B2D, "offset": 0x05E0, "size": 4, "chunk": 53}
 SCENARIO_ID_WORD = {"segment": 0x5169, "offset": 0x0CF4, "chunk": 90}
-RANDOM_WORLD_FLAG = {"segment": 0x5169, "offset": 0x0CF6, "chunk": 91}
+NEW_PLANET_MODE = {"segment": 0x5169, "offset": 0x0CF6, "chunk": 91}
 SCENARIO_TIME_DIGIT = {"segment": 0x3B2D, "offset": 0xFF26, "chunk": 92}
 SCENARIO_TIME_FRACTION = {"segment": 0x5169, "offset": 0x0CF8, "chunk": 93}
 SCENARIO_TIME_AGE = {"segment": 0x5169, "offset": 0x0CFC, "chunk": 94}
@@ -342,7 +342,7 @@ def check_layout_contract() -> list[str]:
         ("ATOMIC_FUEL_COUNTER", ATOMIC_FUEL_COUNTER),
         ("FOOD_COUNTER", FOOD_COUNTER),
         ("SCENARIO_ID_WORD", SCENARIO_ID_WORD),
-        ("RANDOM_WORLD_FLAG", RANDOM_WORLD_FLAG),
+        ("NEW_PLANET_MODE", NEW_PLANET_MODE),
         ("SCENARIO_TIME_DIGIT", SCENARIO_TIME_DIGIT),
         ("SCENARIO_TIME_FRACTION", SCENARIO_TIME_FRACTION),
         ("SCENARIO_TIME_AGE", SCENARIO_TIME_AGE),

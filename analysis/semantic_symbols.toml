@@ -5401,17 +5401,17 @@ confidence = "high"
 evidence = ["docs/SAVE_FORMAT.md chunk 90", "src/recomp/gen/recomp_003.c fn_0BEF5 sets 0xCF4 from si-0x602", "concrete saves for all 8 built-in scenarios plus Random/long-run", "src/recomp/gen/recomp_019.c ovl23_2EB49 compares 0xCF4==9"]
 
 [[data]]
-id = "random_world_flag"
-name = "random_world_flag"
+id = "new_planet_mode"
+name = "new_planet_mode"
 module = "planet_state"
 kind = "word"
 linear = 0x52386
 segment = 0x5169
 offset = 0x0CF6
 size = 2
-purpose = "Random-world selection flag DGROUP:0CF6 (save chunk 91): copied from new-planet UI choice word in fn_0BEF5; observed 1 in Random World/long simulation and 0 in built-in scenario saves; tested in fn_05603 and UI layout branches."
+purpose = "Mode chosen in the New Planet window DGROUP:0CF6 (save chunk 91): 0 Experimental, 1 Easy, 2 Average, 3 Hard; fn_0BEF5 copies it from the UI word and sets the OMEGA budget (chunk 96) from it; tested in fn_05603."
 confidence = "medium"
-evidence = ["docs/SAVE_FORMAT.md chunk 91", "src/recomp/gen/recomp_003.c fn_0BEF5 writes 0xCF6 from UI word es:[0x1695]", "src/recomp/gen/recomp_001.c fn_05603 compares 0xCF6==0", "concrete saves Random/long=1, built-ins=0"]
+evidence = ["docs/SAVE_FORMAT.md chunk 91", "src/recomp/gen/recomp_003.c fn_0BEF5 writes 0xCF6 from UI word es:[0x1695]", "src/recomp/gen/recomp_001.c fn_05603 compares 0xCF6==0", "fn_0BEF5 branches on the value to set 0xD04", "live runs of Earth Modern: Experimental 0, Easy 1, Average 2"]
 
 [[data]]
 id = "scenario_time_digit"
@@ -5474,7 +5474,7 @@ linear = 0x52394
 segment = 0x5169
 offset = 0x0D04
 size = 4
-purpose = "OMEGA energy budget/cap dword DGROUP:0D04 (save chunk 96): initialized by fn_0BEF5 scenario/time-scale branches to 0xFFFF (unlimited/-1), 0x1388 (5000) or 0x7D0 (2000); checked by ovl26_2E626 spend and fn_0D850 regeneration paths."
+purpose = "OMEGA energy budget/cap dword DGROUP:0D04 (save chunk 96): initialized by fn_0BEF5 from new_planet_mode to -1 (unlimited), 0x1388 (5000) or 0x7D0 (2000); checked by ovl26_2E626 spend and fn_0D850 regeneration paths."
 confidence = "high"
 evidence = ["docs/SAVE_FORMAT.md chunks 95/96", "src/recomp/gen/recomp_003.c fn_0BEF5 writes 0xD04 values 0xFFFF/0x1388/0x7D0", "src/recomp/gen/recomp_019.c ovl26_2E626 compares cost total against 0xD04", "concrete saves show -1 (unlimited) and 5000 values"]
 
@@ -6189,7 +6189,7 @@ fossils_counter_offset = 0x05EC
 atomic_fuel_counter_offset = 0x05E8
 food_counter_offset = 0x05E0
 scenario_id_offset = 0x0CF4
-random_world_flag_offset = 0x0CF6
+new_planet_mode_offset = 0x0CF6
 scenario_time_digit_offset = 0xFF26
 scenario_time_fraction_offset = 0x0CF8
 scenario_time_age_offset = 0x0CFC

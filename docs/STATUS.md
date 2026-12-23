@@ -318,7 +318,7 @@ link here from other documents.
   primary/byte grids, seven 64x32 coarse layers with DGROUP:0D16 map-layer
   mapping, sea-level derivation (chunks 38/31/27/39/40) with displayed copy,
   18x32 history buffer/category mapping (98/99 + DGROUP:1D34), scenario
-  ID/clock/random flag (90..94), OMEGA energy (95/96), history-series counters
+  ID/clock/mode (90..94), OMEGA energy (95/96), history-series counters
   (51..57), event tables/counters/flags (20..22, 36/37, 49/50, 58..62, 84..89),
   last-edit coordinates (41..46), PRNG state (chunk 11), graph view title table
   and Population/BioMass/land/status-slot tables are documented and validated.

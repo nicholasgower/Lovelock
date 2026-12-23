@@ -9,7 +9,7 @@
 #define OFF_SIGNATURE       0x41u
 #define OFF_SCENE_SELECTOR  39156u /* chunk 23 */
 #define OFF_SCENARIO_ID     39810u /* chunk 90 */
-#define OFF_RANDOM_WORLD    39812u /* chunk 91 */
+#define OFF_NEW_PLANET_MODE 39812u /* chunk 91 */
 #define OFF_CLOCK_DIGIT     39814u /* chunk 92 */
 #define OFF_CLOCK_FRACTION  39816u /* chunk 93 */
 #define OFF_CLOCK_AGE       39820u /* chunk 94 */
@@ -44,7 +44,7 @@ int pla_read_meta(const uint8_t *data, size_t size, PlaMeta *meta)
     meta->clock_fraction = le32(data + OFF_CLOCK_FRACTION);
     meta->clock_digit = le16(data + OFF_CLOCK_DIGIT);
     meta->scenario_id = le16(data + OFF_SCENARIO_ID);
-    meta->random_world = le16(data + OFF_RANDOM_WORLD);
+    meta->new_planet_mode = le16(data + OFF_NEW_PLANET_MODE);
     meta->scene_selector = le16(data + OFF_SCENE_SELECTOR);
     return 1;
 }

@@ -159,12 +159,14 @@ static const HostReferenceEntry g_entries[] = {
 
     /* ---- Playing SimEarth ----------------------------------------------- */
     { "new_planet", HOST_REF_PLAYING, "Starting a planet",
-      "Choose New Planet in the File menu.  Pick a difficulty, then a random "
-      "world or one of the ready-made planets: Aquarium, Stag Nation, two "
+      "Choose New Planet in the File menu.  Pick a mode: Easy, Average or "
+      "Hard, or Experimental for unlimited energy.  Then pick a random world or "
+      "one of the ready-made planets: Aquarium, Stag Nation, two "
       "Earths, Mars, Venus and DaisyWorld.\n\n"
       "The game may first ask a question from its printed manual.  Leave the "
       "answer empty and choose Continue: Lovelock fills it in.",
-      "new game begin scenario copy protection question difficulty random", NULL,
+      "new game begin scenario copy protection question difficulty random "
+      "mode easy average hard experimental", NULL,
       "docs/PLAYTEST.md, file_actions and game_modes; docs/SIMULATION.md, "
       "section 2; docs/STATUS.md, copy protection" },
     { "speed", HOST_REF_PLAYING, "Game speed",
@@ -184,9 +186,11 @@ static const HostReferenceEntry g_entries[] = {
       "land, placing life or cities and moving the model sliders all cost some.  "
       "It comes back while time runs, but not while the game is paused.\n\n"
       "If something costs more than you have, the game refuses and nothing "
-      "changes.  On some planets the supply is unlimited.",
-      "omega budget cost points money", NULL,
-      "docs/SAVE_FORMAT.md, OMEGA energy; docs/PLAYTEST.md, energy_controls "
+      "changes.  How much you can have depends on the mode you chose in New "
+      "Planet: 5,000 in Easy, 2,000 in Average and Hard, and no limit in "
+      "Experimental.",
+      "omega budget cost points money easy average hard experimental", NULL,
+      "docs/SAVE_FORMAT.md, chunk 91 and OMEGA energy; docs/PLAYTEST.md, energy_controls "
       "and map_paint; docs/SIMULATION.md, section 1" },
     { "editing", HOST_REF_PLAYING, "Changing the planet",
       "Edit in the Windows menu shows part of the map close up, with tools "

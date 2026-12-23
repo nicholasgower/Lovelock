@@ -11,7 +11,7 @@ int main(int argc, char **argv)
         unsigned errors = pla_file_check(argv[i], &m);
         printf("%u|%s|%lu|%lu|%u|%u|%u|%u\n", errors, m.name,
                (unsigned long)m.clock_age, (unsigned long)m.clock_fraction,
-               m.clock_digit, m.scenario_id, m.random_world, m.scene_selector);
+               m.clock_digit, m.scenario_id, m.new_planet_mode, m.scene_selector);
     }
     return 0;
 }

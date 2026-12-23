@@ -218,7 +218,7 @@ Still open (honest remaining work toward full exit gates):
   runtime16.c) landed; save/load/snapshot functions, planet parameter block,
   chunks 63..83 mirrors, 128x64/64x32 grid geometry, DGROUP:0D16 map-layer
   mapping, sea-level derivation, history buffer/category mapping, scenario
-  ID/clock/random flag/OMEGA energy, history-series counters, event
+  ID/clock/mode/OMEGA energy, history-series counters, event
   tables/counters/flags, PRNG/status fields and view-title table are
   documented; the opt-in hook layer (`src/recomp/enhancements.c/.h`,
   `docs/ENHANCEMENTS.md`) and pilot features (`guest-trace`, `mute-focus`) are
@@ -684,7 +684,7 @@ covers functions and data (including save/load/snapshot
 writer/reader/PCX functions, `.pla` header/table/planet parameter block and
 chunks 63..83 mirrors, primary/byte/coarse grid geometry with DGROUP:0D16
 map-layer mapping, sea-level derivation, history buffer/category mapping,
-scenario clock/ID/random flag/OMEGA energy, history-series counters, event
+scenario clock/ID/mode/OMEGA energy, history-series counters, event
 tables/counters/flags, last-edit coordinates, PRNG state, status counters and
 view-title table); physical identities of coarse layers, chunks 25/47, header
 opaque bytes, parameter units/flag semantics and deeper climate/biology/civ/UI
@@ -721,7 +721,7 @@ negative cases alongside `tools/check_symbols.py`.
   128x64 primary/byte grid geometry, seven 64x32 coarse layers with
   DGROUP:0D16 map-layer mapping, sea-level derivation (chunks 38/31/27/39/40),
   history buffer/category mapping (98/99 + DGROUP:1D34), scenario ID/clock/
-  random flag (90..94), OMEGA energy (95/96), history-series counters (51..57),
+  mode (90..94), OMEGA energy (95/96), history-series counters (51..57),
   event tables/counters/flags (20..22, 36/37, 49/50, 58..62, 84..89),
   last-edit coordinates (41..46), PRNG state (chunk 11), graph view table and
   Population/BioMass/land/status tables are documented from lifted code and

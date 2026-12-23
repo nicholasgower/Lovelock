@@ -30,7 +30,7 @@ typedef struct PlaMeta {
     uint32_t clock_fraction;         /* chunk 93: 0..999999 */
     uint16_t clock_digit;            /* chunk 92: 0..9 */
     uint16_t scenario_id;            /* chunk 90: 4=Random ... 11=DaisyWorld */
-    uint16_t random_world;           /* chunk 91 */
+    uint16_t new_planet_mode;        /* chunk 91 */
     uint16_t scene_selector;         /* chunk 23 */
 } PlaMeta;
 
