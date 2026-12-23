@@ -5,7 +5,6 @@
 #endif
 #endif
 #include "speech_worker.h"
-#include "host_text.h"
 
 #ifdef __WIIU__
 
@@ -16,8 +15,7 @@ SpeechOut speech_worker_out(SpeechWorker *w)
     return out;
 }
 void speech_worker_rate(SpeechWorker *w, int rate) { (void)w; (void)rate; }
-int speech_worker_failed(SpeechWorker *w, char *err, size_t n)
-{ (void)w; (void)err; (void)n; return 0; }
+SpeechTrouble speech_worker_failed(SpeechWorker *w) { (void)w; return SPEECH_FINE; }
 int speech_worker_stop(SpeechWorker *w, unsigned wait_ms)
 { (void)w; (void)wait_ms; return 1; }
 
@@ -65,14 +63,15 @@ struct SpeechWorker {
     Lock lock;                  /* for everything below */
     Wake wake;
     char text[HOST_SPEECH_MAX]; /* the next one; "" = none */
-    int speaking, cancel, quit, ended, failed, rate;
-    char err[200];
+    int speaking, cancel, quit, ended, rate;
+    SpeechTrouble failed;
 };
 
 static void work(SpeechWorker *w)
 {
-    char text[HOST_SPEECH_MAX], err[sizeof w->err] = "";
-    void *state = w->engine->open(err, sizeof err);
+    char text[HOST_SPEECH_MAX];
+    SpeechTrouble why = SPEECH_NO_START;
+    void *state = w->engine->open(&why);
     lock_take(&w->lock);
     while (state && !w->quit) {
         int cancel = w->cancel, rate = w->rate, speaking = w->speaking;
@@ -89,17 +88,14 @@ static void work(SpeechWorker *w)
 
         lock_take(&w->lock);
         if (lost) {
-            snprintf(err, sizeof err, host_text("speech.stopped", "%s stopped working"), w->engine->name);
+            why = SPEECH_STOPPED;
             break;
         }
         w->speaking = speaking;
         if (!w->text[0] && !w->cancel && !w->quit)
             wake_wait(&w->wake, &w->lock, speaking ? BUSY_MS : IDLE_MS);
     }
-    if (!w->quit) {
-        w->failed = 1;
-        snprintf(w->err, sizeof w->err, "%s", err);
-    }
+    if (!w->quit) w->failed = why;
     w->speaking = 0;
     w->text[0] = 0;
     lock_give(&w->lock);
@@ -189,11 +185,10 @@ void speech_worker_rate(SpeechWorker *w, int rate)
     lock_give(&w->lock);
 }
 
-int speech_worker_failed(SpeechWorker *w, char *err, size_t n)
+SpeechTrouble speech_worker_failed(SpeechWorker *w)
 {
     lock_take(&w->lock);
-    int failed = w->failed;
-    if (failed) snprintf(err, n, "%s", w->err);
+    SpeechTrouble failed = w->failed;
     lock_give(&w->lock);
     return failed;
 }

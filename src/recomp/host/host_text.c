@@ -158,9 +158,10 @@ void host_text_set_language(const char *setting)
         host_text_system_language(system, sizeof system);
         setting = system;
     }
-    g_now = NULL;
+    Catalog *next = NULL;
     for (size_t i = 0; i < sizeof g_catalogs / sizeof g_catalogs[0]; i++)
-        if (!strcmp(setting, g_catalogs[i].code)) g_now = ready(&g_catalogs[i]);
+        if (!strcmp(setting, g_catalogs[i].code)) next = ready(&g_catalogs[i]);
+    g_now = next;
 }
 
 const char *host_text_language(void) { return g_now ? g_now->code : "en"; }

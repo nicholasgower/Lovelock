@@ -198,9 +198,16 @@ def english_texts() -> Texts:
     return t
 
 
+# These run, wholly or partly, on threads of their own; host_text() is not for them.
+OTHER_THREADS = {"speech_worker.c", "speech_engine.c", "audio.c", "crash_report.c"}
+
+
 def hidden_keys(t: Texts, path: str, source: str) -> None:
     """Keys that reach host_text() through a helper, where no scan sees the text."""
     areas = {k.split(".")[0] for k in t.english}
+    if path.rsplit("/", 1)[-1] in OTHER_THREADS and \
+            any(kind == "tok" and value == "host_text" for kind, value, _ in tokens(source)):
+        t.errors.append(f"{path}: host_text() is for the main thread only")
     tk = tokens(source)
     for i, (kind, value, line) in enumerate(tk):
         if [x[1] for x in tk[i + 1:i + 3]] == [",", ""]:
@@ -352,6 +359,8 @@ s[] = { { "t.key", "Text" }, { "file.c", "not a text" == 1 } };
     assert len(t.errors) == 2, t.errors
     hidden_keys(t, "c.c", 'say("a.one"); say("a.hidden", "x"); f("a.h"); g("a.none", "");')
     assert len(t.errors) == 3 and "a.hidden" in t.errors[2], t.errors
+    hidden_keys(t, "x/speech_worker.c", 'f(host_text("a.one", "One two"));')
+    assert "main thread" in t.errors[-1], t.errors
     rows = table('x T g[] = { { "a", F(1, 2), "b" }, { N, 0, "c" } };', "T g[]")
     assert [fields(r, {"N": "n"}) for r in rows] == [["a", None, "b"], ["n", None, "c"]]
 

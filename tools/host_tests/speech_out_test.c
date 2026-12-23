@@ -46,11 +46,11 @@ static volatile int e_opened, e_says, e_cancels, e_closed, e_speaking, e_rate;
 static volatile int e_fail_open, e_hang_open, e_hang_say, e_lose;
 static char e_text[HOST_SPEECH_MAX];
 
-static void *e_open(char *err, size_t n)
+static void *e_open(SpeechTrouble *why)
 {
     while (e_hang_open) nap(5);
     e_opened++;
-    if (e_fail_open) { snprintf(err, n, "no voice"); return NULL; }
+    if (e_fail_open) { *why = SPEECH_NO_VOICE; return NULL; }
     return (void *)e_text;
 }
 static int e_say(void *s, const char *text, int rate)
@@ -90,7 +90,6 @@ static void clear(void)
 
 static void test_worker(void)
 {
-    char err[100];
     clear();
     SpeechWorker *w = speech_worker_start(&g_engine);
     CHECK(w != NULL);
@@ -107,15 +106,15 @@ static void test_worker(void)
     WAIT_FOR(e_says == 2);
     o.silence(o.user);
     WAIT_FOR(e_cancels == 1 && !o.busy(o.user));
-    CHECK(!speech_worker_failed(w, err, sizeof err));
+    CHECK(!speech_worker_failed(w));
     CHECK(speech_worker_stop(w, 5000) && e_closed == 1);
 
     /* An engine that cannot start, and one that is lost later. */
     clear();
     e_fail_open = 1;
     w = speech_worker_start(&g_engine);
-    WAIT_FOR(speech_worker_failed(w, err, sizeof err));
-    CHECK(!strcmp(err, "no voice") && e_closed == 0);
+    WAIT_FOR(speech_worker_failed(w));
+    CHECK(speech_worker_failed(w) == SPEECH_NO_VOICE && e_closed == 0);
     o = speech_worker_out(w);
     o.say(o.user, "x", 1);
     CHECK(!o.busy(o.user));
@@ -125,8 +124,8 @@ static void test_worker(void)
     w = speech_worker_start(&g_engine);
     o = speech_worker_out(w);
     o.say(o.user, "x", 1);
-    WAIT_FOR(speech_worker_failed(w, err, sizeof err));
-    CHECK(!strcmp(err, "Fake stopped working"));
+    WAIT_FOR(speech_worker_failed(w));
+    CHECK(speech_worker_failed(w) == SPEECH_STOPPED);
     CHECK(speech_worker_stop(w, 5000));
 }
 
@@ -218,7 +217,7 @@ static void test_gate(void)
     e_fail_open = 1;
     speech_out_set(1, 0);
     WAIT_FOR((speech_out_poll(&p, 8000), host_osd_text()[0]));
-    CHECKF(!strcmp(host_osd_text(), "No speech: no voice"), "%s", host_osd_text());
+    CHECKF(!strcmp(host_osd_text(), "No speech: Windows has no speech voice"), "%s", host_osd_text());
     host_osd_hide();
     speech_out_poll(&p, 9000);
     CHECK(!host_osd_text()[0]);
