@@ -43,7 +43,7 @@ static void on_press(void *u)
 static void on_release(void *u) { note("-", (const char *)u); }
 
 #define DEF(name, keys) \
-    { name, name " label", keys, on_press, on_release, (void *)name, 0 }
+    { name, name " label", keys, on_press, on_release, (void *)name, 1 }
 static const HostActionDef g_defs[] = {
     DEF("overlay", "F9"),
     DEF("fullscreen", "F11, Alt+Enter"),
@@ -450,7 +450,7 @@ static void test_keymap_first(void)
 {
     static const HostActionDef late = {
         "late", "late label", "F10, Ctrl+F6", on_press, on_release,
-        (void *)"late", 1
+        (void *)"late", 0
     };
     setup();
     keymap_add(&g_map, 0x44, 0x1C0D);           /* F10 -> Enter */

@@ -309,8 +309,9 @@ host_action_register(&g_pause, err, sizeof err);
 2. Pick a default, or `""` for none.  It must not be another action's default or
    a key the game uses: `hotkey_lookup_table` (interrupt handler) and
    `menu_key_table` (event loop, F2 to F8 among them).  `host_actions_test` checks
-   `g_ui_actions` against both.  Set `.yields_to_keymap = 1`, so that the new default
-   does not override a player's `--keymap`.
+   `g_ui_actions` against both.  Leave
+   `.overrides_keymap` at 0, so that the new default does not take a key from a
+   player's `--keymap`.
 3. Add it to `g_ui_actions` in `src/main.c`, or register it after
    `ui_actions_init()`.
 4. In `press` and `release` only set a request.  They run inside the input pump,

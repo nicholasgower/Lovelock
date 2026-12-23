@@ -1887,22 +1887,22 @@ static void ui_action_turbo_end(void *user)
 
 static const HostActionDef g_ui_actions[] = {
     { HOST_ACTION_OVERLAY, "Open or close settings", "F9",
-      ui_action_overlay, NULL, NULL },
+      ui_action_overlay, NULL, NULL, 1 },
     { "fullscreen", "Toggle fullscreen", "F11, Alt+Enter",
-      ui_action_fullscreen, NULL, NULL },
+      ui_action_fullscreen, NULL, NULL, 1 },
     { "screenshot", "Save a screenshot", "F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[0] },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[0], 1 },
     { "screenshot_copy", "Copy the last screenshot", "Ctrl+F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[1], 1 },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
-    { "pause", "Pause or resume", "Pause", ui_action_pause, NULL, NULL, 1 },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[2], 1 },
+    { "pause", "Pause or resume", "Pause", ui_action_pause, NULL, NULL, 0 },
     { "speed_down", "Slower", "Ctrl+F6",
-      ui_action_speed, NULL, (void *)&g_ui_speed_dir[1], 1 },
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[1], 0 },
     { "speed_up", "Faster", "Ctrl+F7",
-      ui_action_speed, NULL, (void *)&g_ui_speed_dir[0], 1 },
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[0], 0 },
     { "turbo", "Turbo while held", "F10",
-      ui_action_turbo, ui_action_turbo_end, NULL, 1 },
+      ui_action_turbo, ui_action_turbo_end, NULL, 0 },
 };
 
 static int g_ui_turbo_text;     /* "Turbo" is on screen */

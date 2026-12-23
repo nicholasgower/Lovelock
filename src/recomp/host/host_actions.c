@@ -349,7 +349,7 @@ typedef char two_slots[HOST_ACTION_SLOTS == 2 ? 1 : -1];  /* registration */
 static void default_bindings(int i, HostBinding out[HOST_ACTION_SLOTS])
 {
     bindings_parse(g_act[i].def->def, out, NULL, NULL, 0);
-    if (!g_act[i].def->yields_to_keymap) return;
+    if (g_act[i].def->overrides_keymap) return;
     int n = 0;
     for (int s = 0; s < HOST_ACTION_SLOTS; s++)
         if (out[s].kind != HOST_BIND_KEY ||
