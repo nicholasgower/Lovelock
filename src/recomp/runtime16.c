@@ -75,6 +75,7 @@ static void runtime_service_polls(CPU *cpu, const char *source);
 static int  g_host_wheel_pending;
 static void mouse_wheel_poll(CPU *cpu);
 static void canvas_repaint_poll(CPU *cpu, const char *fn);
+#define EVENT_LOOP_FN        "fn_04CA4"
 static void dialog_center_poll(CPU *cpu, const char *fn);
 void int_handler(CPU *cpu, int vec);
 
@@ -1070,10 +1071,71 @@ const char *runtime_current_fn(void) {
 static void (*g_main_loop_hook)(CPU *cpu);
 void runtime_set_main_loop_hook(void (*hook)(CPU *cpu)) { g_main_loop_hook = hook; }
 
-int recomp_enter(const char *fn) {
+/* Every guest function that a hook below compares by name.  A function missing
+ * here never reaches its hook; tools/check_hook_names.py enforces the list. */
+static const char *const g_hooked_fns[] = {
+    "fn_0BA90", "fn_0BBB5", "fn_0C867", "fn_0CDC8", "fn_0D0F3", "fn_0D80E",
+    "fn_1AF13", "fn_1B82E", "fn_1B9B4", "fn_1C09B", "fn_1C858", "fn_1D564",
+    "fn_1D950", "fn_25F0A", "ovl24_2E747", "ovl24_2E937", "ovl27_2FE6E",
+    EVENT_LOOP_FN, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME,
+};
+
+enum { SITE_NEW = 0, SITE_PLAIN, SITE_HOOKED };
+
+static unsigned char classify_site(const char *fn)
+{
+    for (size_t i = 0; i < sizeof g_hooked_fns / sizeof g_hooked_fns[0]; i++)
+        if (!strcmp(fn, g_hooked_fns[i])) return SITE_HOOKED;
+    return SITE_PLAIN;
+}
+
+static int recomp_enter_hooks(const char *fn);
+
+/* Guest calls between two interrupt/input polls.  Calls take well under a
+ * microsecond, so this delays an interrupt by microseconds but removes most of
+ * the polling cost.  SIMEARTH_ENTER_POLL=1 polls on every call. */
+#define ENTER_POLL_CALLS 16
+static int g_enter_budget;
+
+static void enter_poll(void)
+{
+    static int calls;
+    if (!calls) {
+        const char *s = getenv("SIMEARTH_ENTER_POLL");
+        calls = s ? atoi(s) : ENTER_POLL_CALLS;
+        if (calls < 1 || calls > 4096) calls = ENTER_POLL_CALLS;
+    }
+    g_enter_budget = calls;
+    runtime_service_polls(g_cpu, "enter");
+}
+
+int recomp_enter_site(const char *fn, unsigned char *site)
+{
     g_vclock_ns += g_vclock_step;
-    if (g_cpu) note_guest_sp(g_cpu);
-    if (g_cpu) runtime_service_polls(g_cpu, "enter");
+    if (*site == SITE_NEW) *site = classify_site(fn);
+    if (g_cpu) {
+        note_guest_sp(g_cpu);
+        /* Hooked functions include the ones wait loops spin on. */
+        if (--g_enter_budget <= 0 || *site == SITE_HOOKED) enter_poll();
+    }
+    if (*site == SITE_HOOKED || g_fn_pos < 140) return recomp_enter_hooks(fn);
+    g_fn_ring[g_fn_pos++ % TRACE_RING] = fn;
+    return g_cpu ? enhancements_guest_enter(g_cpu, fn) : 0;
+}
+
+/* Unlike a call site, a direct call always polls. */
+int recomp_enter(const char *fn)
+{
+    g_vclock_ns += g_vclock_step;
+    if (g_cpu) {
+        note_guest_sp(g_cpu);
+        enter_poll();
+    }
+    return recomp_enter_hooks(fn);
+}
+
+static int recomp_enter_hooks(const char *fn)
+{
     if (g_cpu && !strcmp(fn, "fn_0D0F3"))
         menu_click_sticky_begin(g_cpu);
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
@@ -3616,7 +3678,6 @@ static int g_canvas_repaint_pending;
  * the old canvas to the window. */
 static int g_canvas_resize_deferred;
 
-#define EVENT_LOOP_FN        "fn_04CA4"
 #define EVENT_LOOP_BUSY_OFF  0x10D4u  /* nonzero inside menus, drags, dialogs */
 
 /* Drop the globe's cached list so the next draw rebuilds it for the new row

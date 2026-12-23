@@ -47,10 +47,10 @@ the next lift.
 ### What runs at a guest function entry
 
 Every lifted function starts with `RECOMP_ENTER("fn_XXXXX")`, which calls
-`recomp_enter()`.  In order, it:
+`recomp_enter_site()`.  In order, it:
 
-1. records the guest stack pointer and services timer, mouse, keyboard and
-   window polling;
+1. records the guest stack pointer and, every 16 calls and always for hooked
+   functions, services timer, mouse, keyboard and window polling;
 2. runs the observe-only hooks (sticky menu clicks, copy-protection answers);
 3. runs the hooks that may replace the body: `stack_safe_fe6e_enter`,
    `file_dialog_guest_enter`, then `ultra_guest_enter`;
@@ -58,7 +58,10 @@ Every lifted function starts with `RECOMP_ENTER("fn_XXXXX")`, which calls
 
 A step 3 hook that returns 1 ends the sequence, so an enhancement hook on that
 same function does not fire for that call.  This code runs on every guest
-call, so compare the function name first and return quickly.
+call, so compare the function name first and return quickly.  Add the name to
+`g_hooked_fns` in `runtime16.c`, or steps 2 and 3 are skipped for that function;
+`tools/check_hook_names.py` checks this.  See [PERFORMANCE.md](PERFORMANCE.md)
+for other rules about code that runs this often.
 
 ## 3. Find the guest function and state
 

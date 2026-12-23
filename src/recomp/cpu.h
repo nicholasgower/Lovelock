@@ -660,11 +660,17 @@ void recomp_tick(CPU *cpu);
  * the stack base it measures against. */
 #ifdef RECOMP_TRACE
 int recomp_enter(const char *fn);
+/* recomp_enter() for one call site.  *site remembers whether any host hook
+ * cares about this function, so the others skip every name comparison. */
+int recomp_enter_site(const char *fn, unsigned char *site);
 void recomp_trace_dump(const char *why);
 /* recomp_enter() returns nonzero only when an opt-in enhancement overrides
  * the named guest function (ENH_HOOK_SKIP_DEFAULT); default path returns 0
  * and the lifted body runs unchanged. */
-#define RECOMP_ENTER(name) do { if (recomp_enter(name)) return; } while (0)
+#define RECOMP_ENTER(name) do { \
+        static unsigned char recomp_site; \
+        if (recomp_enter_site(name, &recomp_site)) return; \
+    } while (0)
 #else
 #define RECOMP_ENTER(name) ((void)0)
 #endif
