@@ -34,7 +34,7 @@ its own layout and some have tabs of their own.
 | Back to the game | closes the menu |
 | Pause / Unpause the planet | the same as the Pause key; the menu stays open |
 | Save planet..., Save planet as... | the game's own Save Planet and Save As |
-| Load planet... | asks for a file, then loads it like a [quick-load](SAVE_SERVICE.md), with a question if progress is unsaved.  If the system has no file window, the game's own Load Planet opens, and the menu asks first |
+| Load planet... | asks for a file, then loads it like a [quick-load](SAVE_SERVICE.md), with a question if progress is unsaved.  If the system has no file window, the game's own Load Planet opens after the same question.  After map edits only the game asks |
 | Settings, Reference, Map viewer, Planet dashboard | open that page above the menu |
 | Restart game... | asks, then restarts Lovelock |
 | Quit... | the game's own Quit, which asks while a planet is running |

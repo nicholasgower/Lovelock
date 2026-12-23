@@ -121,6 +121,9 @@ int save_service_busy(void);
  * since the player last saved or loaded it or it was started.  All saves and
  * loads count, from the game's menus too; those with SAVE_KEEP_UNSAVED do not. */
 int save_service_unsaved(const struct CPU *cpu);
+/* The game's own Load Planet asks about unsaved progress only after map edits
+ * (138E).  True if it will. */
+int save_service_game_asks(const struct CPU *cpu);
 
 /* Same question since the last save of any kind.  0 means that an autosave
  * would repeat what is already on disk. */

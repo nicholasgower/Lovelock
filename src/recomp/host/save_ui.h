@@ -11,6 +11,8 @@
 
 #include "host_pages.h"
 
+struct CPU;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -27,6 +29,10 @@ int save_ui_init(HostPages *pages);
  * 1" or a file name.  Returns 0, and tells the player, while another save, load
  * or question is unfinished. */
 int save_ui_load(const char *path, const char *label);
+
+/* Open the game's own Load Planet, for systems without a file window.  Asks the
+ * same question first, unless the game will.  Returns 0 like save_ui_load(). */
+int save_ui_load_in_game(const struct CPU *cpu);
 
 /* Quick slots 1..SAVE_UI_SLOTS.  For shortcut handlers: they only note what is
  * wanted. */

@@ -1,6 +1,7 @@
 /* save_ui.c - see save_ui.h. */
 #include "save_ui.h"
 
+#include "guest_command.h"
 #include "host_osd.h"
 #include "host_path.h"
 #include "host_text.h"
@@ -27,11 +28,14 @@ static struct {
     SaveTicket ticket;
     SaveOp op;
     int asking;                 /* the question is open */
+    int in_game;                /* it is about the game's own Load Planet */
     int focus, hover, accepted;
     char path[HOST_PATH_MAX];
     char label[96];
     char planet[SAVE_PLANET_MAX];   /* in the file; "" if not known yet */
 } g;
+
+static void drop(SaveOp op, const char *label);
 
 /* ---- the question ------------------------------------------------------- */
 
@@ -95,8 +99,12 @@ static void page_render(void *user, HwCtx *c)
     (void)user;
     layout(c->view, &lo);
     hw_panel(c, lo.panel);
-    snprintf(s, sizeof s, host_text("save.confirm_title", "Load %s?"),
-             target_text());
+    if (g.in_game)
+        snprintf(s, sizeof s, "%s", host_text("save.confirm_any",
+                                              "Load another planet?"));
+    else
+        snprintf(s, sizeof s, host_text("save.confirm_title", "Load %s?"),
+                 target_text());
     hw_text(c, lo.title.x, lo.title.y, lo.font, s, lo.title.w / HW_FONT_W,
             hw_color(c, title));
     hw_text_box(c, lo.body, lo.font, body_text(), 2, hw_color(c, text));
@@ -107,9 +115,26 @@ static void page_render(void *user, HwCtx *c)
                   (g.focus == i ? HW_FOCUSED : 0) | (g.hover == i ? HW_HOVERED : 0));
 }
 
+static void ask(int in_game)
+{
+    g.asking = 1;
+    g.in_game = in_game;
+    host_pages_open(g.pages, SAVE_UI_PAGE);
+    if (trace_enabled()) trace_log("[HOST] load question: open\n");
+}
+
+/* Ahead of a resume, so that a pause held for the pages lasts until the game's
+ * dialog is done. */
+static int open_in_game(void)
+{
+    return guest_command_submit(GUEST_CMD_LOAD_PLANET, GUEST_CMD_FIRST, 0) != 0;
+}
+
 static int choose(int button)
 {
     g.accepted = button == LOAD;
+    if (g.in_game && g.accepted && !open_in_game())
+        drop(SAVE_OP_LOAD, g.label);
     host_pages_close(g.pages, SAVE_UI_PAGE);    /* save_ui_poll() goes on */
     return HOST_UI_EVENT_HANDLED;
 }
@@ -265,6 +290,20 @@ int save_ui_load(const char *path, const char *label)
     return 0;
 }
 
+int save_ui_load_in_game(const struct CPU *cpu)
+{
+    const char *label = host_text("save.in_game", "Load Planet");
+    if (!unfinished() && set_target("-", label)) {
+        if (g.pages && save_service_unsaved(cpu) && !save_service_game_asks(cpu)) {
+            ask(1);
+            return 1;
+        }
+        if (open_in_game()) return 1;
+    }
+    drop(SAVE_OP_LOAD, label);
+    return 0;
+}
+
 int save_ui_init(HostPages *pages)
 {
     memset(&g, 0, sizeof g);
@@ -333,7 +372,7 @@ void save_ui_poll(unsigned long now)
             trace_log("[HOST] load question: %s\n", g.accepted ? "load" : "cancel");
         /* The player has decided, so wait as long as it takes: the game may
          * be showing an event notice behind the question. */
-        if (g.accepted) {
+        if (g.accepted && !g.in_game) {
             if (!submit(SAVE_OP_LOAD, SAVE_DISCARD_UNSAVED, 0))
                 drop(SAVE_OP_LOAD, g.label);
             g.hint_at = now + SAVE_UI_WAIT_MS;
@@ -353,9 +392,7 @@ void save_ui_poll(unsigned long now)
     if (s != SAVE_STATE_DONE) return;
     memcpy(g.planet, o.planet, sizeof g.planet);
     if (o.result == SAVE_FAIL_UNSAVED && g.op == SAVE_OP_LOAD && g.pages) {
-        g.asking = 1;
-        host_pages_open(g.pages, SAVE_UI_PAGE);
-        if (trace_enabled()) trace_log("[HOST] load question: open\n");
+        ask(0);
         return;
     }
     report(&o, now);

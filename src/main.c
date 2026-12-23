@@ -2211,11 +2211,8 @@ static void ui_hub_state(void *user, GuestState *out)
     guest_state_read(((CPU *)user)->mem, MEM_SIZE, out);
 }
 
-/* Without a file window of the system's, the game's own Load Planet does it.
- * That one does not mention unsaved progress, so ask here. */
 static const char *ui_hub_load(void *user, CPU *cpu)
 {
-    static unsigned long warned_until;
     char path[HOST_PATH_MAX];
     (void)user;
     switch (file_dialog_choose_planet(path, sizeof path)) {
@@ -2229,13 +2226,7 @@ static const char *ui_hub_load(void *user, CPU *cpu)
     }
     if (file_dialog_last_error()[0])
         fprintf(stderr, "[DIALOG] load: %s\n", file_dialog_last_error());
-    if (save_service_unsaved(cpu) && (long)(warned_until - host_ms()) <= 0) {
-        warned_until = host_ms() + 15000;
-        return host_text("hub.load_unsaved", "The planet has unsaved progress.  "
-                         "Choose Load again to load another one and lose it.");
-    }
-    warned_until = host_ms();
-    guest_command_submit(GUEST_CMD_LOAD_PLANET, GUEST_CMD_FIRST, 0);
+    save_ui_load_in_game(cpu);
     return NULL;
 }
 

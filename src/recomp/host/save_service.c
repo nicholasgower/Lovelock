@@ -151,6 +151,11 @@ int save_service_unsaved(const CPU *cpu)
                                    changed_since(cpu, &g.player));
 }
 
+int save_service_game_asks(const CPU *cpu)
+{
+    return planet_running(cpu) && cpu->mem[at(DGROUP, D_UNSAVED)] != 0;
+}
+
 int save_service_autosave_due(const CPU *cpu)
 {
     return changed_since(cpu, &g.any);

@@ -4229,6 +4229,22 @@ def scenario_lovelock_menu(args, verbose):
            f"menu commands {posted}")
     pages = re.findall(r"\[UI\] (menu_\w+)", run.text)
     c.need(pages == ["menu_open", "menu_close"] * 6, f"menu {pages}")
+
+    # Without a file window: the question first, then the game's own Load Planet.
+    ui = [*menu(13500, "load"), (14600, "key:ENTER"),
+          *menu(15500, "load"), (16600, "snap:ask"), (16700, "key:TAB"),
+          (16800, "key:ENTER")]
+    run2 = run_scenario(
+        name + "_no_window", keys_script([(t, KEY_ENTER) for t in (1200, 2400)]),
+        mouse_script(new_world_flow_mouse(pause_ms=None)),
+        snaps_script([(16500, "asking"), (18500, "picker")]), 20,
+        args.exe, args.game_dir, extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui)},
+        holds=[*NEW_WORLD_HOLDS, (13400, "planet")])
+    asked = re.findall(r"\[HOST\] load question: (\w+)", run2.text)
+    c.need(asked == ["open", "cancel", "open", "load"], f"load question {asked}")
+    posted = re.findall(r"\[HOST\] command (\w+) posted", run2.text)
+    c.need([x for x in posted if int(x, 16) < 8] == ["01"],
+           f"without a file window: menu commands {posted}")
     return c, run
 
 
