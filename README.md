@@ -52,7 +52,7 @@ auto-answer from public planetary facts), all eight built-in scenario planets,
 Experimental/Average/Hard/Easy toggles, simulation startup, Save Planet,
 Load Planet and clean DOS exit.  The host opens a live window sized to the
 active display mode's native resolution (2x integer scale, e.g. 1280x700 for
-EGA mode 10h) using SDL2 when available or a Win32 GDI window on MSVC builds,
+EGA mode 10h) using SDL2, or Win32 GDI in Windows builds made without SDL2,
 unless `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain
 for automated tests.  Resizing that window larger keeps the DOS-sized header
 buttons/menus and instead expands SimEarth's virtual EGA canvas so the gray
@@ -129,7 +129,7 @@ actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
 | Overlay modules | `GR.OVL`, `GLOBE.OVL`, `MAP.OVL`, `SIM.OVL` — code overlays with a custom descriptor/relocation format |
 | Toolbox | pcrecomp checkout (`PCRECOMP_HOME` or `C:\Users\steph\Documents\pcrecomp`; clone https://github.com/sp00nznet/pcrecomp) |
 | Python for tools | `py -3.14` on Windows (capstone 5.0.7, unicorn 2.1.4; Python 3.10+ on Linux) |
-| Compiler | MSVC (`scripts\build.ps1` or CMake), gcc/clang + SDL2 for Unix-like hosts |
+| Compiler | MSVC (`scripts\build.ps1` or CMake) or MinGW gcc on Windows, gcc/clang for Unix-like hosts; all with SDL2 |
 | Wii U / Aroma | devkitPro `wiiu-dev` + `wiiu-sdl2` (devkitPPC/wut/SDL2) with MSYS2 CMake/Ninja; one-command pipeline `scripts\build_wiiu.ps1`; see [docs/WIIU.md](docs/WIIU.md) |
 
 ## Build and run
@@ -153,10 +153,12 @@ and its loopback REST API, without opening a window.
 #    also emits validated semantic symbol metadata recomp_symbols.h/.c)
 py -3.14 tools/lift_simearth.py
 
-# 2. Build (MSVC build script; add -Release for /O2)
+# 2. Build (MSVC build script; add -Release for /O2).  Get the pinned SDL2 once.
+#    -Gdi builds the Win32 GDI window instead: no SDL2, but no gamepads either.
+py -3.14 scripts\get_sdl_windows.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 
-# or CMake / Visual Studio generator (Win32 GDI window if SDL2 not found)
+# or CMake / Visual Studio generator (-DSIMEARTH_USE_SDL2=OFF: Win32 GDI window)
 cmake -S . -B build/cmake
 cmake --build build/cmake --config Release -- /m
 
@@ -615,6 +617,7 @@ Lovelock/
     check_packages.py      no game files or lifted code in finished packages
     linux_package_test.py  Linux release: real X11 window and PulseAudio sound, game-free
     linux_wayland_test.py  native Wayland window: scaling, input, monitors, title bar
+    windows_backends_test.py  links the SDL2 and GDI game from a Windows package (CI)
     linux_window_smoke.py  WSLg X11 XSendEvent+XTEST interactive flow/close +
                            host CLI/prefs/keymap/enhancement, Save/Load/resize,
                            mute-focus/guest-trace + PulseAudio monitor PC-speaker
@@ -625,7 +628,9 @@ Lovelock/
     build.ps1              MSVC command-line build (Release optional)
     verify_release.ps1     lift/check_symbols/build/audit/smoke (+full/desktop tests/package) gate
     package_release.ps1    clean source-only release zip + sha256 + manifest
+    get_sdl_windows.py     pinned SDL2 for MSVC development builds
     build_sdl_linux.py     static SDL2 for the Linux release (docs/RELEASE.md)
+    build_sdl_windows.py   static SDL2 for the Windows release (docs/RELEASE.md)
     package_builder.py     pinned-toolchain Windows/Linux/AppImage setup+play release builder
   src/
     main.c                 host harness, scripted input, watchdog/snapshots

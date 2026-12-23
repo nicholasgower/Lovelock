@@ -10,8 +10,7 @@
   menu, which the gamepad can use too.  The buttons follow the SNES version, and you
   can change them on the Keyboard shortcuts page.  The
   pointer speed, stick deadzone and a switch are on the Input tab of the settings.
-  This needs an SDL2 build, such as the Linux release; the Windows release does not
-  have it yet.
+  The Windows and Linux releases have it; a Windows build without SDL2 does not.
 - **Easier keys and clicks (`docs/ACCESSIBILITY.md`, #63):** new options on the Input
   tab help if you cannot hold keys or buttons, or press them quickly.  Shift, Ctrl and
   Alt can stay down for the next key, a mouse button can stay down until you click
@@ -97,6 +96,12 @@
   start; older backups and screenshots stay where they are.  If the folder disappears
   while you play, the save fails with a message and your planet goes on.  `--data-dir`
   and launchers still move everything.
+- **SDL2 on Windows (`docs/QOL.md`, #48):** the Windows release now builds the game with
+  SDL2 instead of Win32 GDI, so gamepads work.  Lovelock asks you to build
+  again after the update; settings, saves and window place stay.  The download is 1.1 MB
+  larger.  For developers: `scripts\build.ps1` and CMake now need SDL2
+  (`scripts\get_sdl_windows.py`) and stop without it; `-Gdi` or
+  `-DSIMEARTH_USE_SDL2=OFF` builds the old window, without gamepad support.
 
 ### Fixed
 

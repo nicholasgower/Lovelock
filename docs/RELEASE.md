@@ -37,7 +37,7 @@ artifact families exist:
 - The **RecompLauncher archives** (`Lovelock-v<version>-Windows-x64.zip`,
   `Lovelock-v<version>-Linux-x64.tar.gz`, `Lovelock-v<version>-Linux-x64.AppImage`)
   contain the project-owned setup/play bootstrap (`Lovelock.exe`/`Lovelock`),
-  `recomplauncher.json`, pinned Python/Zig/(Linux) SDL2 build tools, and the
+  `recomplauncher.json`, pinned Python/Zig/SDL2 build tools, and the
   project's runtime/lift sources.  They contain no lifted game code and no
   game files.  On the player's PC the bootstrap copies their SimEarth dump
   (case-insensitively; all-uppercase and all-lowercase dumps are accepted) to
@@ -71,6 +71,9 @@ Prerequisites:
 - Windows with PowerShell 5.1+ and MSVC build tools (the `scripts\*.ps1`
   verification orchestration uses `scripts\build.ps1`), or Linux/WSL2 with
   CMake, Ninja, a C compiler and `libsdl2-dev` for manual CMake builds.
+- On Windows, SDL2 for MSVC: `py -3.14 scripts\get_sdl_windows.py` downloads the
+  pinned package once.  Without it the build stops and names the switch for the
+  Win32 GDI window (`-Gdi`, or `-DSIMEARTH_USE_SDL2=OFF` with CMake).
 - Python 3.10+; on this machine use `py -3.14` (capstone 5.0.7, unicorn 2.1.4
   are needed by the lift driver).
 - A separate [pcrecomp](https://github.com/sp00nznet/pcrecomp) checkout
@@ -95,6 +98,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify_release.ps1
 py -3.14 tools\lift_simearth.py --game-dir "C:\path\to\SimEarth"
 py -3.14 tools\check_symbols.py
 py -3.14 tools\check_docs.py
+py -3.14 scripts\get_sdl_windows.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py --game-dir "C:\path\to\SimEarth"
 py -3.14 tools\save_format.py --selftest
@@ -277,7 +281,8 @@ SHA-256-verified downloads:
 |---|---|---|
 | Zig | 0.15.1 (`x86_64-windows`, `x86_64-linux`) | ziglang.org download index |
 | Python standalone | CPython 3.12.16+20261215 (`windows-msvc`, `linux-gnu`, stripped) | astral-sh/python-build-standalone |
-| SDL2 source / static library | 2.32.10 | libsdl-org/SDL release |
+| SDL2 source / static library (Windows and Linux) | 2.32.10 | libsdl-org/SDL release |
+| SDL2 for MSVC development builds (not shipped) | 2.32.10 VC | libsdl-org/SDL release |
 | appimagetool (packaging only) | 1.9.1 x86_64 | AppImage/appimagetool release |
 | AppImage runtime (start of the AppImage; [licenses](../scripts/appimage-runtime-licenses.txt)) | 20251108 x86_64 | AppImage/type2-runtime release |
 
@@ -287,8 +292,7 @@ The lifter comes from pcrecomp commit `f7aa4db` plus
 stand-in, but first has the packaged one translate a few synthetic bytes that need
 the patch.
 
-The script stages a trimmed `payload/{python,zig,app,licenses,BUILD_ID}` (plus
-`payload/sdl` on Linux), builds the stripped bootstrap with Zig for each target
+The script stages a trimmed `payload/{python,zig,sdl,app,licenses,BUILD_ID}`, builds the stripped bootstrap with Zig for each target
 (`x86_64-windows-gnu` and `x86_64-linux-gnu.2.17`), verifies no generated
 `recomp_*.c`, game files, `.pdb`, Python caches/packages or non-target Zig
 toolchain directories are present, and writes:
@@ -346,6 +350,26 @@ both the staged Windows payload and the extracted Linux tarball):
 
 Full audit, component breakdown and the Rust/Zig/compiler-requirement
 decision report are in [docs/SIZE.md](SIZE.md).
+
+### Windows game and SDL2
+
+The game built on the player's PC links SDL2 statically, as on Linux; the setup window
+stays Win32 GDI and needs no SDL2.  `scripts/build_sdl_windows.py` builds the library in
+`work/release_tools/sdl-windows` from the same pinned source with the pinned Zig, on
+Windows or Linux.  It needs CMake and Ninja, and takes about ten minutes on Windows.
+`package_builder.py` runs it when the library is missing or was built from other inputs.
+
+- **Static, not `SDL2.dll`:** the build stays one program file.  There is no DLL to
+  copy, update or clean up, and none in the wrong place.  A DLL would make the download
+  0.2 MB smaller ([SIZE.md](SIZE.md#windows-game-moved-from-gdi-to-sdl2-2026-12-23)).
+- **Left out:** sound (Lovelock uses winmm), haptics, sensors, OpenGL and Vulkan.  The
+  script stops if Direct3D or one of the gamepad drivers is missing.
+- **License:** `payload/licenses/SDL2-LICENSE.txt`.
+- **Windows on ARM64** runs this x64 package through Windows' own emulation, so it gets
+  SDL2 too.  See [ARM64.md](ARM64.md) for native builds.
+
+Without game files, `tools/windows_backends_test.py --stage <staged release>` checks
+that the packaged sources link with SDL2 and with GDI, also on Linux.
 
 ### Linux programs, glibc and SDL2
 
@@ -506,7 +530,10 @@ documented in [BUILDER.md](BUILDER.md).
   `save_backup_test.py`, `audio_test.py`, `mode_test.py`,
   `error_config_test.py`, `playtest.py`) run locally or in the self-hosted
   workflow.
-  The job `linux-package` builds the Linux tarball and AppImage like a release,
+  The job `linux-package` also builds the Windows zip, checks its contents and links
+  both Windows window backends from it with a stand-in for the lifted code.  It cannot
+  start them.
+  It builds the Linux tarball and AppImage like a release,
   with a stand-in for the lifted code, and requires a real X11 window with the
   right picture and a tone in a real PulseAudio stream, also on Ubuntu 18.04.
   It also upgrades an outdated build with the Build and Play buttons, checks the

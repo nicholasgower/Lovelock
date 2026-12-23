@@ -58,6 +58,7 @@
 #include "recomp/host/host_dpi.h"
 #include "recomp/host/window_size.h"
 #include "recomp/platform/win_dpi.h"
+#include "recomp/platform/win_icon.h"
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
 #include "recomp/host/page_bundle.h"
@@ -4797,6 +4798,13 @@ static void ui_set_window_title(const char *utf8)
 
 static void sdl_set_window_icon(void)
 {
+#ifdef _WIN32
+    HWND win = (HWND)platform_main_window_handle();
+    if (win && win_set_icon(win)) {
+        if (trace_enabled()) trace_log("[HOST] window icon=win32\n");
+        return;
+    }
+#endif
 #ifndef __WIIU__
     SDL_Surface *icon = SDL_CreateRGBSurfaceWithFormatFrom(
         (void *)g_app_icon_argb, APP_ICON_SIZE, APP_ICON_SIZE, 32,
@@ -6835,24 +6843,6 @@ static void ui_set_window_title(const char *utf8)
     DefWindowProcW(g_ui_hwnd, WM_SETTEXT, 0, (LPARAM)wide);
 }
 
-/* Title bar, taskbar and Alt-Tab icons from the executable's own resource. */
-static void ui_win32_set_icon(HINSTANCE inst)
-{
-    HICON big = (HICON)LoadImageA(inst, MAKEINTRESOURCEA(IDI_APPICON),
-                                  IMAGE_ICON, GetSystemMetrics(SM_CXICON),
-                                  GetSystemMetrics(SM_CYICON), 0);
-    HICON small_icon = (HICON)LoadImageA(inst, MAKEINTRESOURCEA(IDI_APPICON),
-                                         IMAGE_ICON,
-                                         GetSystemMetrics(SM_CXSMICON),
-                                         GetSystemMetrics(SM_CYSMICON), 0);
-    if (big) SendMessageA(g_ui_hwnd, WM_SETICON, ICON_BIG, (LPARAM)big);
-    if (small_icon)
-        SendMessageA(g_ui_hwnd, WM_SETICON, ICON_SMALL, (LPARAM)small_icon);
-    if (trace_enabled())
-        trace_log("[HOST] window icon=%s\n",
-                  big && small_icon ? "win32" : "missing");
-}
-
 /* SIMEARTH_UI_SCRIPT snapshot through the real GDI compositor.  It needs only
  * memory DCs, so it also works without a window. */
 static void ui_client_snapshot(const char *name)
@@ -6934,7 +6924,9 @@ void platform_ui_init(void)
                              SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         g_ui_active = 1;
-        ui_win32_set_icon(wc.hInstance);
+        int icon = win_set_icon(g_ui_hwnd);
+        if (trace_enabled())
+            trace_log("[HOST] window icon=%s\n", icon ? "win32" : "missing");
         DragAcceptFiles(g_ui_hwnd, TRUE);
         ShowWindow(g_ui_hwnd, SW_SHOW);
         UpdateWindow(g_ui_hwnd);

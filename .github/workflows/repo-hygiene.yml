@@ -246,7 +246,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: work/release_tools/downloads
-          key: release-tools-${{ hashFiles('scripts/package_builder.py', 'scripts/build_sdl_linux.py') }}
+          key: release-tools-${{ hashFiles('scripts/package_builder.py', 'scripts/build_sdl_*.py') }}
           restore-keys: release-tools-
 
       - name: Build the Linux archives
@@ -264,6 +264,16 @@ jobs:
           chmod +x out/release/*.AppImage
           (cd /tmp && "$GITHUB_WORKSPACE"/out/release/*.AppImage --appimage-extract >/dev/null)
           python tools/check_packages.py out/release/*.tar.gz /tmp/squashfs-root
+
+      # Not started: this only shows that the package can be built and that the
+      # SDL2 and the Win32 GDI game both compile and link.
+      - name: Build the Windows package and link both of its window backends
+        env:
+          PCRECOMP_HOME: ${{ github.workspace }}/pcrecomp
+        run: |
+          python scripts/package_builder.py --platform windows --out work/windows-package
+          python tools/check_packages.py work/windows-package/*.zip
+          python tools/windows_backends_test.py --stage work/release_builder/*-Windows-x64
 
       - name: "Tarball: window, picture and sound"
         run: python tools/linux_package_test.py --wayland --stage /tmp/unpacked

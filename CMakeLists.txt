@@ -148,15 +148,23 @@ if(WIN32)
     target_link_libraries(Lovelock PRIVATE winmm user32 gdi32 comdlg32 shell32)
 endif()
 
-# Interactive window/input: prefer SDL2 when a development package is found
-# (cross-platform Linux/macOS and MSYS2/MinGW builds); otherwise the Windows
-# host falls back to its built-in Win32 GDI window, or a headless build.
-option(SIMEARTH_USE_SDL2 "Use SDL2 window/input when available" ON)
+# Window and input: SDL2.  OFF gives the Win32 GDI window on Windows, which has no
+# gamepad support, and a headless program elsewhere.
+option(SIMEARTH_USE_SDL2 "Use SDL2 for the window, input and gamepads" ON)
 set(_sdl_found FALSE)
 if(SIMEARTH_USE_SDL2)
+    if(MSVC)    # scripts/get_sdl_windows.py
+        file(GLOB _sdl_msvc "${CMAKE_CURRENT_SOURCE_DIR}/work/release_tools/sdl-msvc/SDL2-*")
+        list(APPEND CMAKE_PREFIX_PATH ${_sdl_msvc})
+    endif()
     find_package(SDL2 CONFIG QUIET)
     if(TARGET SDL2::SDL2)
         target_link_libraries(Lovelock PRIVATE SDL2::SDL2)
+        if(MSVC)
+            add_custom_command(TARGET Lovelock POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:Lovelock>)
+        endif()
         target_compile_definitions(Lovelock PRIVATE SIMEARTH_USE_SDL2 SDL_MAIN_HANDLED)
         set(_sdl_found TRUE)
     elseif(TARGET SDL2::SDL2-static)
@@ -179,8 +187,13 @@ if(SIMEARTH_USE_SDL2)
     endif()
     if(_sdl_found)
         message(STATUS "Lovelock: using SDL2 for window/input")
+    elseif(WIN32)
+        message(FATAL_ERROR "Lovelock: SDL2 not found.  For MSVC, run "
+            "'py -3.14 scripts/get_sdl_windows.py'; for MinGW, install its SDL2 package or set "
+            "CMAKE_PREFIX_PATH.  To build the Win32 GDI window instead, without gamepad "
+            "support, pass -DSIMEARTH_USE_SDL2=OFF.")
     else()
-        message(STATUS "Lovelock: SDL2 not found; using Win32 GDI window or headless")
+        message(STATUS "Lovelock: SDL2 not found; building a headless program")
         if(APPLE)
             message(WARNING "Lovelock: without SDL2 this macOS build has no window. "
                 "Run 'brew install sdl2', or pass -DSIMEARTH_USE_SDL2=OFF for a headless build.")

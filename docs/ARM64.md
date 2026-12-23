@@ -7,7 +7,8 @@ no ARM64 download yet; you build it yourself.
 | Target | State |
 |---|---|
 | Linux ARM64 | Builds with GCC or Zig.  Selftests pass on real hardware in CI; the full game passes headless tests under QEMU.  Window, sound and physical devices have not been tried. |
-| Windows ARM64 | Compiles and links with Zig (`aarch64-windows-gnu`).  Never run. |
+| Windows on ARM64, release package | The x64 package runs through Windows' own emulation, with the SDL2 window.  Not tried on such a PC. |
+| Windows ARM64, native | Compiles and links with Zig (`aarch64-windows-gnu`), with the Win32 GDI window.  Never run. |
 | macOS ARM64 | Host code and `Lovelock.app` build with Apple Clang, and selftests pass, in CI.  The full program has only been linked with Zig (`aarch64-macos`), headless, and never run.  See [MACOS.md](MACOS.md). |
 | ARM64 release archives | Not built.  See [Packaging](#packaging). |
 
@@ -94,5 +95,7 @@ ARM64 archives still need:
 5. a test on real ARM64 hardware with a window and sound.
 
 For Windows with MSVC, `scripts/build.ps1` is x64 only and the MSVC ARM64
-tools are an extra Visual Studio component that has not been tried.  For macOS,
+tools are an extra Visual Studio component that has not been tried.  SDL2's official
+MSVC package has no ARM64 library: use CMake with `-DSIMEARTH_USE_SDL2=OFF` for the GDI
+window, or build SDL2 for ARM64 yourself and name it with `CMAKE_PREFIX_PATH`.  For macOS,
 see [MACOS.md](MACOS.md); code signing and a bundled SDL2 are still open.
