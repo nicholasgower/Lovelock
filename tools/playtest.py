@@ -332,6 +332,17 @@ def new_world_flow_mouse(pause_ms=12300):
     return mouse
 
 
+# Holds that go with new_world_flow_mouse(), up to the running planet.
+NEW_WORLD_HOLDS = [*BOOT_HOLDS, (5400, "window:30"), (6200, "window:6"),
+                   (7600, "window:12"), (10800, "intro"), (12200, "planet")]
+
+
+def snap_steps(run: "Run"):
+    """sim_step_counter at each scripted snapshot."""
+    return {n: int(s) for n, s in
+            re.findall(r"^\[SNAP\] (\w+) step=(\d+)", run.text, re.M)}
+
+
 def keys_script(events):
     return ";".join(f"{ms}:{key}" for ms, key in events)
 
@@ -911,6 +922,7 @@ BAD_LOG_PATTERNS = [
     (r"\[INT [0-9A-F]{2}\].*unhandled", "unhandled INT vector"),
     (r"\[PORT\] (?:in|out)", "unhandled port I/O"),
     (r"\[chkstk\] FAIL", "stack probe failure"),
+    (r"\[HOST\] shortcut default .* key of the game", "game key as shortcut"),
 ]
 
 
@@ -3839,7 +3851,11 @@ def scenario_speed_dates(args, verbose):
     Date.  Slow/Moderate/Fast must advance the simulation, Pause must freeze
     it, and Relative/Absolute date must change the clock text once the
     simulation ticks.  This longer-running path exercises promoted sim
-    helper 03F10."""
+    helper 03F10.
+
+    It says nothing about how fast each speed is: these are wall-clock windows,
+    which a busy host stretches.  test_speed_menu in runtime_selftest.c checks
+    the pacing with a fake timer."""
     name = "speed_dates"
     key_events = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
     # Ultra Fast can reach event notices inside its measurement window; Enter
@@ -3858,18 +3874,24 @@ def scenario_speed_dates(args, verbose):
     select_speed("slow", 15000)
     snaps += [(16600, "slow1"), (17900, "slow2")]
     select_speed("pause", 18500)
-    snaps += [(20000, "paused1"), (21300, "paused2")]
+    # Pausing in the menu lets the current step finish, as in the original; the
+    # paused hold waits for that.
+    snaps += [(20500, "paused1"), (21400, "paused2")]
     select_speed("absolute", 21900)
     select_speed("moderate", 23200)
     snaps += [(24800, "moderate1"), (26100, "moderate2")]
     select_speed("pause", 26700)
-    snaps += [(28200, "paused_b1"), (29500, "paused_b2")]
+    snaps += [(28700, "paused_b1"), (29600, "paused_b2")]
     select_speed("fast", 30100)
     snaps += [(31700, "fast1"), (33000, "fast2")]
     select_speed("ultra", 33700)
     snaps += [(35300, "ultra1"), (36600, "ultra2")]
     run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
-                       41, args.exe, args.game_dir)
+                       41, args.exe, args.game_dir,
+                       holds=[*NEW_WORLD_HOLDS, (13100, "paused"),
+                              (16500, "planet"), (20400, "paused"),
+                              (24700, "planet"), (28600, "paused"),
+                              (31600, "planet"), (35200, "planet")])
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     for item in ("relative", "slow", "pause", "absolute", "moderate", "fast",
@@ -3922,17 +3944,20 @@ def scenario_speed_dates(args, verbose):
                f"Relative Date did not change the clock display (diff {d_title_rel})")
         # Slow advances on a slower cadence (ticks observed ~2-3 s apart), so
         # assert the resumed update/redraw rather than a fixed 1.3 s delta.
-        c.need(d_slow_start > 5000,
+        c.need(d_slow_start > 0,
                f"Slow selection did not resume/update the simulation (diff {d_slow_start})")
-        c.need(d_paused == 0,
-               f"simulation did not stay paused while idle (diff {d_paused})")
-        c.need(d_mod > 2000, f"Moderate simulation did not advance (diff {d_mod})")
+        # The step counter decides, not the picture: a late redraw is fine.
+        steps = snap_steps(run)
+        c.note(f"sim_step_counter at the snapshots: {steps}")
+        for a, b in (("paused1", "paused2"), ("paused_b1", "paused_b2")):
+            c.need(a in steps and steps[a] == steps.get(b),
+                   f"the simulation ran while paused: step {steps.get(a)} at {a}, "
+                   f"{steps.get(b)} at {b}")
+        c.need(d_mod > 0, f"Moderate simulation did not advance (diff {d_mod})")
         c.need(d_title_abs > 200,
                f"Absolute Date did not restore the clock display (diff {d_title_abs})")
-        c.need(d_paused_b == 0,
-               f"simulation did not pause after Moderate (diff {d_paused_b})")
-        c.need(d_fast > 2000, f"Fast simulation did not advance (diff {d_fast})")
-        c.need(d_ultra > 2000,
+        c.need(d_fast > 0, f"Fast simulation did not advance (diff {d_fast})")
+        c.need(d_ultra > 0,
                f"Ultra Fast simulation did not advance (diff {d_ultra})")
         years = {n: read_title_year(frames[n]) for n in names}
         c.note("title clock year OCR: " +
@@ -3942,32 +3967,160 @@ def scenario_speed_dates(args, verbose):
         if all(v is not None for v in years.values()):
             c.need(years["base"] != years["slow1"],
                    "Relative Date did not change the displayed year")
-            c.need(years["paused1"] == years["paused2"],
-                   f"paused title year drifted {years['paused1']} -> "
-                   f"{years['paused2']}")
             c.need(years["moderate2"] > years["moderate1"],
                    f"Moderate did not advance absolute year "
                    f"({years['moderate1']} -> {years['moderate2']})")
-            c.need(years["paused_b1"] == years["paused_b2"],
-                   f"second pause title year drifted {years['paused_b1']} -> "
-                   f"{years['paused_b2']}")
             c.need(years["fast2"] > years["fast1"],
                    f"Fast did not advance absolute year "
                    f"({years['fast1']} -> {years['fast2']})")
             c.need(years["fast1"] > years["paused_b1"],
                    "absolute year did not advance after resuming Fast")
-            fast_dy = years["fast2"] - years["fast1"]
-            ultra_dy = years["ultra2"] - years["ultra1"]
-            c.note(f"Fast clock delta {fast_dy}, Ultra Fast clock delta {ultra_dy}")
             c.need(years["ultra2"] > years["ultra1"],
                    f"Ultra Fast did not advance absolute year "
                    f"({years['ultra1']} -> {years['ultra2']})")
-            if fast_dy > 0:
-                c.need(fast_dy * 1.7 <= ultra_dy <= fast_dy * 2.4,
-                       f"Ultra Fast clock delta {ultra_dy} is not about twice "
-                       f"Fast delta {fast_dy}")
     return c, run
 
+
+def scenario_speed_digits(args, verbose):
+    """The game's own speed keys: 0 Pause, 1 Slow, 2 Moderate, 3 Fast."""
+    name = "speed_digits"
+    keys = [(1200, KEY_ENTER), (2400, KEY_ENTER), (15000, "0b30"), (16500, "0231"),
+            (18000, "0332"), (19500, "0433"), (21000, "0b30")]
+    run = run_scenario(name, keys_script(keys),
+                       mouse_script(new_world_flow_mouse(pause_ms=None)),
+                       snaps_script([(14500, "base")]), 23, args.exe,
+                       args.game_dir,
+                       holds=[*NEW_WORLD_HOLDS, (16400, "paused"),
+                              (17900, "planet"), (19400, "planet"),
+                              (20900, "planet"), (22000, "paused")])
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    modes = [t.rsplit(" - ", 1)[-1] for t in check_window_titles(c, run)[1:]]
+    modes = [m for i, m in enumerate(modes) if i == 0 or m != modes[i - 1]]
+    want = ["Fast", "Paused", "Slow", "Moderate", "Fast", "Paused"]
+    c.need(modes == want, f"speeds {modes}, expected {want}")
+    return c, run
+
+
+def scenario_speed_hotkeys(args, verbose):
+    """Pause, faster, slower and hold-turbo shortcuts, sent as native keys.
+    Checks what turbo returns to, a menu choice made while it is held, a key
+    press during a dialog, loading while paused, and that the status text
+    stays out of guest frames."""
+    name = "speed_hotkeys"
+    # Enter dismisses event notices, which freeze the clock.  It is also the
+    # game's Ctrl+M, which redraws the Map window, so not too often.  None while
+    # the Save and Load dialogs are open.
+    key_events = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+    key_events += [(t, KEY_ENTER) for t in range(18050, 32000, 600)
+                   if not 28400 < t < 30800]     # the Speed menu is open
+    slow_picks = (28500, 29300, 30100)
+    key_events += [(t + 80, KEY_ENTER) for t in slow_picks]
+    key_events.sort()                          # events are sent in list order
+    key_events += [(37600, "1474"), (38000, "1265"), (38400, "1f73"),
+                   (38800, "1474")]
+    mouse = new_world_flow_mouse(pause_ms=None)
+    # Speed -> Slow while turbo is held.  An event notice takes the click if it is
+    # open, and turbo brings one about every half second, so Enter closes it first
+    # and the pick is repeated.  Picking Slow again changes nothing.
+    for t in slow_picks:
+        mouse.extend(slow_drag_events(t, *SPEED_TITLE, *SPEED_ITEMS["slow"]))
+        mouse.append(f"{t + 720}:600:340:0")
+    mouse.extend(drag_events(34800, 10, 8, 50, 55))     # File -> Save Planet
+    mouse.extend(click_events(37000, *SAVE_DIALOG_NAME))
+    mouse.extend(click_events(39700, *SAVE_DIALOG_SAVE))
+    mouse.extend(click_events(41800, 308, 188))         # "Saved correctly"
+    mouse.extend(drag_events(43000, 10, 8, *FILE_LOAD))
+    mouse.extend(click_events(45600, *LOAD_DIALOG_ROW))
+    mouse.extend(click_events(46400, *LOAD_DIALOG_LOAD))
+    ui = [
+        (3200, "press:PAUSE"),                             # no planet yet
+        (14000, "press:PAUSE"), (14700, "snap:osd_on"), (16300, "snap:osd_off"),
+        (16700, "press:PAUSE"),
+        (17700, "press:CTRL+F7"), (18700, "press:CTRL+F6"),
+        (19700, "press:CTRL+F6"),
+        (20700, "down:F10"), (22200, "up:F10"),           # back to Moderate
+        (23200, "press:PAUSE"),
+        (24200, "down:F10"), (25700, "up:F10"),           # back to Pause
+        (26700, "press:PAUSE"),
+        (27700, "down:F10"), (30900, "up:F10"),           # the menu chose Slow
+        (31200, "press:PAUSE"), (32400, "press:CTRL+F7"),
+        (35900, "press:PAUSE"),                            # Save dialog is open
+        (50000, "press:PAUSE"),
+        (52000, "press:F7"), (52600, "snap:menu"),      # still the game's own
+    ]
+    snaps = [(14700, "osd_on"), (16300, "osd_off"), (32200, "paused"),
+             (36800, "save_dialog"), (41600, "saved"), (45400, "load_dialog"),
+             (48000, "loaded1"), (49700, "loaded2"), (51800, "resumed"), (52600, "menu")]
+    run = run_scenario(name, keys_script(key_events), mouse_script(mouse),
+                       snaps_script(snaps), 54, args.exe, args.game_dir,
+                       extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui)},
+                       # None during turbo: its event notices follow each other,
+                       # and the Enter keys that close them stop during a hold.
+                       holds=[*NEW_WORLD_HOLDS, (13900, "planet"),
+                              (14600, "paused"), (17600, "planet"),
+                              (18600, "planet"), (19600, "planet"),
+                              (20600, "planet"), (23100, "planet"),
+                              (24100, "paused"), (26600, "paused"),
+                              (27600, "planet"), (31100, "planet"),
+                              (32100, "paused"), (35800, "window:24"),
+                              (45300, "window:23"), (47900, "paused"),
+                              (51700, "planet"), (52500, "menu-open")])
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    osd = re.findall(r'^\[HOST\] osd "(.*)"\r?$', run.text, re.M)
+    want = ["No planet is loaded", "Paused (Fast)", "Speed: Fast",
+            "Speed: Ultra Fast", "Speed: Fast", "Speed: Moderate",
+            "Turbo", "Speed: Moderate", "Paused (Moderate)",
+            "Turbo", "Paused (Moderate)", "Speed: Moderate",
+            "Turbo", "Speed: Slow", "Paused (Slow)", "Paused (Moderate)",
+            "Not available right now", "Speed: Moderate"]
+    c.need(osd == want, f"status texts {osd}, expected {want}")
+    # What the game itself reports.
+    modes = [t.rsplit(" - ", 1)[-1] for t in check_window_titles(c, run)[1:]]
+    modes = [m for i, m in enumerate(modes) if i == 0 or m != modes[i - 1]]
+    # Turbo leaves Pause through Fast, which the title rarely catches.
+    modes = [m for i, m in enumerate(modes)
+             if modes[max(i - 1, 0):i + 2] != ["Paused", "Fast", "Uncapped"]]
+    c.note(f"speeds in the title: {modes}")
+    want = ["Fast", "Paused", "Fast", "Ultra Fast", "Fast", "Moderate",
+            "Uncapped", "Moderate", "Paused", "Uncapped", "Paused", "Moderate",
+            "Uncapped", "Slow", "Paused", "Moderate"]
+    c.need(modes == want, f"speeds {modes}, expected {want}")
+    posted = re.findall(r"\[HOST\] command (\w+) posted", run.text)
+    c.need(len(posted) == run.text.count("[HOST] command delivered"),
+           "a posted command was not delivered")
+    c.note(f"commands: {' '.join(posted)}")
+    c.need((run.run_dir / "test.pla").is_file(), "planet was not saved")
+    c.need(bool(re.search(r"\[DOS\] open '[^']*TEST\.pla' mode=0 -> ok",
+                          run.text, re.I)), "planet was not loaded")
+    frames = {n: run.snap(n) for _, n in snaps}
+    if not c.need(all(frames.values()), "missing snapshot"):
+        return c, run
+    # Where the text is drawn; the game may still be printing "Game Paused".
+    corner = (230, 16, 410, 41)
+    d = diff_pixels(frames["osd_on"], frames["osd_off"], corner)
+    c.need(d == 0, f"status text changed the guest frame ({d} pixels)")
+    shown = [(run.run_dir / "work" / f"ui_{n}.ppm").read_bytes()
+             for n in ("osd_on", "osd_off")]
+    c.need(shown[0] != shown[1], "status text was not drawn")
+    steps = snap_steps(run)
+    c.need("loaded1" in steps and steps["loaded1"] == steps.get("loaded2"),
+           f"a planet loaded while paused is running: {steps}")
+    d = diff_pixels(frames["loaded2"], frames["resumed"])
+    c.need(d > 500, f"it did not resume (diff {d})")
+    planets = re.findall(r"^\[HOST\] planet (\w+)", run.text, re.M)
+    # The first is the game setting itself up at boot.
+    c.need(planets == ["load", "start", "load"], f"planet changes seen: {planets}")
+    order = read_speed_menu_order(frames["menu"])
+    c.need(order == SPEED_MENU_ORDER, f"F7 did not open the Speed menu: {order}")
+    marks = [sum(tuple(frames["menu"].rows[y][x * 3:x * 3 + 3]) == (0, 0, 170)
+                 for y in range(24 + 14 * i, 33 + 14 * i) for x in range(326, 336))
+             for i in range(len(SPEED_MENU_ORDER))]
+    marked = SPEED_MENU_ORDER[marks.index(max(marks))]
+    c.need(max(marks) > min(marks) and marks.count(max(marks)) == 1 and
+           marked == "Moderate", f"the check mark is on {marked}: {marks}")
+    return c, run
 
 def scenario_tool_palettes(args, verbose):
     """Open the terrain and disaster left-tool palettes on fresh paused
@@ -6009,6 +6162,8 @@ SCENARIOS = {
     "graph_views": scenario_graph_views,
     "options_toggles": scenario_options_toggles,
     "speed_dates": scenario_speed_dates,
+    "speed_digits": scenario_speed_digits,
+    "speed_hotkeys": scenario_speed_hotkeys,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,

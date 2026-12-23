@@ -43,7 +43,7 @@ static void on_press(void *u)
 static void on_release(void *u) { note("-", (const char *)u); }
 
 #define DEF(name, keys) \
-    { name, name " label", keys, on_press, on_release, (void *)name }
+    { name, name " label", keys, on_press, on_release, (void *)name, 1 }
 static const HostActionDef g_defs[] = {
     DEF("overlay", "F9"),
     DEF("fullscreen", "F11, Alt+Enter"),
@@ -59,12 +59,40 @@ static const uint8_t g_hotkeys[HOST_GUEST_HOTKEYS] = {
     0x48, 0x50, 0x4B, 0x4D, 0x47, 0x4F, 0x49, 0x51, 0x4C, 0x52, 0x53, 0x39,
     0x3B, 0x19, 0x4E, 0x4A, 0x1E, 0x2C
 };
+/* menu_key_table as it is in SIMEARTH.EXE. */
+#define MENU_KEY(k, t) (k) & 0xFF, (k) >> 8, (t) & 0xFF, (t) >> 8
+static const uint8_t g_menu_keys[] = {
+    MENU_KEY(0x821, 0xFE00), MENU_KEY(0x811, 0xFE01), MENU_KEY(0x832, 0xFE02),
+    MENU_KEY(0x822, 0xFE03), MENU_KEY(0x818, 0xFE04), MENU_KEY(0x81F, 0xFE05),
+    MENU_KEY(0x820, 0xFE06), MENU_KEY(0x83C, 0xFE00), MENU_KEY(0x83D, 0xFE01),
+    MENU_KEY(0x83E, 0xFE02), MENU_KEY(0x83F, 0xFE03), MENU_KEY(0x840, 0xFE04),
+    MENU_KEY(0x841, 0xFE05), MENU_KEY(0x842, 0xFE06), MENU_KEY(0x30, 0xFD53),
+    MENU_KEY(0x31, 0xFD52), MENU_KEY(0x32, 0xFD51), MENU_KEY(0x33, 0xFD50),
+    MENU_KEY(0x0E, 0xFD00), MENU_KEY(0x13, 0xFD02), MENU_KEY(0x0C, 0xFD01),
+    MENU_KEY(0x05, 0xFD10), MENU_KEY(0x0D, 0xFD11), MENU_KEY(0x0F, 0xFD12),
+    MENU_KEY(0x07, 0xFD13), MENU_KEY(0x08, 0xFD14), MENU_KEY(0x12, 0xFD15),
+    MENU_KEY(0x14, 0xFD16), MENU_KEY(0x15, 0xFD41), MENU_KEY(0x04, 0xFD61),
+    MENU_KEY(0x18, 0xFD07), 0, 0, 0, 0
+};
 static struct KeyMap g_map;
+static int g_game_defaults;
+
+static void count_game_defaults(const char *line)
+{
+    if (strstr(line, "is a key of the game")) g_game_defaults++;
+}
 
 static uint32_t azerty(uint16_t code)
 {
     return code == 0x10 ? 'a' : code == 0x1E ? 'q' : code == 0x03 ? 0xE9 : 0;
 }
+
+static uint32_t swapped_s(uint16_t code)
+{
+    return code == 0x30 ? 's' : code == 0x1F ? 'b' : 0;
+}
+
+static HostActionsEnv g_test_env;
 
 static void setup(void)
 {
@@ -72,8 +100,12 @@ static void setup(void)
     memset(&env, 0, sizeof env);
     env.guest_hotkeys = g_hotkeys;
     env.guest_hotkey_n = sizeof g_hotkeys;
+    env.guest_menu_keys = g_menu_keys;
+    env.guest_menu_key_n = HOST_GUEST_MENU_KEYS;
+    env.log = count_game_defaults;
     env.keymap = &g_map;
     keymap_init(&g_map);
+    g_test_env = env;
     host_actions_init(&env);
     for (int i = 0; i < COUNT; i++)
         CHECK(host_action_register(&g_defs[i], g_err, sizeof g_err) == i);
@@ -214,6 +246,14 @@ static void test_dispatch(void)
     CHECK(host_actions_match(key("Ctrl+Shift+F12")) == COPY);
     CHECK(host_actions_match(key("Alt+Shift+F12")) == REVEAL);
     CHECK(host_actions_match(key("F10")) == -1);
+    /* Keys the game opens menus with, and the held one, match exactly. */
+    CHECK(host_action_assign(TURBO, 0, key("F8"), g_err, sizeof g_err) == 0);
+    CHECK(host_action_assign(TURBO, 1, key("F10"), g_err, sizeof g_err) == 0);
+    CHECK(host_actions_match(key("F8")) == TURBO &&
+          host_actions_match(key("Shift+F8")) == -1);
+    CHECK(host_actions_match(key("F10")) == TURBO &&
+          host_actions_match(key("Shift+F10")) == -1);
+    CHECK(host_action_reset(TURBO, g_err, sizeof g_err) == 0);
 
     CHECK(down("F11") && repeat("F11") && repeat("F11") && up("F11"));
     CHECK(log_is("+fullscreen -fullscreen "));
@@ -280,11 +320,20 @@ static void test_dispatch(void)
 static void test_conflicts(void)
 {
     static const struct { const char *keys; HostConflict want; } cases[] = {
-        { "F5", HOST_CONFLICT_NONE }, { "Ctrl+T", HOST_CONFLICT_NONE },
+        /* menu_key_table: F-keys, Alt+letter, digits, Ctrl+letter. */
+        { "F2", HOST_CONFLICT_GUEST_HOTKEY }, { "F5", HOST_CONFLICT_GUEST_HOTKEY },
+        { "F7", HOST_CONFLICT_GUEST_HOTKEY }, { "F8", HOST_CONFLICT_GUEST_HOTKEY },
+        { "F10", HOST_CONFLICT_NONE }, { "Ctrl+F7", HOST_CONFLICT_NONE },
+        { "Shift+F7", HOST_CONFLICT_NONE }, { "Ctrl+F6", HOST_CONFLICT_NONE },
+        { "Alt+S", HOST_CONFLICT_GUEST_HOTKEY }, { "Alt+F", HOST_CONFLICT_GUEST_HOTKEY },
+        { "0", HOST_CONFLICT_GUEST_HOTKEY }, { "3", HOST_CONFLICT_GUEST_HOTKEY },
+        { "4", HOST_CONFLICT_GUEST_KEY }, { "Ctrl+0", HOST_CONFLICT_NONE },
+        { "Ctrl+S", HOST_CONFLICT_GUEST_HOTKEY }, { "S", HOST_CONFLICT_GUEST_KEY },
+        { "Ctrl+T", HOST_CONFLICT_GUEST_HOTKEY }, { "Ctrl+B", HOST_CONFLICT_NONE },
         { "Alt+T", HOST_CONFLICT_NONE }, { "Pause", HOST_CONFLICT_GUEST_KEY },
         { "T", HOST_CONFLICT_GUEST_KEY }, { "Shift+T", HOST_CONFLICT_GUEST_KEY },
         { "Ctrl+Alt+E", HOST_CONFLICT_GUEST_KEY },
-        { "Enter", HOST_CONFLICT_GUEST_KEY }, { "Tab", HOST_CONFLICT_GUEST_KEY },
+        { "Enter", HOST_CONFLICT_GUEST_HOTKEY }, { "Tab", HOST_CONFLICT_GUEST_KEY },
         /* hotkey_lookup_table, with the modifiers each arm accepts. */
         { "Up", HOST_CONFLICT_GUEST_HOTKEY }, { "Num8", HOST_CONFLICT_GUEST_HOTKEY },
         { "Ctrl+Up", HOST_CONFLICT_NONE },
@@ -320,9 +369,112 @@ static void test_conflicts(void)
     CHECK(host_action_check(FULL, key("F11"), &other, NULL, 0) ==
           HOST_CONFLICT_NONE && other == -1);
     /* The guest sees the key its --keymap turns this one into. */
-    keymap_add(&g_map, 0x14, 0x1970);       /* T -> P */
-    CHECK(host_action_check(TURBO, key("Ctrl+T"), NULL, NULL, 0) ==
+    keymap_add(&g_map, 0x30, 0x1970);       /* B -> P */
+    CHECK(host_action_check(TURBO, key("Ctrl+B"), NULL, NULL, 0) ==
           HOST_CONFLICT_GUEST_HOTKEY);
+    keymap_add(&g_map, 0x44, 0x4100);       /* F10 -> F7 */
+    CHECK(host_action_check(TURBO, key("F10"), NULL, NULL, 0) ==
+          HOST_CONFLICT_GUEST_HOTKEY);
+    keymap_add(&g_map, 0x31, 0x0B30);       /* N -> 0 */
+    CHECK(host_action_check(TURBO, key("N"), NULL, NULL, 0) ==
+          HOST_CONFLICT_GUEST_HOTKEY);
+
+    /* Ctrl+letter goes by the character on the key: Q types A on AZERTY. */
+    HostActionsEnv env;
+    memset(&env, 0, sizeof env);
+    env.guest_menu_keys = g_menu_keys;
+    env.guest_menu_key_n = HOST_GUEST_MENU_KEYS;
+    env.key_char = swapped_s;
+    host_actions_init(&env);
+    CHECK(host_action_register(&g_defs[TURBO], NULL, 0) == 0);
+    CHECK(host_action_check(0, key("Ctrl+B"), NULL, NULL, 0) ==
+          HOST_CONFLICT_GUEST_HOTKEY);
+    CHECK(host_action_check(0, key("Ctrl+S"), NULL, NULL, 0) == HOST_CONFLICT_NONE);
+}
+
+/* No shortcut in g_ui_actions may be a key of the game by default. */
+static void test_shipped_defaults(void)
+{
+    static const HostActionDef bad = DEF("bad", "F7, F4");
+    static char src[400000], str[32][3][64];
+    static HostActionDef def[32];
+    char path[600];
+    int n = 0;
+    setup();
+    g_game_defaults = 0;
+    CHECK(host_action_register(&bad, NULL, 0) >= 0 && g_game_defaults == 2);
+
+    snprintf(path, sizeof path, "%s", __FILE__);
+    for (char *s = path; *s; s++) if (*s == '\\') *s = '/';
+    char *cut = strstr(path, "tools/host_tests/");
+    CHECK(cut != NULL);
+    if (!cut) return;
+    snprintf(cut, sizeof path - (size_t)(cut - path), "src/main.c");
+    FILE *f = fopen(path, "rb");
+    CHECKF(f != NULL, "cannot read %.200s", path);
+    if (!f) return;
+    src[fread(src, 1, sizeof src - 1, f)] = '\0';
+    fclose(f);
+    char *s = strstr(src, "HostActionDef g_ui_actions[] = {");
+    char *end = s ? strstr(s, "\n};") : NULL;
+    CHECK(s && end);
+    if (!s || !end) return;
+    setup();
+    host_actions_init(&g_test_env);
+    g_game_defaults = 0;
+    while ((s = strstr(s, "\n    { ")) != NULL && s < end && n < 32) {
+        int first = s[7] != '"';       /* HOST_ACTION_OVERLAY */
+        s += 7;
+        if (first) snprintf(str[n][0], sizeof str[n][0], "%s", HOST_ACTION_OVERLAY);
+        for (int k = first; k < 3; k++) {
+            s = strchr(s, '"') + 1;
+            size_t len = strcspn(s, "\"");
+            snprintf(str[n][k], sizeof str[n][k], "%.*s", (int)len, s);
+            s += len + 1;
+        }
+        def[n].id = str[n][0];
+        def[n].label = str[n][1];
+        def[n].def = str[n][2];
+        def[n].press = on_press;
+        CHECKF(host_action_register(&def[n], g_err, sizeof g_err) == n,
+               "%s", g_err);
+        n++;
+    }
+    CHECKF(n >= 9, "found only %d actions", n);
+    CHECK(host_action_find("turbo") >= 0 && host_action_find("pause") >= 0);
+    CHECK(g_game_defaults == 0);
+}
+
+/* A --keymap from before the action existed keeps its key. */
+static void test_keymap_first(void)
+{
+    static const HostActionDef late = {
+        "late", "late label", "F10, Ctrl+F6", on_press, on_release,
+        (void *)"late", 0
+    };
+    setup();
+    keymap_add(&g_map, 0x44, 0x1C0D);           /* F10 -> Enter */
+    keymap_add(&g_map, 0x57, 0x1C0D);           /* F11, an old default */
+    int i = host_action_register(&late, g_err, sizeof g_err);
+    CHECK(i == COUNT && bound(i, "Ctrl+F6") && host_action_is_default(i));
+    CHECK(host_actions_match(key("F10")) == -1 && !down("F10"));
+    CHECK(host_actions_match(key("F11")) == FULL);
+    CHECK(host_action_assign(i, 0, key("F10"), g_err, sizeof g_err) == 0);
+    CHECK(host_actions_match(key("F10")) == i);
+    CHECK(host_action_reset(i, g_err, sizeof g_err) == 0 && bound(i, "Ctrl+F6"));
+
+    /* An entry for UP covers the arrow key, one for SCROLLLOCK not Pause. */
+    static const HostActionDef keys[] = {
+        { "late_pause", "p", "Pause", on_press, on_release, (void *)"p", 0 },
+        { "late_up", "u", "Ctrl+Up", on_press, on_release, (void *)"u", 0 }
+    };
+    setup();
+    keymap_add(&g_map, 0x46, 0x1E61);           /* Scroll Lock -> a */
+    keymap_add(&g_map, 0x48, 0x1E61);           /* Up -> a */
+    i = host_action_register(&keys[0], g_err, sizeof g_err);
+    CHECK(i >= 0 && bound(i, "Pause"));
+    i = host_action_register(&keys[1], g_err, sizeof g_err);
+    CHECK(i >= 0 && host_action_binding(i, 0).kind == HOST_BIND_NONE);
 }
 
 static void test_assign(void)
@@ -414,7 +566,7 @@ static void test_capture(void)
 
     /* Enter itself: its own repeat must not confirm it. */
     host_capture_start(TURBO, 1);
-    CHECK(down("Enter") && c->conflict == HOST_CONFLICT_GUEST_KEY);
+    CHECK(down("Enter") && c->conflict == HOST_CONFLICT_GUEST_HOTKEY);
     CHECK(repeat("Enter") && up("Enter") && c->state == HOST_CAPTURE_ASK);
     host_capture_accept();
     CHECK(c->state == HOST_CAPTURE_OFF && bound(TURBO, "F11, Enter"));
@@ -560,7 +712,7 @@ static void test_file(void)
     setup();
     CHECK(host_profiles_load("no_such_dir/x.ini", g_err, sizeof g_err) == 0);
     host_capture_start(TURBO, 0);
-    CHECK(down("F5") && host_capture()->error && !host_capture()->saved);
+    CHECK(down("F13") && host_capture()->error && !host_capture()->saved);
     CHECK(strstr(host_capture()->message, "cannot write") != NULL);
     CHECK(bound(TURBO, "none"));
 }
@@ -571,6 +723,8 @@ int main(void)
     test_register();
     test_dispatch();
     test_conflicts();
+    test_shipped_defaults();
+    test_keymap_first();
     test_assign();
     test_capture();
     test_file();

@@ -21,8 +21,12 @@
 #include "recomp/host/host_clipboard.h"
 #include "recomp/host/page_shortcuts.h"
 #include "recomp/host/screenshot.h"
-#include "recomp/host/save_txn.h"
+#include "recomp/host/guest_command.h"
+#include "recomp/host/guest_speed.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/host_osd.h"
+#include "recomp/host/host_text.h"
+#include "recomp/host/save_txn.h"
 #include "recomp/host/script_clock.h"
 #include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
@@ -1988,18 +1992,109 @@ static void ui_action_screenshot(void *user)
     g_ui_screenshot_req = *(const enum UiShotAction *)user;
 }
 
+/* Speed shortcuts only record a wish; the game's main loop acts on it
+ * (host/guest_speed.h). */
+static void ui_action_pause(void *user)
+{
+    (void)user;
+    guest_speed_toggle_pause(host_ms());
+}
+
+static const int g_ui_speed_dir[] = { 1, -1 };
+
+static void ui_action_speed(void *user)
+{
+    guest_speed_step(*(const int *)user, host_ms());
+}
+
+static void ui_action_turbo(void *user)
+{
+    (void)user;
+    guest_speed_turbo(1, host_ms());
+}
+
+static void ui_action_turbo_end(void *user)
+{
+    (void)user;
+    guest_speed_turbo(0, host_ms());
+}
+
 static const HostActionDef g_ui_actions[] = {
     { HOST_ACTION_OVERLAY, "Open or close settings", "F9",
-      ui_action_overlay, NULL, NULL },
+      ui_action_overlay, NULL, NULL, 1 },
     { "fullscreen", "Toggle fullscreen", "F11, Alt+Enter",
-      ui_action_fullscreen, NULL, NULL },
+      ui_action_fullscreen, NULL, NULL, 1 },
     { "screenshot", "Save a screenshot", "F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[0] },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[0], 1 },
     { "screenshot_copy", "Copy the last screenshot", "Ctrl+F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[1], 1 },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[2], 1 },
+    { "pause", "Pause or resume", "Pause", ui_action_pause, NULL, NULL, 0 },
+    { "speed_down", "Slower", "Ctrl+F6",
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[1], 0 },
+    { "speed_up", "Faster", "Ctrl+F7",
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[0], 0 },
+    { "turbo", "Turbo while held", "F10",
+      ui_action_turbo, ui_action_turbo_end, NULL, 0 },
 };
+
+/* Tell the player what a speed shortcut did. */
+static void ui_speed_notice(const GuestSpeedNotice *n)
+{
+    static const struct { const char *run, *run_en, *paused, *paused_en; }
+        text[] = {      /* by GUEST_SPEED_* */
+        { "osd.speed.fast", "Speed: Fast",
+          "osd.paused.fast", "Paused (Fast)" },
+        { "osd.speed.moderate", "Speed: Moderate",
+          "osd.paused.moderate", "Paused (Moderate)" },
+        { "osd.speed.slow", "Speed: Slow",
+          "osd.paused.slow", "Paused (Slow)" },
+        { "osd.paused", "Paused", "osd.paused", "Paused" },
+        { "osd.speed.ultra", "Speed: Ultra Fast",
+          "osd.paused.ultra", "Paused (Ultra Fast)" },
+        { "osd.speed.uncapped", "Speed: Uncapped",
+          "osd.paused.uncapped", "Paused (Uncapped)" },
+    };
+    const char *s;
+    unsigned long ms = HOST_OSD_BRIEF_MS;
+    switch (n->kind) {
+        case GUEST_SPEED_NOTICE_TURBO:
+            s = host_text("osd.turbo", "Turbo");
+            ms = 0;             /* until the key goes up */
+            break;
+        case GUEST_SPEED_NOTICE_NO_PLANET:
+            s = host_text("osd.no_planet", "No planet is loaded");
+            break;
+        case GUEST_SPEED_NOTICE_BUSY:
+            s = host_text("osd.busy", "Not available right now");
+            break;
+        case GUEST_SPEED_NOTICE_PAUSED:
+            s = host_text(text[n->speed].paused, text[n->speed].paused_en);
+            break;
+        default:
+            s = host_text(text[n->speed].run, text[n->speed].run_en);
+            break;
+    }
+    host_osd_show(s, ms, host_ms());
+    if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);
+}
+
+/* Runs on every UI poll; does nothing until a shortcut was used. */
+static void ui_speed_poll(CPU *cpu)
+{
+    if (guest_speed_busy() && cpu) {
+        GuestState state;
+        GuestSpeedNotice n;
+        guest_state_read(cpu->mem, MEM_SIZE, &state);
+        guest_speed_expire(state.planet_loaded, host_ms());
+        if (guest_speed_take_notice(&n)) ui_speed_notice(&n);
+    }
+    /* The speed that follows may take a while to apply, or need a planet. */
+    if (!guest_speed_turbo_on()) host_osd_drop_lasting();
+    if (guest_command_busy()) guest_command_expire(host_ms());
+    if (host_osd_text()[0]) host_osd_poll(host_ms());
+}
 
 static uint32_t ui_key_char(uint16_t code);
 
@@ -2038,6 +2133,8 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
     memset(&env, 0, sizeof env);
     env.guest_hotkeys = cpu->mem + SIMEARTH_SYM_HOTKEY_LOOKUP_TABLE_LINEAR;
     env.guest_hotkey_n = HOST_GUEST_HOTKEYS;
+    env.guest_menu_keys = cpu->mem + SIMEARTH_SYM_MENU_KEY_TABLE_LINEAR;
+    env.guest_menu_key_n = HOST_GUEST_MENU_KEYS;
     env.keymap = &g_host_keymap;
     env.key_char = ui_key_char;
     env.log = ui_actions_log;
@@ -2052,6 +2149,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
             fprintf(stderr, "[HOST] shortcuts: %s\n", err);
     }
     host_shortcuts_page_register(host_ui_pages(&g_host_ui), err);
+    host_osd_init(host_ui_pages(&g_host_ui));
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------
@@ -3807,6 +3905,7 @@ static void ui_script_native_key(const char *name, int down)
         { "UP", SDLK_UP, 0 }, { "DOWN", SDLK_DOWN, 0 },
         { "HOME", SDLK_HOME, 0 }, { "END", SDLK_END, 0 },
         { "INSERT", SDLK_INSERT, 0 }, { "DELETE", SDLK_DELETE, 0 },
+        { "PAUSE", SDLK_PAUSE, 0 },
     };
     static Uint8 held[SDL_NUM_SCANCODES];
     static Uint16 mods;
@@ -3854,6 +3953,7 @@ void platform_ui_poll(CPU *cpu)
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
@@ -4517,6 +4617,7 @@ static void ui_script_native_key(const char *name, int down)
         { "LEFT", VK_LEFT, 1 }, { "RIGHT", VK_RIGHT, 1 }, { "UP", VK_UP, 1 },
         { "DOWN", VK_DOWN, 1 }, { "HOME", VK_HOME, 1 }, { "END", VK_END, 1 },
         { "INSERT", VK_INSERT, 1 }, { "DELETE", VK_DELETE, 1 },
+        { "PAUSE", VK_PAUSE, 0 },
     };
     BYTE *state = g_win_script_state;
     UINT vk = name[1] ? 0 : (UINT)(unsigned char)name[0];
@@ -4532,7 +4633,8 @@ static void ui_script_native_key(const char *name, int down)
     if (trace_enabled())
         trace_log("[UI] native %s %s\n", down ? "down" : "up", name);
     UINT scan = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);
-    int sys = (state[VK_MENU] || vk == VK_MENU) && !state[VK_CONTROL];
+    int sys = ((state[VK_MENU] || vk == VK_MENU) && !state[VK_CONTROL]) ||
+              vk == VK_F10;
     DWORD lp = 1u | (scan << 16) | (ext ? 1u << 24 : 0) |
                (state[VK_MENU] ? 1u << 29 : 0) |
                (was ? 1u << 30 : 0) | (down ? 0 : 1u << 31);
@@ -4852,6 +4954,7 @@ void platform_ui_poll(CPU *cpu)
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
@@ -4914,6 +5017,7 @@ void platform_ui_poll(CPU *cpu)
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     ui_title_poll_headless(cpu);
 }
 #endif
@@ -5352,6 +5456,10 @@ static void snap_script_poll(CPU *cpu, unsigned long late)
             char path[256];
             snprintf(path, sizeof path, "work/snap_%s.bmp", g_snap_ev[i].name);
             video_snapshot(cpu, path);
+            if (trace_enabled())
+                trace_log("[SNAP] %s step=%u\n", g_snap_ev[i].name,
+                          mem_read16(cpu, SIMEARTH_SYM_SIM_STEP_COUNTER_SEGMENT,
+                                     SIMEARTH_SYM_SIM_STEP_COUNTER_OFFSET));
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿/*
+/*
  * runtime16.c - DOS/BIOS/mouse/timer/overlay runtime for SimEarth recomp.
  *
  * First-boot implementation modelled on pcrecomp's recomp16/DinoPark hosts:
@@ -15,6 +15,9 @@
 #include "recomp_symbols.h"
 #include "enhancements.h"
 #include "file_dialog.h"
+#include "host/guest_command.h"
+#include "host/guest_speed.h"
+#include "host/guest_state.h"
 #include "host/guest_wheel.h"
 #include "host/save_txn.h"
 #include "host/host_error.h"
@@ -60,6 +63,7 @@ int g_sim_exit_code;
 static jmp_buf *g_exit_jmp;
 void sim_set_exit_jmp(jmp_buf *jb) { g_exit_jmp = jb; }
 void sim_terminate(int code) {
+    guest_command_close();
     g_sim_exit_code = code;
     fh_close_all();
     if (g_exit_jmp && !g_sim_exit_active) { g_sim_exit_active = 1; longjmp(*g_exit_jmp, 1); }
@@ -76,6 +80,9 @@ static void irq_invoke(CPU *cpu, int vec);
 static void runtime_service_polls(CPU *cpu, const char *source);
 static int  g_host_wheel_pending;
 static void mouse_wheel_poll(CPU *cpu);
+static void host_command_point(CPU *cpu);
+static void host_command_menu(CPU *cpu);
+static void host_command_planet(CPU *cpu, const char *fn);
 static void canvas_repaint_poll(CPU *cpu, const char *fn);
 #define EVENT_LOOP_FN        "fn_04CA4"
 static void dialog_center_poll(CPU *cpu, const char *fn);
@@ -347,6 +354,22 @@ static void ultra_menu_refresh_checkmarks(CPU *cpu)
     }
 }
 
+/* menu_key_table holds raw Speed commands for the digits: 0 Pause, 1 Slow,
+ * 2 Moderate, 3 Fast.  They move down two rows with the menu.  Entries are
+ * recognized by key and original target, so doing this again is harmless. */
+static void ultra_patch_digit_keys(CPU *cpu)
+{
+    uint16_t at = SIMEARTH_SYM_MENU_KEY_TABLE_OFFSET;
+    for (unsigned i = 0; i < SIMEARTH_SYM_MENU_KEY_TABLE_SIZE / 4u; i++, at += 4) {
+        uint16_t key = mem_read16(cpu, ULTRA_DGROUP_SEG, at);
+        uint16_t target = mem_read16(cpu, ULTRA_DGROUP_SEG, (uint16_t)(at + 2u));
+        if (!key) break;
+        if (key >= '0' && key <= '3' && target == 0xFD53u - (key - '0'))
+            mem_write16(cpu, ULTRA_DGROUP_SEG, (uint16_t)(at + 2u),
+                        (uint16_t)(target + 2u));
+    }
+}
+
 static void ultra_patch_menu(CPU *cpu)
 {
     if (!cpu || !cpu->mem) return;
@@ -411,6 +434,7 @@ static void ultra_patch_menu(CPU *cpu)
     cpu->mem[root + 0x1Au] = (uint8_t)(ULTRA_SCRATCH_SEG & 0xFFu);
     cpu->mem[root + 0x1Bu] = (uint8_t)(ULTRA_SCRATCH_SEG >> 8);
     g_ultra_menu_patched = 1;
+    ultra_patch_digit_keys(cpu);
     ultra_menu_refresh_checkmarks(cpu);
     if (trace_enabled()) trace_log("[HOST] speed menu: Uncapped+Ultra Fast added\n");
 }
@@ -521,6 +545,32 @@ static int ultra_guest_enter(CPU *cpu, const char *fn)
         return 1;                              /* skip lifted body */
     }
     return 0;
+}
+
+/* The number fn_0BBB5 expects for a guest_command.h command: the Speed rows
+ * are shifted once the host's own rows are in the menu. */
+static uint8_t speed_menu_number(CPU *cpu, unsigned command)
+{
+    ultra_patch_menu(cpu);
+    if (command == GUEST_CMD_SPEED_UNCAPPED) return UNCAPPED_COMMAND_ID;
+    if (command == GUEST_CMD_SPEED_ULTRA_FAST) return ULTRA_COMMAND_ID;
+    if (g_ultra_menu_patched && command >= GUEST_CMD_SPEED_FAST &&
+        command <= GUEST_CMD_ABSOLUTE_DATE)
+        return (uint8_t)(command + 2u);
+    return (uint8_t)command;
+}
+
+/* The speed a menu number selects, or -1. */
+static int speed_menu_mode(CPU *cpu, uint8_t number)
+{
+    ultra_patch_menu(cpu);
+    if (g_ultra_menu_patched) {
+        if (number == UNCAPPED_COMMAND_ID) return UNCAPPED_SPEED_CODE;
+        if (number == ULTRA_COMMAND_ID) return ULTRA_SPEED_CODE;
+        number = (uint8_t)(number - 2u);
+    }
+    return number >= GUEST_CMD_SPEED_FAST && number <= GUEST_CMD_SPEED_PAUSE
+               ? number - GUEST_CMD_SPEED_FAST : -1;
 }
 
 static void menu_click_sticky_begin(CPU *cpu);
@@ -1099,6 +1149,8 @@ static const char *const g_hooked_fns[] = {
     "fn_1AF13", "fn_1B82E", "fn_1B9B4", "fn_1C09B", "fn_1C858", "fn_1D564",
     "fn_1D950", "fn_25F0A", "ovl24_2E747", "ovl24_2E937", "ovl27_2FE6E",
     EVENT_LOOP_FN, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME,
+    "fn_037C3", "fn_1C0D3", SIMEARTH_SYM_UI_EVENT_LOOP_LIFTED_NAME,
+    SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME,
 };
 
 enum { SITE_NEW = 0, SITE_PLAIN, SITE_HOOKED };
@@ -1171,6 +1223,11 @@ static int recomp_enter_hooks(const char *fn)
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && window_drag_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
+    if (g_cpu && !strcmp(fn, SIMEARTH_SYM_UI_EVENT_LOOP_LIFTED_NAME))
+        host_command_point(g_cpu);
+    if (g_cpu && !strcmp(fn, SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME))
+        host_command_menu(g_cpu);
+    if (g_cpu) host_command_planet(g_cpu, fn);
     if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
 #ifndef SIMEARTH_SELFTEST
     if (g_cpu && !strcmp(fn, "fn_1AF13")) idle_wait_throttle(g_cpu);
@@ -4151,6 +4208,116 @@ static void mouse_wheel_poll(CPU *cpu)
     g_host_wheel_pending = 0;
     g_poll_in_progress = saved_poll;
     busy = 0;
+}
+
+/* ---- menu commands and speed control from the host ----------------------
+ * See host/guest_command.h, host/guest_speed.h and docs/GUEST_UI.md. */
+#define UI_DGROUP            SIMEARTH_SYM_UI_WINDOW_STACK_SEGMENT
+#define UI_LOOP_ACTIVE       0x10D4u    /* word: fn_04CA4 is running */
+
+/* ui_event_post(0xFD00 | number, 0, 0, 0, 0), as the menu code does it. */
+static uint8_t host_command_post(CPU *cpu, unsigned command)
+{
+    uint8_t number = speed_menu_number(cpu, command);
+    CPU saved = *cpu;
+    int saved_poll = g_poll_in_progress;
+    g_poll_in_progress = 1;     /* no input callback may post in between */
+    cpu->ds = UI_DGROUP;
+    cpu->flags &= ~FLAG_DF;
+    for (int i = 0; i < 4; i++) push16(cpu, 0);
+    push16(cpu, (uint16_t)(0xFD00u | number));
+    push16(cpu, SIMEARTH_SYM_UI_EVENT_POST_SEGMENT);
+    push16(cpu, 0xFFFF);
+    recomp_dispatch(cpu, SIMEARTH_SYM_UI_EVENT_POST_SEGMENT,
+                    SIMEARTH_SYM_UI_EVENT_POST_OFFSET);
+    recomp_run_tail(cpu);
+    int halted = cpu->halted;
+    *cpu = saved;
+    cpu->halted = halted;
+    g_poll_in_progress = saved_poll;
+    if (trace_enabled())
+        trace_log("[HOST] command %02X posted as %02X\n", command, number);
+    return number;
+}
+
+static int g_host_call;         /* a queued host function is running */
+
+static int host_command_call(CPU *cpu, GuestCmdCall fn, void *user)
+{
+    CPU saved = *cpu;
+    if (trace_enabled()) trace_log("[HOST] call begin\n");
+    cpu->flags &= ~FLAG_DF;
+    /* As when the event loop itself runs a File command: it is 0 here, and a
+     * nested fn_04CA4 returns at once while it is set. */
+    mem_write16(cpu, UI_DGROUP, UI_LOOP_ACTIVE, 1);
+    g_host_call = 1;
+    int rc = fn(user, cpu);
+    g_host_call = 0;
+    mem_write16(cpu, UI_DGROUP, UI_LOOP_ACTIVE, 0);
+    int halted = cpu->halted;
+    *cpu = saved;
+    cpu->halted = halted;
+    if (trace_enabled()) trace_log("[HOST] call end rc=%d\n", rc);
+    return rc;
+}
+
+/* Entry of fn_04CA4.  Only the main loop's own call counts: simulation steps
+ * also run the event loop, in the middle of their work. */
+static void host_command_point(CPU *cpu)
+{
+    if (cpu->halted || g_poll_in_progress || g_in_irq_dispatch || g_host_call)
+        return;
+    if (cpu->ds != UI_DGROUP || mem_read16(cpu, cpu->ss, cpu->sp) != 0xFFFF ||
+        mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2)) !=
+            SIMEARTH_SYM_MAIN_LOOP_SEGMENT) return;
+    GuestState s;
+    guest_state_read(cpu->mem, MEM_SIZE, &s);
+    guest_speed_tick(s.planet_loaded,
+                     s.paused ? GUEST_SPEED_PAUSE : s.speed_mode);
+    if (!guest_command_busy()) return;
+    GuestCmdPort port;
+    port.cpu = cpu;
+    port.planet_loaded = s.planet_loaded;
+    port.idle = guest_ui_idle(cpu->mem, MEM_SIZE);
+    port.post = host_command_post;
+    port.call = host_command_call;
+    guest_command_pump(&port, host_ms());
+}
+
+/* Another planet replaces the current one, so work queued for that is stale.
+ *  - File -> Load: ovl24_2E550 has cleared scenario_selector_word and calls
+ *    fn_037C3 before reading the file.  A read error after this point still leaves
+ *    a different planet.  Overlay 23 also calls it from this segment: at boot, which
+ *    is harmless without a planet, and for a running one, which the test skips.
+ *  - New Planet: fn_0BEF5 calls fn_1C0D3 once, after the player's last Cancel.
+ * planet_state_load_sync would miss read errors and also runs when the player
+ * edits model settings. */
+static void host_command_planet(CPU *cpu, const char *fn)
+{
+    int load = !strcmp(fn, "fn_037C3");
+    if (!load && strcmp(fn, "fn_1C0D3") != 0) return;
+    uint16_t from = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2));
+    if (load ? from != SIMEARTH_SYM_LOAD_PLANET_READER_SEGMENT ||
+               mem_read16(cpu, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_SEGMENT,
+                          SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET) != 0
+             : from != SIMEARTH_SYM_NEW_PLANET_START_FLOW_SEGMENT) return;
+    guest_command_planet_changed();
+    if (trace_enabled()) trace_log("[HOST] planet %s\n", load ? "load" : "start");
+}
+
+/* Entry of fn_0BBB5, before the Speed numbers are translated back. */
+static void host_command_menu(CPU *cpu)
+{
+    uint16_t off = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4));
+    uint16_t seg = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 6));
+    uint8_t number = mem_read8(cpu, seg, (uint16_t)(off + 0x0C));
+    if (guest_command_entered(number)) {
+        if (trace_enabled())
+            trace_log("[HOST] command delivered %02X\n", number);
+        return;
+    }
+    int mode = speed_menu_mode(cpu, number);
+    if (mode >= 0) guest_speed_picked((uint16_t)mode);
 }
 
 static void mouse_int33_impl(CPU *cpu)

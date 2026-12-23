@@ -57,6 +57,12 @@ typedef struct GuestState {
  * an all-zero snapshot. */
 int guest_state_read(const uint8_t *mem, size_t mem_size, GuestState *out);
 
+/* Nonzero when nothing is in the way of a new command: the event loop is not
+ * running (menus, dialogs, notices and drags all run inside it), no event waits
+ * and no File command is due.  This alone does not make it safe to call the
+ * game, which may be in the middle of a step: use guest_command_submit_call(). */
+int guest_ui_idle(const uint8_t *mem, size_t mem_size);
+
 /* Nonzero when both snapshots hold the same values. */
 int guest_state_equal(const GuestState *a, const GuestState *b);
 

@@ -2181,6 +2181,42 @@ evidence = ["docs/MENU_SPEED.md", "src/recomp/gen/recomp_003.c fn_0D850"]
 notes = "Reads speed_mode and speed_delay_table for the wait; its return CS 0D85 identifies main-loop calls to fn_1AF13."
 
 [[functions]]
+id = "sim_state_words_set"
+name = "sim_state_words_set"
+module = "simulation"
+linear = 0x037C3
+segment = 0x0357
+offset = 0x0253
+overlay = -1
+lifted_name = "fn_037C3"
+kind = "helper"
+calling_convention = "Far; no arguments; returns nothing."
+purpose = "Set 12 words at 6EC9 in the segment named by DS:C408 to 1, for a new or changed simulation state."
+entry_exit = "Called by load_planet_reader right after it clears scenario_selector_word, by fn_03557, fn_0357E and scenario_time_update_format, and by overlays 18 and 23."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["src/recomp/gen/recomp_000.c fn_037C3: loop bx 0..11 writing es:[si+6EC9]=1", "src/recomp/gen/recomp_019.c ovl24_2E550"]
+notes = "What the 12 words mean is not decoded.  With return CS 2E55 and scenario_selector_word 0 the caller is load_planet_reader, or ovl23_2EB49 once at boot; host_command_planet in runtime16.c uses that."
+
+[[functions]]
+id = "ui_item_set_word"
+name = "ui_item_set_word"
+module = "newplanet_ui"
+linear = 0x1C0D3
+segment = 0x1B26
+offset = 0x0E73
+overlay = -1
+lifted_name = "fn_1C0D3"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6] item id, [bp+8] nonzero for the second list, [bp+0A] index, [bp+0C] value."
+purpose = "Store one word in the value list of a window item, if the index is inside the list."
+entry_exit = "Called by the window code, and once by new_planet_start_flow after the last point where the player can cancel."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["src/recomp/gen fn_1C0D3: item from fn_1B268, counts at +24h and +25h, value stored at +24h + 2 * slot", "src/recomp/gen/recomp_003.c fn_0BEF5 label 17C"]
+notes = "Return CS 0BA9 identifies the call from new_planet_start_flow; host_command_planet in runtime16.c uses that."
+
+[[functions]]
 id = "elapsed_ticks_due"
 name = "elapsed_ticks_due"
 module = "simulation"
@@ -4250,6 +4286,20 @@ purpose = "Scancodes of the INT 09h hotkeys, DS:9643..0x9654: arrows, Home/End/P
 confidence = "high"
 evidence = ["docs/IRQ.md section 3 INT 09h hook mentions table at DS:9643 and jump table at DS:9654", "image bytes at linear 0x5ACD3 start 48 50 4b 4d 47 4f 49 51 4c 52 53 39 3b 19 4e 4a 1e 2c 00", "1692:07C2..07CD in fn_17089: cx=0x13, repne scasb, jcxz = not found, so 18 entries can match", "1692:07D7..07EA and arms 1692:080E..088B test the BDA shift flags"]
 notes = "The table has no modifiers; the code does: arrows need Ctrl and Alt up, P/A/Z need Ctrl alone, keypad +/- need Shift and Alt up. The size field is left unset because the scan also reads the pad byte at DS:9655."
+
+[[data]]
+id = "menu_key_table"
+name = "menu_key_table"
+module = "input"
+kind = "table"
+linear = 0x526E2
+segment = 0x5169
+offset = 0x1052
+size = 0x80
+purpose = "Keys of the main event loop: 31 pairs of words, key and event target, then a zero.  Alt+F/W/M/G/O/S/D and F2..F8 open the menus (FE00..FE06), 0..3 select Pause, Slow, Moderate and Fast (FD53..FD50), and Ctrl+N/S/L/E/M/O/G/H/R/T/U/D/X run menu commands."
+confidence = "high"
+evidence = ["image bytes at linear 0x526E2 start 21 08 00 fe 11 08 01 fe", "048D:09DF fn_0526F: loop comparing the key with [bx+1052] until a zero, then ui_event_post([bx+1054], 0, 0, 0)", "key_get_ext fn_1A304 returns 0800 | scan code for a key without a character"]
+notes = "Ctrl+M is also Enter and Ctrl+H is also Backspace.  With Ctrl+Alt held, fn_0526F handles I, S, G and V before this table.  ultra_patch_menu adds 2 to the four Speed targets, because the host puts two rows above them."
 
 [[data]]
 id = "hotkey_jump_table"

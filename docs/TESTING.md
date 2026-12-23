@@ -228,8 +228,7 @@ main thread sleeps for 3 s.
   categories, Graphs Biomes/Life-Forms/Technology, Options toggle arrows (29
   dark-blue arrow pixels -> 0 after the static-chrome fill fix) + Compress
   Edit Screen + cwd `simearth.win` save, Speed Relative/Absolute Date and
-  Slow/Moderate/Fast/Ultra-Fast/Pause progression (with OCR'd title-clock year
-  rate checks including Ultra Fast ~2x Fast), and rendered Speed menu row
+  Slow/Moderate/Fast/Ultra-Fast/Pause progression (with OCR'd title-clock years), and rendered Speed menu row
   order assertion (Ultra Fast, Fast, Moderate, Slow, Pause fastest-first),
   all terrain and direct disaster palette entries plus Earthquake direction
   submenu, Save As directory-collision and read-only target error modals,
