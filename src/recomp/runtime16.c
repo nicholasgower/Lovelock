@@ -135,6 +135,8 @@ static void copyprotect_autofill(CPU *cpu)
 int g_recomp_tick_budget = RECOMP_TICK_BUDGET;
 static unsigned long g_tick_polls;
 static int g_poll_in_progress;
+static unsigned long long g_vclock_ns;
+static unsigned g_vclock_step;
 static int g_in_irq_dispatch;
 static uint16_t g_guest_sp_min = 0xFFFFu;
 #define GUEST_MAIN_STACK_SEG 0x5169u
@@ -238,6 +240,7 @@ static void idle_rate_sleep(CPU *cpu)
 void recomp_tick(CPU *cpu)
 {
     g_recomp_tick_budget = tick_budget();
+    g_vclock_ns += g_vclock_step;
     if (!cpu) cpu = g_cpu;
     if (!cpu || cpu->halted) return;
     note_guest_sp(cpu);
@@ -1068,6 +1071,7 @@ static void (*g_main_loop_hook)(CPU *cpu);
 void runtime_set_main_loop_hook(void (*hook)(CPU *cpu)) { g_main_loop_hook = hook; }
 
 int recomp_enter(const char *fn) {
+    g_vclock_ns += g_vclock_step;
     if (g_cpu) note_guest_sp(g_cpu);
     if (g_cpu) runtime_service_polls(g_cpu, "enter");
     if (g_cpu && !strcmp(fn, "fn_0D0F3"))
@@ -1197,8 +1201,47 @@ static unsigned long g_selftest_ms;
 static int g_selftest_clock;
 #endif
 
+/* Virtual clock for tools/perf_bench.py.  SIMEARTH_VCLOCK_NS=<n> replaces wall
+ * time with n nanoseconds per lifted function call or loop poll (plus every
+ * host sleep), so two builds given the same script do exactly the same guest
+ * work and can be compared byte for byte.  SIMEARTH_VCLOCK_END_MS stops the run
+ * at that virtual time.  Off (one predictable branch) unless requested. */
+static unsigned long long g_vclock_ns, g_vclock_end_ns;
+static unsigned g_vclock_step;
+
+void runtime_vclock_init(void)
+{
+    const char *s = getenv("SIMEARTH_VCLOCK_NS");
+    const char *e = getenv("SIMEARTH_VCLOCK_END_MS");
+    int v = s ? atoi(s) : 0;
+    if (v <= 0 || v > 1000000) return;
+    g_vclock_step = (unsigned)v;
+    g_vclock_ns = 1000000000ULL;
+    if (e && atoi(e) > 0)
+        g_vclock_end_ns = g_vclock_ns + (unsigned long long)atoi(e) * 1000000ULL;
+}
+
+int runtime_vclock_active(void) { return g_vclock_step != 0; }
+
+int runtime_vclock_expired(void)
+{
+    return g_vclock_end_ns && g_vclock_ns >= g_vclock_end_ns;
+}
+
+void runtime_vclock_sleep(unsigned ms)
+{
+    g_vclock_ns += (unsigned long long)ms * 1000000ULL;
+}
+
+/* Calendar time for the guest; fixed under the virtual clock. */
+static time_t guest_time(void)
+{
+    return g_vclock_step ? (time_t)662688000 : time(NULL);   /* 1991-01-01 */
+}
+
 unsigned long host_ms(void)
 {
+    if (g_vclock_step) return (unsigned long)(g_vclock_ns / 1000000ULL);
 #ifdef SIMEARTH_SELFTEST
     if (g_selftest_clock) return g_selftest_ms;
 #endif
@@ -1229,6 +1272,7 @@ unsigned long host_elapsed_ms(void)
 /* Monotonic host microseconds for PIT channel 0 tick scheduling. */
 unsigned long long host_us(void)
 {
+    if (g_vclock_step) return g_vclock_ns / 1000ULL;
 #ifdef SIMEARTH_SELFTEST
     if (g_selftest_clock) return (unsigned long long)g_selftest_ms * 1000ULL;
 #endif
@@ -2956,7 +3000,7 @@ static void dos_int21_impl(CPU *cpu)
             break;
         }
         case 0x2A: {
-            time_t t = time(NULL);
+            time_t t = guest_time();
             struct tm *tm = localtime(&t);
             cpu->cx = (uint16_t)(tm->tm_year + 1900);
             cpu->dx = (uint16_t)(((tm->tm_mon + 1) << 8) | tm->tm_mday);
@@ -2964,7 +3008,7 @@ static void dos_int21_impl(CPU *cpu)
             break;
         }
         case 0x2C: {
-            time_t t = time(NULL);
+            time_t t = guest_time();
             struct tm *tm = localtime(&t);
             cpu->cx = (uint16_t)((tm->tm_hour << 8) | tm->tm_min);
             cpu->dx = (uint16_t)((tm->tm_sec << 8) | 0);

@@ -24,6 +24,12 @@ void mouse_int33(CPU *cpu);
  * The MZ image is loaded at segment 0 in this host, so the real low-memory
  * area overlaps image bytes; RECOMP_MEM_HOOK redirects guest data accesses
  * there to this backing store. */
+/* Virtual clock for repeatable benchmarks (tools/perf_bench.py). */
+void runtime_vclock_init(void);
+int  runtime_vclock_active(void);
+int  runtime_vclock_expired(void);
+void runtime_vclock_sleep(unsigned ms);
+
 int  lowmem_read8(CPU *cpu, uint32_t addr, uint8_t *out);
 int  lowmem_write8(CPU *cpu, uint32_t addr, uint8_t val);
 void runtime_set_bda_ticks(CPU *cpu, unsigned long ticks);
