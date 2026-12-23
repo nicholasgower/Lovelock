@@ -167,8 +167,10 @@ link here from other documents.
   driver, 20 boot cases; not yet tried in a real window or on two monitors.
 - **Monitor scaling (`docs/QOL.md`):** per-monitor sizes, drawing and pointer on
   Windows and macOS.  Covered by 5,346 C checks at 100 to 300% and 11 SDL2 boot
-  cases with simulated scaling; not tried on real scaled monitors, and native
-  Wayland is not validated.
+  cases with simulated scaling; not tried on real scaled monitors.
+- **Native Wayland (`docs/QOL.md`):** the packaged Linux programs can open a native
+  window, but use XWayland first.  `tools/linux_wayland_test.py` passes in Sway and
+  Weston without a screen; not tried on a real desktop.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
   whatever the prefs file holds, and Ctrl+F9 can reset it.  `tools/safe_mode_test.py`
   passes 27 headless cases on both builds.

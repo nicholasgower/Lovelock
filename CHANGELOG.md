@@ -30,6 +30,10 @@
   is off until you turn it on, applies only to your user account, and can be undone.
   Lovelock asks first if you would lose unsaved progress.  Dropped files and the list
   can be turned off on the Saves tab of the settings.
+- **Native Wayland windows on Linux:** start Lovelock with `SDL_VIDEODRIVER=wayland`
+  for a sharp picture on scaled monitors.  It also works on Wayland systems without
+  XWayland now.  Please report how it does on your desktop: it has only been tested
+  without a screen.
 
 ### Changed
 
@@ -42,6 +46,8 @@
 
 ### Fixed
 
+- **Window larger than the screen:** on a scaled monitor on macOS or Wayland, the
+  first window now takes a smaller size if the usual one does not fit.
 - **Loading saves on Linux:** the game's own Load Planet list could not open a save
   with small letters in its name, such as `test.pla`.  If the game folder had a planet
   of the same name, that one was loaded instead.  Saving under a name that exists in

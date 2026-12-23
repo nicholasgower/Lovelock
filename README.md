@@ -21,7 +21,7 @@ setup step copies them into a canonical uppercase layout under `{data}`).
   `progress 1 Already built` and launch immediately.  No network access or
   system compiler is needed.
 - **Linux needs** an x64 system with glibc 2.17 or newer (not Alpine), and X11 or
-  Wayland with XWayland.  If the AppImage does not start because FUSE is missing,
+  Wayland.  If the AppImage does not start because FUSE is missing,
   run it with `--appimage-extract-and-run`, or use the tarball.
 - **After an update**, open Lovelock and press Build again.  Your saves and
   settings stay.
@@ -596,6 +596,7 @@ Lovelock/
     mode_window_smoke.py   interactive display-mode window size/resize/input test
     check_packages.py      no game files or lifted code in finished packages
     linux_package_test.py  Linux release: real X11 window and PulseAudio sound, game-free
+    linux_wayland_test.py  native Wayland window: scaling, input, monitors, title bar
     linux_window_smoke.py  WSLg X11 XSendEvent+XTEST interactive flow/close +
                            host CLI/prefs/keymap/enhancement, Save/Load/resize,
                            mute-focus/guest-trace + PulseAudio monitor PC-speaker
