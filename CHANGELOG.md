@@ -10,6 +10,9 @@
 - **Explain new windows (`docs/GUIDE.md`, #24):** a small card says what a game window
   is for the first time you open it.  Off by default; turn it on, or read the cards
   again, under **Guide** in the F9 menu.
+- **Guided goals (`docs/GUIDE.md`, #58):** three goals for a Random World, from first
+  life to a growing civilization, with your progress and hints in a small panel.  The
+  game itself does not change.  Off by default; under **Guide** in the F9 menu.
 
 ## 0.7.0 — 2026-12-22
 
