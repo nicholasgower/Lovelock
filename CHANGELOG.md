@@ -30,6 +30,10 @@
   is off until you turn it on, applies only to your user account, and can be undone.
   Lovelock asks first if you would lose unsaved progress.  Dropped files and the list
   can be turned off on the Saves tab of the settings.
+- **Picture controls (`docs/QOL.md`, #46):** the settings have a new Picture tab.
+  Tune the CRT filter's scanlines, colour mask and softness, bend the screen, darken
+  its edges, and change brightness and gamma with any filter.  Changes show at once,
+  and the defaults look the same as before.
 
 ### Changed
 

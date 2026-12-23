@@ -60,7 +60,8 @@ desktop workspace grows and the cyan header stretches across the full top
 width (with EGA-plane limits falling back to a higher physical scale); live
 resizes migrate the existing framebuffer and font/UI cache.  Host-only QOL
 options add `--scale auto|1|2|3|fit`, display filters and a 4:3 aspect
-(`--display-filter`, `--display-aspect`, `--display-scaling`),
+(`--display-filter`, `--display-aspect`, `--display-scaling`) with fine CRT,
+brightness and gamma controls,
 `--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen toggling, F12 host PNG
 screenshots under `work/`, focus-loss input release, layout-aware
 Win32/SDL2 keyboard text + physical scan translation, optional host key
@@ -244,7 +245,8 @@ interactive framebuffer window scaled to the active video mode unless
 `SIMEARTH_HEADLESS=1` is set.  Host-only CLI/prefs options are documented in
 [docs/QOL.md](docs/QOL.md): `--scale 1|2|3|fit`, `--fullscreen`/`--windowed`,
 `--display-filter nearest|sharp|crt`, `--display-aspect square|4:3|stretch`,
-`--display-scaling auto|integer|fit`,
+`--display-scaling auto|integer|fit`, `--crt-scanlines`, `--crt-mask`,
+`--crt-softness`, `--crt-curvature`, `--crt-vignette`, `--brightness`, `--gamma`,
 `--volume 0..100`, `--mute`/`--no-mute`, `--save-backups`/`--no-save-backups`,
 `--sound MODE` (or `SIMEARTH_SOUND`/prefs `sound`), `--keymap FILE` (or
 `SIMEARTH_KEYMAP`/prefs `keymap`), and `--prefs FILE` (or
