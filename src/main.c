@@ -2187,6 +2187,8 @@ static void ui_speed_notice(const GuestSpeedNotice *n)
 /* Runs on every UI poll; does nothing until a shortcut was used. */
 static void ui_speed_poll(CPU *cpu)
 {
+    HostPages *pages = host_ui_pages(&g_host_ui);
+    if (pages) host_pages_tick(pages, host_ms());
     if (guest_speed_busy() && cpu) {
         GuestState state;
         GuestSpeedNotice n;

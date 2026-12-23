@@ -575,6 +575,7 @@ static void ui_open_confirm(HostUi *ui, int row)
         }
     }
     ui->mode = HOST_UI_MODE_CONFIRM;
+    host_pages_question(&ui->pages);
     ui->confirm_choice = HOST_UI_CONFIRM_CANCEL;
     ui->hover_button = -1;
     ui_clear_status(ui);

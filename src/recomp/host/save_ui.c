@@ -81,6 +81,7 @@ static void layout(HwView v, Layout *lo)
 static void page_open(void *user)
 {
     (void)user;
+    host_pages_question(g.pages);
     g.focus = CANCEL;
     g.hover = -1;
     g.accepted = 0;
