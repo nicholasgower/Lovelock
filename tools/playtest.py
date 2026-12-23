@@ -44,6 +44,7 @@ from pathlib import Path
 
 import save_format
 import test_clock
+import test_settings
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -899,6 +900,7 @@ def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None,
         "SIMEARTH_SNAP_SCRIPT": snaps,
     })
     env.update(test_clock.env())
+    env.update(test_settings.env(name))
     env.pop("SIMEARTH_SCRIPT_HOLDS", None)
     if holds:
         env["SIMEARTH_SCRIPT_HOLDS"] = holds_script(holds)

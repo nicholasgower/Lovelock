@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import overlay_rows  # noqa: E402
 import test_clock  # noqa: E402
+import test_settings  # noqa: F401  (keeps the player's settings out)
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "work" / "first_run_test"
