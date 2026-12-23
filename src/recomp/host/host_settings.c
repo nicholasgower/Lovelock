@@ -358,6 +358,36 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# mute_minimized = off   # silence while the window is minimized\n",
         .apply = host_apply_mute_minimized,
     },
+    [HOST_UI_SET_SPEECH] = {
+        .key = "speech", .label = "Read menus aloud",
+        .help = "A voice reads Lovelock's own menus, help and messages.  The "
+                "picture of the game cannot be read.  Needs a speech voice on "
+                "this computer.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_SPEECH",
+        .cli_on = "--speech", .cli_off = "--no-speech",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --speech / --no-speech  read Lovelock's menus, help and messages aloud\n"
+        "                          (default off; env SIMEARTH_SPEECH)\n",
+        .prefs_line =
+        "# speech = off           # read Lovelock's menus aloud (docs/SPEECH.md)\n",
+        .apply = host_apply_speech,
+    },
+    [HOST_UI_SET_SPEECH_RATE] = {
+        .key = "speech_rate", .label = "Reading speed",
+        .help = "How fast the voice speaks.  0 is its normal speed.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_INT,
+        .def = "0", .min = -10, .max = 10, .step = 1,
+        .env = "SIMEARTH_SPEECH_RATE",
+        .cli_value = "--speech-rate", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --speech-rate -10..10   how fast it reads (default 0; env\n"
+        "                          SIMEARTH_SPEECH_RATE)\n",
+        .prefs_line = "# speech_rate = 0        # -10..10\n",
+        .apply = host_apply_speech_rate,
+    },
     [HOST_UI_SET_AUDIO_DEVICE] = {
         .key = "audio_device", .label = "Output device",
         .help = "Where Lovelock plays its sound.  If the device is missing, the "

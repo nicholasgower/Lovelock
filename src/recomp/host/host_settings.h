@@ -40,6 +40,8 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_VOLUME,
     HOST_UI_SET_MUTE,
     HOST_UI_SET_MUTE_MINIMIZED,
+    HOST_UI_SET_SPEECH,
+    HOST_UI_SET_SPEECH_RATE,
     HOST_UI_SET_AUDIO_DEVICE,
     HOST_UI_SET_AUDIO_LATENCY,
     HOST_UI_SET_SAVE_BACKUPS,
@@ -245,6 +247,8 @@ struct HostSetting {
     X(host_apply_map_undo) \
     X(host_apply_event_log) \
     X(host_apply_event_toast) \
+    X(host_apply_speech) \
+    X(host_apply_speech_rate) \
     X(host_apply_checklist) \
     X(host_apply_screen_cards) \
     X(host_apply_guide_seen) \
