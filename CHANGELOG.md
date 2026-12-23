@@ -114,6 +114,9 @@
   On the Saves tab you can set how many to keep of each planet file, and a limit for the
   space.  Your own saves, everything from the last 7 days, the newest good backup and all
   backups from earlier versions are never removed.
+- **Clean up in Saved planets (`docs/SAVE_MANAGER.md`, #38):** a button on the Backups and
+  Autosaves tabs shows how many old files your limits would remove, how much space that
+  frees and why the others stay.  Files are removed only after you confirm.
 - **Recovery after a crash (`docs/RECOVERY.md`, #33):** if Lovelock crashed or was
   killed, it offers the autosaves and backups that are newer than your last save, with
   the date on the planet.  Nothing is loaded unless you agree, and no file is changed.

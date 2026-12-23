@@ -5727,6 +5727,64 @@ def scenario_backup_retention(args, verbose):
     return c, run
 
 
+def scenario_backup_cleanup(args, verbose):
+    """F9 > Saved planets > Backups > Clean up: without a limit it only explains that;
+    with one, by gamepad, Cancel keeps all and Delete removes what was shown."""
+    c = Checker("backup_cleanup", verbose)
+    first = quick_run("backup_cleanup_make", 30,
+                      [(t, "press:Ctrl+1") for t in range(14000, 19000, 900)], args)
+    common_boot_checks(c, first)
+
+    def backups(run):
+        d = run.run_dir / "work" / "backups"
+        return {p.name: p.read_bytes() for p in d.glob("*.pla")}
+
+    def seed(d):
+        shutil.copytree(first.run_dir / "work" / "backups", d / "work" / "backups")
+        (d / "work" / "backups" / "mine.pla").write_bytes(b"x")
+
+    made = sorted(backups(first))
+    c.need(len(made) == 5, f"backups {made}")
+    to_button = ["LEFT", *["TAB"] * 7]
+
+    def shot(run, tag):
+        return (run.run_dir / "work" / f"ui_{tag}.ppm").read_bytes()
+
+    # 1. No limit, as by default.
+    run = quick_run("backup_cleanup_none", 7, saves_page(
+        3000, *to_button, "snap:page", "ENTER", "snap:none", "ENTER", "snap:closed"),
+        args, prepare=seed, planet=False, extra={"SIMEARTH_BACKUP_DAYS": "0"})
+    common_boot_checks(c, run)
+    c.need(sorted(backups(run)) == sorted([*made, "mine.pla"]), "removed without a limit")
+    c.need(shot(run, "page") != shot(run, "none"), "no explanation")
+    c.need(shot(run, "page") == shot(run, "closed"), "the explanation did not close")
+    c.need("[SAVE] cleaned up" not in run.text, "cleaned up without a limit")
+
+    # 2. Two of each planet file: Cancel, then Delete, and what is said about it.
+    pad, _, end = pad_script([
+        ("press", "A"), ("snap", "ask"), ("press", "A"), ("snap", "cancelled"),
+        ("press", "A"), ("press", "Left"), ("snap", "delete"), ("press", "A"),
+        ("snap", "done")], 4500)
+    ui = snaps_script(saves_page(3000, *to_button, "snap:before")) + ";" + pad
+    run = quick_run("backup_cleanup", end // 1000 + 3, [], args, prepare=seed, planet=False,
+                    extra={"SIMEARTH_BACKUP_DAYS": "0", "SIMEARTH_BACKUP_KEEP": "2",
+                           "SIMEARTH_SPEECH": "1", "SIMEARTH_UI_SCRIPT": ui})
+    common_boot_checks(c, run)
+    c.need(shot(run, "ask") != shot(run, "before") == shot(run, "cancelled"),
+           "Cancel did not go back")
+    said = re.findall(r'^\[SPEECH\] (?:say|then) "(.*)"\r?$', run.text, re.M)
+    asked = [s for s in said if s.startswith("Clean up?")]
+    c.need(len(asked) >= 2 and all("Cancel, button" in s and "To delete for good: 3" in s and
+                                   "These stay: 2" in s for s in asked[:1]), f"said {asked}")
+    c.need(any("Old saves removed: 3" in s for s in said), f"no result: {said[-3:]}")
+    c.need(run.text.count("[SAVE] cleaned up: 3 old removed") == 1, "wrong report")
+    left = backups(run)
+    c.need(sorted(left) == sorted([*made[-2:], "mine.pla"]), f"left {sorted(left)}")
+    c.need(all(left.get(n) == backups(first)[n] for n in made[-2:]) and
+           left.get("mine.pla") == b"x", "a file that stays was changed")
+    return c, run
+
+
 def scenario_open_files(args, verbose):
     """Planets from outside: dropped on the window, --open from the title with the
     copy-protection question, refused files, recent planets, and a file handed to a
@@ -8825,6 +8883,7 @@ SCENARIOS = {
     "crash_recovery": scenario_crash_recovery,
     "autosaves": scenario_autosaves,
     "backup_retention": scenario_backup_retention,
+    "backup_cleanup": scenario_backup_cleanup,
     "open_files": scenario_open_files,
     "start_with": scenario_start_with,
     "save_bundle": scenario_save_bundle,
