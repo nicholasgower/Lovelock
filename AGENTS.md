@@ -208,6 +208,7 @@ add status history or counts here; put details in the topic doc.
 | Opt-in features and hooks | `docs/ENHANCEMENTS.md` |
 | CLI, prefs, window, file dialogs | `docs/QOL.md` |
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |
+| Gamepads | `docs/GAMEPAD.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
 | CPU use, benchmarks, hot code | `docs/PERFORMANCE.md` |

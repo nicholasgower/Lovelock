@@ -81,6 +81,12 @@ overlay use (default) nothing is drawn or logged.
 --mouse-wheel / --no-mouse-wheel
                         wheel scrolling and Edit map zoom in game windows
                         (default on; env SIMEARTH_MOUSE_WHEEL; see "Mouse wheel")
+--gamepad / --no-gamepad
+                        use connected gamepads (default on; env SIMEARTH_GAMEPAD;
+                        SDL2 builds only; see docs/GAMEPAD.md)
+--gamepad-speed 25..300 pointer speed in percent (env SIMEARTH_GAMEPAD_SPEED)
+--gamepad-deadzone 0..60
+                        stick deadzone in percent (env SIMEARTH_GAMEPAD_DEADZONE)
 --keymap FILE           host real-key remap file (overrides SIMEARTH_KEYMAP
                         and prefs keymap; see "Keyboard layout and remapping")
 --enhance LIST          opt-in enhancements (see docs/ENHANCEMENTS.md):
@@ -208,6 +214,9 @@ game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
 save_dir = C:\path\to\saves       # folder for saves, screenshots and logs
 mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map
+gamepad = on           # use connected gamepads (docs/GAMEPAD.md)
+gamepad_speed = 100    # 25..300 percent, pointer speed
+gamepad_deadzone = 20  # 0..60 percent of a stick's travel
 keymap = C:\path\to\keys.map     # optional host key remap file
 ```
 
@@ -459,6 +468,7 @@ id=...` for translated printable keys.
 | Turbo while held | F10 |
 | Quick-save to slot 1, 2, 3 | Ctrl+1, Ctrl+2, Ctrl+3 |
 | Quick-load slot 1, 2, 3 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
+| Left and right mouse button, Cancel, Edit and Map window | on a [gamepad](GAMEPAD.md) only |
 
 **Speed shortcuts** use the game's own Speed menu.  Slower and faster step through
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to
@@ -533,7 +543,7 @@ screenshot = none
 
 A key Lovelock cannot use is reported at startup and skipped; if a line has no
 usable key, that function keeps its default.  Functions, keys and devices this
-version does not know, such as `Pad:Start` from a newer one, stay in the file until
+version does not know, such as ones from a newer one, stay in the file until
 you reset the function.  If the whole file is
 damaged or from a newer version, the defaults apply and the file is left alone;
 the next change you make moves it to `host.shortcuts.ini.bad`.

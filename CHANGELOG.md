@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Gamepad support (`docs/GAMEPAD.md`, #48):** connect a gamepad and play, next to
+  the mouse and keyboard.  The left stick or directional pad moves the pointer, A
+  clicks, B cancels, the right stick scrolls the map, and Start opens the Lovelock
+  menu, which the gamepad can use too.  The buttons follow the SNES version.  The
+  pointer speed, stick deadzone and a switch are on the Input tab of the settings.
+  This needs an SDL2 build, such as the Linux release; the Windows release does not
+  have it yet.
+
 ## 0.7.0 — 2026-12-22
 
 F9 now opens a Lovelock menu, and Lovelock asks before you lose unsaved progress.
