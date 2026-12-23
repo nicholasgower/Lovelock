@@ -554,9 +554,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     },
     [HOST_UI_SET_SCREEN_CARDS] = {
         .key = "screen_cards", .label = "Explain new windows",
-        .help = "Show a small card the first time you open one of the game's "
-                "windows.  It says what the window is for.  Also under Guide in "
-                "the Lovelock menu.",
+        .help = "Show a card that says what a game window is for, the first "
+                "time you open it.  Also under Guide in the Lovelock menu.",
         .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
         .env = "SIMEARTH_SCREEN_CARDS",
         .cli_on = "--screen-cards", .cli_off = "--no-screen-cards",
