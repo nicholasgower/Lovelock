@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Save folder holds only planets (`docs/CLOUD_SAVES.md`, #74):** the setting can now
+  be a synced folder.  Backups, quick saves, screenshots and logs stay on this computer,
+  in `data` beside the settings file.  Your quick saves are copied there at the next
+  start; older backups and screenshots stay where they are.  If the folder disappears
+  while you play, the save fails with a message and your planet goes on.  `--data-dir`
+  and launchers still move everything.
+
 ## 0.7.0 — 2026-12-22
 
 F9 now opens a Lovelock menu, and Lovelock asks before you lose unsaved progress.
