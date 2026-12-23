@@ -1628,6 +1628,8 @@ _SYNTHETIC_EXTRA_DATA_SPECS = (
     ("speed_mode", "word", 0x523C2, 0x5169, 0x0D32, 2),
     ("sim_pause_flag", "byte", 0x523B3, 0x5169, 0x0D23, 1),
     ("relative_date_flag", "byte", 0x531E4, 0x5169, 0x1B54, 1),
+    # Logged with the scripted snapshots in src/main.c.
+    ("sim_step_counter", "word", 0x52150, 0x5169, 0x0AC0, 2),
     # Read by src/main.c for shortcut conflict warnings.
     ("hotkey_lookup_table", "table", 0x5ACD3, 0x5169, 0x9643, 18),
     ("menu_key_table", "table", 0x526E2, 0x5169, 0x1052, 128),

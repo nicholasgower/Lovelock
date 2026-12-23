@@ -4940,6 +4940,10 @@ static void snap_script_poll(CPU *cpu)
             char path[256];
             snprintf(path, sizeof path, "work/snap_%s.bmp", g_snap_ev[i].name);
             video_snapshot(cpu, path);
+            if (trace_enabled())
+                trace_log("[SNAP] %s step=%u\n", g_snap_ev[i].name,
+                          mem_read16(cpu, SIMEARTH_SYM_SIM_STEP_COUNTER_SEGMENT,
+                                     SIMEARTH_SYM_SIM_STEP_COUNTER_OFFSET));
         }
     }
 }

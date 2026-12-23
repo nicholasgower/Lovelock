@@ -3719,12 +3719,14 @@ def scenario_speed_dates(args, verbose):
     select_speed("slow", 15000)
     snaps += [(16600, "slow1"), (17900, "slow2")]
     select_speed("pause", 18500)
-    snaps += [(20000, "paused1"), (21300, "paused2")]
+    # Pausing in the menu lets the current step finish, as in the original, so
+    # give it time before the first of each pair.
+    snaps += [(20500, "paused1"), (21400, "paused2")]
     select_speed("absolute", 21900)
     select_speed("moderate", 23200)
     snaps += [(24800, "moderate1"), (26100, "moderate2")]
     select_speed("pause", 26700)
-    snaps += [(28200, "paused_b1"), (29500, "paused_b2")]
+    snaps += [(28700, "paused_b1"), (29600, "paused_b2")]
     select_speed("fast", 30100)
     snaps += [(31700, "fast1"), (33000, "fast2")]
     select_speed("ultra", 33700)
@@ -3785,13 +3787,17 @@ def scenario_speed_dates(args, verbose):
         # assert the resumed update/redraw rather than a fixed 1.3 s delta.
         c.need(d_slow_start > 0,
                f"Slow selection did not resume/update the simulation (diff {d_slow_start})")
-        c.need(d_paused == 0,
-               f"simulation did not stay paused while idle (diff {d_paused})")
+        # The step counter decides, not the picture: a late redraw is fine.
+        steps = {n: int(s) for n, s in
+                 re.findall(r"^\[SNAP\] (\w+) step=(\d+)", run.text, re.M)}
+        c.note(f"sim_step_counter at the snapshots: {steps}")
+        for a, b in (("paused1", "paused2"), ("paused_b1", "paused_b2")):
+            c.need(a in steps and steps[a] == steps.get(b),
+                   f"the simulation ran while paused: step {steps.get(a)} at {a}, "
+                   f"{steps.get(b)} at {b}")
         c.need(d_mod > 0, f"Moderate simulation did not advance (diff {d_mod})")
         c.need(d_title_abs > 200,
                f"Absolute Date did not restore the clock display (diff {d_title_abs})")
-        c.need(d_paused_b == 0,
-               f"simulation did not pause after Moderate (diff {d_paused_b})")
         c.need(d_fast > 0, f"Fast simulation did not advance (diff {d_fast})")
         c.need(d_ultra > 0,
                f"Ultra Fast simulation did not advance (diff {d_ultra})")
@@ -3803,15 +3809,9 @@ def scenario_speed_dates(args, verbose):
         if all(v is not None for v in years.values()):
             c.need(years["base"] != years["slow1"],
                    "Relative Date did not change the displayed year")
-            c.need(years["paused1"] == years["paused2"],
-                   f"paused title year drifted {years['paused1']} -> "
-                   f"{years['paused2']}")
             c.need(years["moderate2"] > years["moderate1"],
                    f"Moderate did not advance absolute year "
                    f"({years['moderate1']} -> {years['moderate2']})")
-            c.need(years["paused_b1"] == years["paused_b2"],
-                   f"second pause title year drifted {years['paused_b1']} -> "
-                   f"{years['paused_b2']}")
             c.need(years["fast2"] > years["fast1"],
                    f"Fast did not advance absolute year "
                    f"({years['fast1']} -> {years['fast2']})")
