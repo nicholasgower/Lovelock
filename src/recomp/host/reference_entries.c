@@ -349,6 +349,18 @@ static const HostReferenceEntry g_entries[] = {
       "chart air sample biomes life-forms technology report status", NULL,
       "docs/GUEST_UI.md, windows 14 to 17 and 21; docs/PLAYTEST.md, "
       "graph_views and climate_layers" },
+    { "event_log", HOST_REF_PLAYING, "Event log",
+      "The event log lists what has happened since you started or loaded the "
+      "planet, with the date: new life, new time scales, alerts, wars and "
+      "events on the map.  It also works when Messages is off.  Something that "
+      "keeps happening is listed once, with how many times.\n\n"
+      "Open the settings ({overlay}) and choose Event log, which is on every "
+      "tab.  Left and Right choose what is listed, and Dismiss takes an entry "
+      "off the list without changing the planet.\n\n"
+      "Show new events, on the Enhancements tab, also shows each new one for a "
+      "moment while you play.",
+      "notification notice message history news alert war toast", NULL,
+      "docs/EVENT_LOG.md" },
     { "messages", HOST_REF_PLAYING, "Messages",
       "The game stops to tell you about important changes.  Press Enter to "
       "continue.  Messages in the Options menu turns them on or off.",

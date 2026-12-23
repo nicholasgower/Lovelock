@@ -38,6 +38,7 @@
 #include "recomp/host/window_place.h"
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
+#include "recomp/host/page_events.h"
 #include "recomp/host/page_mapview.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/game_files.h"
@@ -2641,6 +2642,30 @@ static void ui_views_init(void)
                         ui_mapview_active, ui_host_ui_log };
     dashboard_init(&g_dashboard, &dash, host_ui_pages(&g_host_ui));
     mapview_init(&g_mapview, &map, host_ui_pages(&g_host_ui));
+    events_page_init(host_ui_pages(&g_host_ui));
+}
+
+/* ---- event log (docs/EVENT_LOG.md) --------------------------------------- */
+#define UI_TOAST_MS 4000ul
+
+static int g_event_toast;           /* setting event_toast */
+
+/* Every UI poll. */
+static void ui_events_poll(void)
+{
+    static uint32_t seen;
+    const EventLogEntry *e, *show = NULL;
+    events_page_poll();
+    if (seen == event_log_latest()) return;
+    /* Of several at once the newest is enough.  Map events are too many. */
+    for (uint32_t s = seen; g_event_toast && (e = event_log_next(s)); s = e->serial)
+        if (e->notice.kind != GUEST_NOTICE_MAP) show = e;
+    seen = event_log_latest();
+    if (!show || host_pages_modal_open(host_ui_pages(&g_host_ui))) return;
+    char text[160];
+    event_log_text(show, text, sizeof text);
+    host_osd_show(text, UI_TOAST_MS, host_ms());
+    if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", text);
 }
 
 /* ---- error page over the running game ----------------------------------- */
@@ -4142,6 +4167,7 @@ void platform_ui_poll(CPU *cpu)
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
     error_page_poll();
     ui_mapview_watch();
+    ui_events_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -5150,6 +5176,7 @@ void platform_ui_poll(CPU *cpu)
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
     error_page_poll();
     ui_mapview_watch();
+    ui_events_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -5218,6 +5245,7 @@ void platform_ui_poll(CPU *cpu)
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
     error_page_poll();
     ui_mapview_watch();
+    ui_events_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -5618,6 +5646,20 @@ int host_apply_map_inspector(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
     map_inspector_set_mode(&g_inspector, (MapInspectorMode)v->i);
+    return 0;
+}
+
+int host_apply_event_log(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    event_log_enable(v->i);
+    return 0;
+}
+
+int host_apply_event_toast(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    g_event_toast = v->i;
     return 0;
 }
 
@@ -6647,6 +6689,8 @@ int main(int argc, char **argv)
         ui_headless_client_init();
         ui_clipboard_init();
         ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);
+        event_log_enable(val[HOST_UI_SET_EVENT_LOG].i);
+        g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);

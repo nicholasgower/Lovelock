@@ -13,7 +13,9 @@
 
 #include "guest_notice.h"
 
-#define EVENT_LOG_MAX 256       /* the oldest entries go first */
+/* When it is full, the oldest entry of the most common kind goes, so that storms
+ * do not push out the history of life. */
+#define EVENT_LOG_MAX 256
 /* A repeating notice becomes a new entry after this many simulation steps
  * without it.  The game rechecks its alerts every 8 or 16 steps. */
 #define EVENT_LOG_REARM_STEPS 32ul
@@ -30,11 +32,14 @@ typedef struct EventLogEntry {
 void event_log_enable(int on);
 int event_log_enabled(void);
 
-/* ---- from the guest hooks; ignored while off ---------------------------- */
+/* ---- from the guest hooks ------------------------------------------------ */
 
-/* Returns 1 for a new entry, 0 if it was added to an existing one. */
+/* Returns 1 for a new entry, 0 if it was added to an existing one or the log is
+ * off. */
 int event_log_add(const GuestNotice *n);
-void event_log_step(void);          /* a simulation step begins */
+/* A simulation step begins.  Entries from before the planet had a date, such as
+ * the page that opens its first timescale, get this one. */
+void event_log_step(const GuestState *now);
 void event_log_new_planet(void);    /* another planet is loaded or started */
 
 /* ---- reading ------------------------------------------------------------ */
@@ -46,6 +51,9 @@ const EventLogEntry *event_log_next(uint32_t after);
 const EventLogEntry *event_log_find(uint32_t serial);
 /* Changes whenever anything a reader can see has changed. */
 uint32_t event_log_revision(void);
+
+/* The game's wording, or "Notice 12" if it could not be read. */
+void event_log_text(const EventLogEntry *e, char *out, size_t n);
 
 /* Take entries off the list.  This never touches the game. */
 void event_log_dismiss(uint32_t serial);

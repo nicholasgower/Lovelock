@@ -28,7 +28,7 @@ typedef struct GuestNotice {
     /* The game raises it again for as long as its cause lasts. */
     int repeats;
     GuestState when;            /* the planet and its date at that moment */
-    char text[128];             /* the game's wording, UTF-8, one line */
+    char text[128];             /* the game's wording, UTF-8, one line; "" if unreadable */
     char detail[480];           /* rest of a story page, or "" */
 } GuestNotice;
 
@@ -36,5 +36,10 @@ typedef struct GuestNotice {
  * Returns 1 with *out filled, or 0 if this is not a confirmed notice. */
 int guest_notice_decode(const uint8_t *mem, size_t mem_size, const char *fn,
                         uint16_t ss, uint16_t sp, GuestNotice *out);
+
+/* The game shows a box only for some wars, so they are read from its flags.  Call
+ * at each step until it returns 0.  *wars is the caller's; set it to -1 when the
+ * planet changes, so that a war that was already on is no news. */
+int guest_notice_war(const uint8_t *mem, size_t mem_size, int *wars, GuestNotice *out);
 
 #endif /* LOVELOCK_GUEST_NOTICE_H */

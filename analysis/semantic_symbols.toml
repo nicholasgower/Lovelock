@@ -3773,6 +3773,96 @@ evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_00AFB"]
 notes = "Fewer than 256 frozen cells raises the sea; more than 1024 lowers it."
 
 [[functions]]
+id = "notice_picture_box"
+name = "notice_picture_box"
+module = "simulation"
+linear = 0x11992
+segment = 0x1199
+offset = 0x0002
+overlay = -1
+lifted_name = "fn_11992"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=picture, [bp+8]=far pointer to a name, [bp+0xC]=far pointer to the text."
+purpose = "Show a picture with a name and a text, such as a life-form that has evolved. Does nothing while Messages (5169:1390) is off."
+entry_exit = "Called for the first member of a life-form class, for the class that founds a civilization and for one the player has eliminated."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/EVENT_LOG.md", "src/recomp/gen/recomp_004.c fn_11992"]
+notes = "The box runs its own event loop, so the simulation waits until it closes."
+
+[[functions]]
+id = "technology_advance_box"
+name = "technology_advance_box"
+module = "simulation"
+linear = 0x11A4F
+segment = 0x1199
+offset = 0x00BF
+overlay = -1
+lifted_name = "fn_11A4F"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=picture, [bp+8]=far pointer to the text."
+purpose = "Show the Technology Advances box. Does nothing while Messages (5169:1390) is off."
+entry_exit = "Called by the civilization cell update when the first cell reaches a technology level."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/EVENT_LOG.md", "src/recomp/gen/recomp_004.c fn_11A4F"]
+notes = "The box runs its own event loop, so the simulation waits until it closes."
+
+[[functions]]
+id = "notice_text_box"
+name = "notice_text_box"
+module = "simulation"
+linear = 0x11C88
+segment = 0x1199
+offset = 0x02F8
+overlay = -1
+lifted_name = "fn_11C88"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6], [bp+0xA], [bp+0xE]=far pointers to three lines, [bp+0x12]=nonzero to ignore the Messages option."
+purpose = "Show three lines of text, such as the collapse of a civilization."
+entry_exit = "Called when a planet falls back a time scale, when the exodus is complete, when oceans form or boil off, and for typed jokes."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/EVENT_LOG.md", "src/recomp/gen/recomp_004.c fn_11C88"]
+notes = "The box runs its own event loop, so the simulation waits until it closes."
+
+[[functions]]
+id = "story_page_show"
+name = "story_page_show"
+module = "simulation"
+linear = 0x11FA4
+segment = 0x1199
+offset = 0x0614
+overlay = -1
+lifted_name = "fn_11FA4"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=picture resource, [bp+8]=first text number."
+purpose = "Show a story page: the title is text n and the body texts n+1 to n+5 of the far pointer table at offset FD26 in the segment held at 5169:C78C. Ignores the Messages option."
+entry_exit = "Called at the start of a time scale and for the exodus, a terraformed planet, new life and the end of the planet."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/EVENT_LOG.md", "src/recomp/gen/recomp_004.c fn_11FA4"]
+notes = "The box runs its own event loop, so the simulation waits until it closes."
+
+[[functions]]
+id = "war_box"
+name = "war_box"
+module = "simulation"
+linear = 0x12152
+segment = 0x1199
+offset = 0x07C2
+overlay = -1
+lifted_name = "fn_12152"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=picture, [bp+8]=far pointer to the text."
+purpose = "Show that a World War or Nuclear War begins or ends. Does nothing while Messages (5169:1390) is off."
+entry_exit = "Called by ovl27_3029D when it changes a war flag, but only if enough people are affected."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/EVENT_LOG.md", "src/recomp/gen/recomp_004.c fn_12152"]
+notes = "Watch the flags 3B2D:EC6C and 3B2D:EC6B to see every war."
+
+[[functions]]
 id = "map_event_start"
 name = "map_event_start"
 module = "simulation"
@@ -3788,7 +3878,7 @@ entry_exit = "Called by the random event rolls, by running events and by the dis
 hook_safety = "safe_hook"
 confidence = "high"
 evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_00F08"]
-notes = "Event type names are not confirmed."
+notes = "The game names the types in map_event_names. Tidal waves can also start without this function."
 
 [[functions]]
 id = "map_events_update"
@@ -3974,6 +4064,22 @@ hook_safety = "observe_only"
 confidence = "high"
 evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_001.c fn_04C51"]
 notes = "The UI can change the map while a stage is running."
+
+[[data]]
+id = "map_event_names"
+name = "map_event_names"
+module = "simulation"
+kind = "table"
+linear = 0x4B152
+segment = 0x3B2D
+offset = 0xFE82
+size = 0x40
+count = 16
+stride = 4
+purpose = "Far pointers to the names of map event types 0..15: Hurricane, Tidal Wave, Meteor, Volcano, Atomic Bomb, Forest Fire, Earthquake, Battle, Radioactive, Oil Spill, City Lift, Plague, Pollution, Hurricane, Tidal Wave, Plague."
+confidence = "high"
+evidence = ["docs/EVENT_LOG.md", "src/recomp/host/guest_notice.c"]
+notes = "Types 13 to 15 repeat earlier names. Their role is not confirmed."
 
 [[data]]
 id = "overlay_thunk_table"

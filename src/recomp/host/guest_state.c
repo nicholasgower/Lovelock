@@ -184,16 +184,24 @@ size_t guest_cp437_to_utf8(const char *in, char *out, size_t out_size)
     return n;
 }
 
+void guest_state_format_name(const GuestState *s, char *out, size_t out_size)
+{
+    if (!out || !out_size) return;
+    out[0] = '\0';
+    if (!s->planet_loaded) return;
+    guest_cp437_to_utf8(s->planet_name, out, out_size);
+    const char *scenario = guest_scenario_name(s->scenario_id);
+    if (!out[0]) snprintf(out, out_size, "%s", scenario ? scenario : "?");
+}
+
 size_t guest_state_format_planet(const GuestState *s, char *out, size_t out_size)
 {
     char name[GUEST_PLANET_NAME_MAX * 3 + 1], clock[64];
     if (!out || !out_size) return 0;
     out[0] = '\0';
     if (!s->planet_loaded) return 0;
-    guest_cp437_to_utf8(s->planet_name, name, sizeof name);
+    guest_state_format_name(s, name, sizeof name);
     guest_state_format_clock(s, clock, sizeof clock);
-    const char *scenario = guest_scenario_name(s->scenario_id);
-    snprintf(out, out_size, "%s, %s", name[0] ? name : scenario ? scenario : "?",
-             clock);
+    snprintf(out, out_size, "%s, %s", name, clock);
     return strlen(out);
 }

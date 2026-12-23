@@ -5,6 +5,7 @@
  */
 #include "host_ui.h"
 #include "host/page_dashboard.h"
+#include "host/page_events.h"
 #include "host/page_mapview.h"
 #include "host/host_clipboard.h"
 #include "host/host_text.h"
@@ -879,6 +880,8 @@ static int ui_activate_selected(HostUi *ui)
         return host_pages_open(&ui->pages, HOST_PAGE_MAPVIEW);
     if (ui->selected == HOST_UI_ROW_DASHBOARD)
         return host_pages_open(&ui->pages, HOST_PAGE_DASHBOARD);
+    if (ui->selected == HOST_UI_ROW_EVENTS)
+        return host_pages_open(&ui->pages, HOST_PAGE_EVENTS);
     if (ui->selected < 0 || ui->selected >= HOST_UI_SET_COUNT)
         return HOST_UI_EVENT_HANDLED;
     HostUiSettingId id = (HostUiSettingId)ui->selected;
@@ -1300,6 +1303,9 @@ static const struct { const char *key, *label, *note, *help; } g_actions[] = {
     ACTION(DASHBOARD) = { "dashboard", "Planet dashboard", "charts and export",
       "Chart the planet's recorded history and save it as CSV or PNG.  It only "
       "reads the game." },
+    ACTION(EVENTS) = { "events", "Event log", "what happened, and when",
+      "Read what has happened on the planet since you started or loaded it, with "
+      "dates.  It only reads the game." },
     ACTION(RESET_TAB) = { "reset_tab", "Reset this tab", "",
       "Go back to the defaults for this tab, saved or for this session only.  "
       "Settings fixed by the command line or environment stay as they are." },

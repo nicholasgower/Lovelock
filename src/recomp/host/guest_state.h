@@ -81,6 +81,10 @@ const char *guest_speed_name(uint16_t speed_mode);
  * "4,500,001,990.0 Years" for Absolute Date.  Empty without a planet. */
 void guest_state_format_clock(const GuestState *s, char *out, size_t out_size);
 
+/* The planet's name in UTF-8, with the scenario name for an unnamed one.  Empty
+ * without a planet. */
+void guest_state_format_name(const GuestState *s, char *out, size_t out_size);
+
 /* "<planet name>, <date>" in UTF-8, with the scenario name for an unnamed
  * planet.  Empty without a planet.  Returns the length. */
 size_t guest_state_format_planet(const GuestState *s, char *out, size_t out_size);

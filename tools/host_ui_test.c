@@ -134,6 +134,8 @@ static void test_classification(void)
         { "substitute_resources", HOST_TAB_ADVANCED, 1 },
         { "enhance", HOST_TAB_ENHANCEMENTS, 1 },
         { "map_inspector", HOST_TAB_ENHANCEMENTS, 0 },
+        { "event_log", HOST_TAB_ENHANCEMENTS, 0 },
+        { "event_toast", HOST_TAB_ENHANCEMENTS, 0 },
         { "screenshot_format", HOST_TAB_DISPLAY, 0 },
         { "game_dir", HOST_TAB_ADVANCED, 1 },
         { "exe", HOST_TAB_ADVANCED, 1 },

@@ -70,6 +70,39 @@ static void add_string_arg(const Guest *g, unsigned a, char *out, size_t n)
     add_string(g, arg(g, a + 1), arg(g, a), out, n);
 }
 
+/* ---- what is confirmed ------------------------------------------------- */
+
+/* Tidal waves can start without fn_00F08, and types 7 to 15 are wars, plagues and
+ * moving storms that go on in many cells at once. */
+static int map_event_known(unsigned type)
+{
+    return type == 0 || (type >= 2 && type <= 6);
+}
+
+/* Box texts by the DGROUP offset of their first line. */
+static int box_known(uint16_t text)
+{
+    static const uint16_t known[] = {
+        0x006A,     /* ... have evolved. */
+        0x044F,     /* the planetary exodus is complete */
+        0x04A7,     /* civilization has collapsed */
+        0x04F1,     /* back to the Dark Ages */
+        0x0510,     /* technology advances */
+        0x06A8,     /* the ocean boils off */
+        0x08F0,     /* creation of the oceans */
+        0x0AE2,     /* ... are now sentient. */
+        0x0B3B,     /* multicellular life is extinct */
+    };
+    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
+        if (known[i] == text) return 1;
+    return 0;
+}
+
+static int alert_known(unsigned number)
+{
+    return (number >= 1 && number <= 4) || (number >= 11 && number <= 22);
+}
+
 int guest_notice_decode(const uint8_t *mem, size_t mem_size, const char *fn,
                         uint16_t ss, uint16_t sp, GuestNotice *out)
 {
@@ -86,40 +119,66 @@ int guest_notice_decode(const uint8_t *mem, size_t mem_size, const char *fn,
         out->kind = GUEST_NOTICE_MAP;
         out->id = arg(&g, 2);
         out->repeats = 1;
-        if (at >= MIN_MEM || (mem[at] & 0x0F) || out->id > 15) return 0;
+        if (at >= MIN_MEM || (mem[at] & 0x0F) || !map_event_known(out->id)) return 0;
         add_string_at(&g, 0x3B2Du * 16u + 0xFE82u + out->id * 4u, text, n);
     } else if (!strcmp(fn, "fn_022D1")) {
         out->kind = GUEST_NOTICE_ALERT;
         out->id = arg(&g, 0);
         out->repeats = 1;
-        if (!out->id || out->id > 22) return 0;
-        add_string_at(&g, seg_at(&g, 0xC228) + (uint16_t)(out->id * 4 - 0x144F),
+        if (!alert_known(out->id)) return 0;
+        add_string_at(&g, seg_at(&g, 0xC228) + (uint16_t)(0xEBB1 + out->id * 4),
                       text, n);
     } else if (!strcmp(fn, "fn_11FA4")) {
         uint32_t table = seg_at(&g, 0xC78C);
         out->id = arg(&g, 1);
-        if (out->id > 0x30) return 0;
-        add_string_at(&g, table + (uint16_t)(out->id * 4 - 0x2DA), text, n);
+        if (out->id > 0x30 || out->id % 6) return 0;
+        /* The game shows its last page again whenever it draws the clock of the
+         * planet that has just ended. */
+        if (out->id == 0x24 && !guest_state_read(mem, mem_size, &out->when)) return 0;
+        add_string_at(&g, table + (uint16_t)(0xFD26 + out->id * 4), text, n);
         for (unsigned i = 1; i <= 5; i++)
-            add_string_at(&g, table + (uint16_t)((out->id + i) * 4 - 0x2DA),
+            add_string_at(&g, table + (uint16_t)(0xFD26 + (out->id + i) * 4),
                           out->detail, sizeof out->detail);
     } else if (!strcmp(fn, "fn_11C88")) {
-        out->id = arg(&g, 0);     /* the first line */
+        out->id = arg(&g, 0);
+        if (!box_known(out->id)) return 0;
+        out->repeats = out->id == 0x6A8;    /* the ocean boils off */
         for (unsigned i = 0; i < 6; i += 2) add_string_arg(&g, i, text, n);
     } else if (!strcmp(fn, "fn_11992")) {
         out->id = arg(&g, 3);
+        if (!box_known(out->id)) return 0;
         add_string_arg(&g, 1, text, n);
         add_string_arg(&g, 3, text, n);
     } else if (!strcmp(fn, "fn_11A4F")) {
         out->id = arg(&g, 1);
-        add_string_arg(&g, 1, text, n);
-    } else if (!strcmp(fn, "fn_12152")) {
-        out->kind = GUEST_NOTICE_WAR;
-        out->id = arg(&g, 1);
+        if (!box_known(out->id)) return 0;
         add_string_arg(&g, 1, text, n);
     } else {
         return 0;
     }
     guest_state_read(mem, mem_size, &out->when);
-    return text[0] != '\0';
+    return 1;
+}
+
+int guest_notice_war(const uint8_t *mem, size_t mem_size, int *wars, GuestNotice *out)
+{
+    static const struct { uint32_t flag; uint16_t begins, ends; } war[2] = {
+        { 0x3B2Du * 16u + 0xEC6Cu, 0x3C0, 0x3D2 },
+        { 0x3B2Du * 16u + 0xEC6Bu, 0x3E2, 0x3F6 },
+    };
+    Guest g = { mem, 0 };
+    if (!mem || mem_size < MIN_MEM) return 0;
+    if (*wars < 0) *wars = (mem[war[0].flag] != 0) | (mem[war[1].flag] != 0) << 1;
+    for (int i = 0; i < 2; i++) {
+        int on = mem[war[i].flag] != 0;
+        if (on == (*wars >> i & 1)) continue;
+        *wars ^= 1 << i;
+        memset(out, 0, sizeof *out);
+        out->kind = GUEST_NOTICE_WAR;
+        out->id = on ? war[i].begins : war[i].ends;
+        add_string(&g, DGROUP, out->id, out->text, sizeof out->text);
+        guest_state_read(mem, mem_size, &out->when);
+        return 1;
+    }
+    return 0;
 }

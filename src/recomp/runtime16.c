@@ -1166,7 +1166,7 @@ static const char *const g_hooked_fns[] = {
  * do not poll on entry, so the game runs exactly as without the hook. */
 static const char *const g_observed_fns[] = {
     "fn_00F08", "fn_022D1", "fn_0D93F", "fn_11992", "fn_11A4F", "fn_11C88",
-    "fn_11FA4", "fn_12152",
+    "fn_11FA4",
 };
 
 enum { SITE_NEW = 0, SITE_PLAIN, SITE_HOOKED, SITE_OBSERVED };
@@ -1181,23 +1181,36 @@ static unsigned char classify_site(const char *fn)
 }
 
 /* Fill the event log.  Reads guest memory and nothing else. */
+static int g_notice_wars = -1;
+
+static void notice_add(const GuestNotice *n)
+{
+    if (event_log_add(n) && trace_enabled()) {
+        char date[64];
+        GuestState when = n->when;
+        when.relative_date = 0;
+        guest_state_format_clock(&when, date, sizeof date);
+        const EventLogEntry *e = event_log_find(event_log_latest());
+        trace_log("[HOST] event %u planet=%u kind=%d id=%X date=\"%s\" text=\"%s\"\n",
+                  (unsigned)e->serial, (unsigned)e->planet, (int)n->kind, n->id, date,
+                  n->text);
+    }
+}
+
 static void notice_enter(CPU *cpu, const char *fn)
 {
     GuestNotice n;
-    if (!event_log_enabled()) return;
-    if (!strcmp(fn, "fn_0D93F")) {
-        event_log_step();
+    if (!event_log_enabled()) {
+        g_notice_wars = -1;
         return;
     }
-    if (!guest_notice_decode(cpu->mem, MEM_SIZE, fn, cpu->ss, cpu->sp, &n)) return;
-    int added = event_log_add(&n);
-    if (added && trace_enabled()) {
-        char date[64];
-        GuestState when = n.when;
-        when.relative_date = 0;
-        guest_state_format_clock(&when, date, sizeof date);
-        trace_log("[HOST] event %u kind=%d id=%X date=\"%s\" text=\"%s\"\n",
-                  (unsigned)event_log_latest(), (int)n.kind, n.id, date, n.text);
+    if (!strcmp(fn, "fn_0D93F")) {
+        GuestState now;
+        guest_state_read(cpu->mem, MEM_SIZE, &now);
+        event_log_step(&now);
+        while (guest_notice_war(cpu->mem, MEM_SIZE, &g_notice_wars, &n)) notice_add(&n);
+    } else if (guest_notice_decode(cpu->mem, MEM_SIZE, fn, cpu->ss, cpu->sp, &n)) {
+        notice_add(&n);
     }
 }
 
@@ -4260,6 +4273,7 @@ static void host_command_planet(CPU *cpu, const char *fn)
              : from != SIMEARTH_SYM_NEW_PLANET_START_FLOW_SEGMENT) return;
     guest_command_planet_changed();
     event_log_new_planet();
+    g_notice_wars = -1;
     if (trace_enabled()) trace_log("[HOST] planet %s\n", load ? "load" : "start");
 }
 

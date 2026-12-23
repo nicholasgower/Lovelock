@@ -886,6 +886,7 @@ int main(void)
 {
     test_keyboard();
     test_page_row(HOST_UI_ROW_DASHBOARD, "dashboard");
+    test_page_row(HOST_UI_ROW_EVENTS, "events");
     test_page_row(HOST_UI_ROW_MAPVIEW, "mapview");
     test_mouse(640, 350);
     test_mouse(320, 200);

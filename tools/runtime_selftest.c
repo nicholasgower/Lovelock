@@ -41,6 +41,7 @@
 #include "recomp/enhancements.h"
 #include "recomp/crash_report.h"
 #include "recomp/file_dialog.h"
+#include "recomp/host/event_log.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/guest_speed.h"
 #include "recomp/host/guest_state.h"
@@ -2273,6 +2274,69 @@ static void test_host_commands(void)
     hc_enter_site("fn_0BBB5");
     CHECK(guest_command_state(menu, NULL) == GUEST_CMD_DELIVERED);
     guest_command_reset();
+}
+
+/* ---- event log hooks (docs/EVENT_LOG.md) --------------------------------- */
+
+/* Enter fn; the guest must not notice.  Returns the entries it added. */
+static int ev_enter(const char *fn, int first)
+{
+    static uint8_t mem[MEM_SIZE];
+    uint32_t before = event_log_latest();
+    unsigned char site = 0;
+    if (!first) hc_enter_site("fn_00000");      /* past the first 140 calls */
+    CPU cpu = g_cpu;
+    memcpy(mem, g_cpu.mem, MEM_SIZE);
+    recomp_enter_site(fn, &site);
+    CHECK(memcmp(mem, g_cpu.mem, MEM_SIZE) == 0);
+    CHECK(memcmp(&cpu, &g_cpu, sizeof cpu) == 0);
+    return (int)(event_log_latest() - before);
+}
+
+static void test_event_hooks(void)
+{
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    clear_keys();
+    reset_dispatch();
+    event_log_reset();
+    g_cpu.ds = HC_DGROUP; g_cpu.ss = 0x8000; g_cpu.sp = 0x1000;
+    mem_write16(&g_cpu, HC_DGROUP, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET, 3);
+    mem_write16(&g_cpu, HC_DGROUP, 0xC228, 0x3B2D);
+    mem_write16(&g_cpu, 0x3B2D, 0xEBB1 + 3 * 4, 0x0100);
+    mem_write16(&g_cpu, 0x3B2D, 0xEBB1 + 3 * 4 + 2, 0x3000);
+    put_bytes(0x3000, 0x0100, "Too hot", 8);
+    mem_write16(&g_cpu, 0x8000, 0x1004, 3);     /* advisor notice 3 */
+
+    CHECK(ev_enter("fn_022D1", 1) == 0);        /* off */
+    CHECK(ev_enter("fn_022D1", 0) == 0);
+    event_log_enable(1);
+    CHECK(ev_enter("fn_022D1", 1) == 1);
+    const EventLogEntry *e = event_log_next(0);
+    CHECK(e && !strcmp(e->notice.text, "Too hot") && e->count == 1);
+    CHECK(ev_enter("fn_022D1", 0) == 0);
+    CHECK(e->count == 2);                       /* once for each call */
+
+    /* sim_step counts the steps and sees the war flags change. */
+    CHECK(ev_enter("fn_0D93F", 0) == 0);
+    mem_write8(&g_cpu, 0x3B2D, 0xEC6C, 1);
+    CHECK(ev_enter("fn_0D93F", 0) == 1);
+    CHECK(ev_enter("fn_0D93F", 0) == 0);
+    for (int i = 0; i < 32; i++) ev_enter("fn_0D93F", 0);
+    CHECK(ev_enter("fn_022D1", 0) == 1);
+
+    /* Another planet: a new section, whose war was already on. */
+    uint32_t planet = event_log_find(event_log_latest())->planet;
+    mem_write8(&g_cpu, 0x3B2D, 0xEC6C, 0);
+    mem_write16(&g_cpu, HC_DGROUP, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET, 0);
+    mem_write16(&g_cpu, 0x8000, 0x1002, SIMEARTH_SYM_LOAD_PLANET_READER_SEGMENT);
+    hc_enter_site("fn_037C3");
+    mem_write16(&g_cpu, HC_DGROUP, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET, 3);
+    mem_write8(&g_cpu, 0x3B2D, 0xEC6C, 1);
+    CHECK(ev_enter("fn_0D93F", 0) == 0);
+    CHECK(ev_enter("fn_022D1", 0) == 1);
+    CHECK(event_log_find(event_log_latest())->planet == planet + 1);
+    event_log_reset();
 }
 
 /* ---- added Speed menu rows and step pacing (docs/MENU_SPEED.md) --------- */
@@ -4589,6 +4653,7 @@ int main(void)
     test_mouse_int33();
     test_help_mousewheel();
     test_host_commands();
+    test_event_hooks();
     test_speed_menu();
     test_guest_wheel_lists();
     test_guest_wheel_edit_zoom();
