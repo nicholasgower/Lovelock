@@ -818,15 +818,21 @@ never call it to change the device.
 (backend, driver, rate and buffer), a test tone and **Look again**.  The same facts go
 to the log as `[AUDIO] output ...` whenever they change.
 
-| Latency | Block | Windows (4 blocks) |
-|---|---:|---:|
-| `low` | 256 frames | 23 ms |
-| `normal` | 512 | 46 ms |
-| `high` | 1024 | 93 ms |
-| `very-high` | 2048 | 186 ms |
+| Latency | Windows: blocks | Together | SDL: block |
+|---|---:|---:|---:|
+| `low` | 4 of 256 frames | 23 ms | 256 frames |
+| `normal` | 4 of 512 | 46 ms | 512 |
+| `high` | 8 of 512 | 93 ms | 1024 |
+| `very-high` | 16 of 512 | 186 ms | 2048 |
 
 The system adds its own delay.  With SDL the block is a request, and the driver
 decides how many it queues.
+
+What the game does is sampled once per 512 frames (12 ms) at most, whatever the
+latency; a PC speaker note that is shorter can be lost, as before.  Windows gets more
+latency from more blocks for that reason.  SDL can only use larger ones, so register
+writes and speaker changes carry their time, and each 512-frame part of a large block
+gets what was done up to its place in it.
 
 - **Sample rate:** there is no setting.  The synths, fades and filters work at 44,100
   Hz, and Windows and SDL convert that to what the device uses.  Another rate would

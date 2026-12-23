@@ -33,7 +33,12 @@ static struct {
     int opened, stopped, listed, leaked;
 } t;
 
+static const BeSize g_be_size[AUDIO_LATENCY_COUNT] = {
+    { 256, 4 }, { 512, 4 }, { 1024, 4 }, { 2048, 4 },
+};
 static unsigned be_ms(void) { return t.ms; }
+static unsigned g_us;
+static unsigned aud_now_us(void) { return g_us; }
 
 static int be_list(AudioDevice *out, int max)
 {
@@ -50,7 +55,7 @@ static int be_list(AudioDevice *out, int max)
     return n;
 }
 
-static int be_open(const char *id, unsigned frames, BeStream *s)
+static int be_open(const char *id, const BeSize *size, BeStream *s)
 {
     int dev = DEV_DEFAULT;
     for (int d = DEV_A; id && d < DEVS; d++) {
@@ -65,7 +70,7 @@ static int be_open(const char *id, unsigned frames, BeStream *s)
         (t.one_at_a_time && t.running))
         return 0;
     t.leaked++;
-    t.frames = frames;
+    t.frames = size->frames;
     s->device = dev;
     return 1;
 }
@@ -395,6 +400,52 @@ static void test_slow_stop(void)
     CHECK(playing() == DEV_A && status().open && !status().fallback && t.leaked == 1);
 }
 
+/* Notes shorter than a block, for a backend that has to ask for large ones. */
+static void test_short_notes(void)
+{
+    enum { BLOCK = 2048 };
+    static int16_t lr[2 * BLOCK];
+    for (int synth = 0; synth < 2; synth++) {
+        reset();
+        audio_init();
+        g_us = 0xFFFFF000u;             /* wraps around here too */
+        unsigned now = g_us;
+        audio_fill_stereo_at(lr, BLOCK, &now);
+        /* On for 20 ms, 10 ms after the last block; a block lasts 46 ms. */
+        g_us += 10000;
+        if (synth) { audio_sound_port_out8(0xC0, 0x8E); audio_sound_port_out8(0xC0, 15);
+                     audio_sound_port_out8(0xC0, 0x90); }
+        else audio_set_speaker(1, 440);
+        g_us += 20000;
+        if (synth) audio_sound_port_out8(0xC0, 0x9F);
+        else audio_set_speaker(0, 440);
+        g_us += 16440;
+        now = g_us;
+        audio_fill_stereo_at(lr, BLOCK, &now);
+        int first = -1, last = -1;
+        for (int i = 0; i < BLOCK; i++)
+            if (lr[2 * i] > 500 || lr[2 * i] < -500) { if (first < 0) first = i; last = i; }
+        CHECKF(first >= 0 && last - first > 400 && last - first < 1400,
+               "synth %d: 882 frames became %d..%d", synth, first, last);
+        CHECKF(first >= 0 && first <= 441 + 512, "synth %d: starts at %d", synth, first);
+        /* Everything was used up, and small blocks do not look at times. */
+        CHECK(g_ev_head == g_ev_tail && g_spk_head == g_spk_tail);
+        if (synth) continue;
+        audio_set_speaker(1, 440);
+        now = g_us - 1000000;
+        audio_fill_stereo_at(lr, 512, &now);
+        CHECK(lr[0] == 4500);
+        /* More changes than the log holds: the last one still counts. */
+        for (int i = 0; i < 1000; i++) audio_set_speaker(1, 100 + i);
+        now = ++g_us;
+        audio_fill_stereo_at(lr, BLOCK, &now);
+        audio_fill_stereo_at(lr, BLOCK, &now);
+        int edges = 0;
+        for (int i = 1; i < BLOCK; i++) edges += (lr[2 * i] ^ lr[2 * i - 2]) < 0;
+        CHECKF(edges >= 100 && edges <= 104, "%d edges, 1099 Hz gives 102", edges);
+    }
+}
+
 /* A switch keeps notes, volume and mixer exactly as they are. */
 static void test_state(void)
 {
@@ -475,6 +526,7 @@ int main(void)
     test_one_at_a_time();
     test_latency();
     test_slow_stop();
+    test_short_notes();
     test_state();
     test_pump();
     reset();

@@ -1121,9 +1121,22 @@ int main(void)
     for (int k = 0; k < AUDIO_LATENCY_COUNT; k++) {
         audio_output_set_latency(k);
         audio_output_status(&st);
-        CHECK(st.open && st.frames == g_latency_frames[k]);
+        CHECK(st.open && st.frames == g_be_size[k].frames);
         f = advance(8192);
         CHECKF(g_cap_frames >= f + 8192, "latency %d plays", k);
+#ifdef MIXER_TEST_WINMM
+        /* All buffers but the ones being refilled are waiting; small ones, so
+         * that a short note is not lost between two. */
+        static const int queued[] = { 4, 4, 8, 16 };
+        int most = 0;
+        for (int i = 0; i < 20; i++) {
+            int q = 0;
+            for (int j = 0; j < AUDIO_NBUF; j++) q += g_busy[j];
+            if (q > most) most = q;
+            nap();
+        }
+        CHECKF(most == queued[k] && st.frames <= 512, "latency %d queues %d", k, most);
+#endif
     }
 
     audio_shutdown();

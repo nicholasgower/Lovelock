@@ -27,13 +27,14 @@ typedef struct AudioDevice {
     char name[AUDIO_DEVICE_NAME_MAX];       /* UTF-8, unique in the list */
 } AudioDevice;
 
-/* Blocks of the mix that are queued ahead.  Same order as the choices of the
- * audio_latency setting. */
+/* How much of the mix is queued ahead.  Same order as the choices of the
+ * audio_latency setting.  Windows queues more blocks of 512 frames; SDL can only
+ * ask for a larger block. */
 typedef enum AudioLatency {
-    AUDIO_LATENCY_LOW = 0,      /* 256 frames */
-    AUDIO_LATENCY_NORMAL,       /* 512, the default */
-    AUDIO_LATENCY_HIGH,         /* 1024 */
-    AUDIO_LATENCY_VERY_HIGH,    /* 2048 */
+    AUDIO_LATENCY_LOW = 0,      /* 256 frames, 4 blocks */
+    AUDIO_LATENCY_NORMAL,       /* 512 x 4, the default */
+    AUDIO_LATENCY_HIGH,         /* 1024, or 512 x 8 */
+    AUDIO_LATENCY_VERY_HIGH,    /* 2048, or 512 x 16 */
     AUDIO_LATENCY_COUNT
 } AudioLatency;
 
