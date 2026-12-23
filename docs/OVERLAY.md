@@ -259,6 +259,7 @@ value came from:
 | Picture | `crt_vignette` | `--crt-vignette 0..100` | CLI > env `SIMEARTH_CRT_VIGNETTE` > prefs > default (`0`) | **Hot-swappable** | As above. |
 | Picture | `brightness` | `--brightness -50..50` | CLI > env `SIMEARTH_BRIGHTNESS` > prefs > default (`0`) | **Hot-swappable** | The next frame uses a new colour table, with any filter. |
 | Picture | `gamma` | `--gamma -50..100` | CLI > env `SIMEARTH_GAMMA` > prefs > default (`0`) | **Hot-swappable** | As above. |
+| Picture | `reduce_motion` | `--reduce-motion auto\|on\|off` | CLI > env `SIMEARTH_REDUCE_MOTION` > prefs > default (`auto`) | **Hot-swappable** | Meters and messages change at once ([QOL.md](QOL.md#reduced-motion)).  Auto asks the system again.  A headless run takes it as not reduced unless `SIMEARTH_UI_OS_MOTION=0`. |
 | Input | `mouse_wheel` | `--mouse-wheel` / `--no-mouse-wheel` | CLI > env `SIMEARTH_MOUSE_WHEEL` > prefs > default (`on`) | **Hot-swappable** | `guest_wheel_set_enabled()`; the next wheel notch follows it.  Does not affect scrolling in the overlay. |
 | Input | `pointer_speed` | `--pointer-speed 25..400` | CLI > env `SIMEARTH_POINTER_SPEED` > prefs > default (`100`) | **Hot-swappable** | The next movement in the game is scaled ([QOL.md](QOL.md#pointer-speed-and-visibility)).  Does not affect the overlay. |
 | Input | `pointer_acceleration` | `--pointer-acceleration` / `--no-pointer-acceleration` | CLI > env `SIMEARTH_POINTER_ACCELERATION` > prefs > default (`off`) | **Hot-swappable** | As above. |
@@ -764,8 +765,9 @@ every C test it finds:
 | `tools/host_tests/window_size_test.c` | 4,764 | window size for each `scale`, aspect and monitor scaling, and moves between them |
 | `tools/host_tests/window_state_test.c` | 970 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 | `tools/host_tests/host_dpi_test.c` | 590 | monitor scaling at 100 to 300% ([QOL.md](QOL.md#monitor-scaling)): sizes, moving there and back, units, pointer, placement |
+| `tools/host_tests/host_motion_test.c` | 22 | reduced motion: the three values, GTK and KDE settings files |
 | `tools/host_tests/host_palette_test.c` | 1,459 | color sets: distances with simulated color blindness, contrast, hues, exact original when off, patterns of the map viewer ([VIDEO.md](VIDEO.md#color-sets)) |
-| `tools/host_tests/host_present_test.c` | 30,698 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
+| `tools/host_tests/host_present_test.c` | 31,001 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
 | `tools/host_tests/pointer_motion_test.c` | 421 | pointer speed and acceleration: exact distances, fractions, edges, leaving the window, a system that refuses |
 | `tools/host_tests/pointer_aid_test.c` | 520 | reading the game's pointer without writing, ring and larger pointer at 8 client sizes, when they are redrawn |
 | `tools/host_tests/log_line_test.c` | 30 | trace lines reach stderr in one write, at once and complete, also when long or from two threads |
@@ -775,7 +777,7 @@ list the sources it links (or `none`) in a `host-test-sources:` comment.  Nothin
 registering.  A test that links `host_settings.c` includes `settings_stubs.h` for
 the callbacks named in the table.
 
-`tools/settings_golden_test.py` runs the finished program in 589 ways and
+`tools/settings_golden_test.py` runs the finished program in 603 ways and
 compares `--help`, the generated prefs file, messages, exit codes and merged
 values with `tools/golden/host_settings.json`, recorded before the settings moved
 into the table and extended for each option added since.

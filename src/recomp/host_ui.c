@@ -1550,7 +1550,7 @@ void host_ui_update_meters(HostUi *ui)
 {
     AudioMeters m;
     if (!ui || !ui->initialized || !ui->host.meters) return;
-    if (!host_pages_is_top(&ui->pages, HOST_UI_PAGE_SETTINGS) ||
+    if (ui->still || !host_pages_is_top(&ui->pages, HOST_UI_PAGE_SETTINGS) ||
         ui->mode != HOST_UI_MODE_LIST || ui->tab != HOST_TAB_AUDIO) {
         ui->meters_live = 0;
         return;
@@ -1566,6 +1566,13 @@ void host_ui_update_meters(HostUi *ui)
     if (hold == ui->clip_hold && !memcmp(&m, &ui->meters, sizeof m)) return;
     ui->meters = m;
     ui->clip_hold = hold;
+    host_pages_invalidate(&ui->pages);
+}
+
+void host_ui_set_still(HostUi *ui, int on)
+{
+    if (ui->still == on) return;
+    ui->still = on;
     host_pages_invalidate(&ui->pages);
 }
 
@@ -1745,7 +1752,7 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
                            r.x + r.w - 4 - 14 * HW_FONT_W - left, r.h - 4 };
             ui_draw_palette(ui, c, bar);
         }
-        if (ui->host.meters && !action) {
+        if (ui->host.meters && !ui->still && !action) {
             int left = r.x + 4 + (label_cols + 1) * HW_FONT_W;
             int right = r.x + r.w - 4 - 6 * HW_FONT_W;  /* clear of "false" */
             HwRect bar = { left, r.y + 3, right - left, r.h - 6 };

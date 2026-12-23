@@ -42,7 +42,7 @@ MISSING = ["--game-dir", "missing"]
 
 VALUE_OPTIONS = ["--game-dir", "--exe", "--scale", "--volume", "--sound",
                  "--display-filter", "--display-aspect", "--display-scaling",
-                 "--palette", "--crt-scanlines", "--gamma",
+                 "--palette", "--crt-scanlines", "--gamma", "--reduce-motion",
                  "--screenshot-format", "--keymap", "--enhance",
                  "--map-inspector", "--prefs", "--data-dir", "--autosave-minutes",
                  "--autosave-years", "--autosave-slots",
@@ -154,6 +154,8 @@ def build_cases() -> list[Case]:
          {"SIMEARTH_DISPLAY_SCALING": "auto"}, ["--display-scaling", "integer"]),
         ("palette", "palette = protan", {"SIMEARTH_PALETTE": "tritanopia"},
          ["--palette", "high-contrast"]),
+        ("reduce_motion", "reduce_motion = on", {"SIMEARTH_REDUCE_MOTION": "off"},
+         ["--reduce-motion", "auto"]),
         ("crt_curvature", "crt_curvature = 10", {"SIMEARTH_CRT_CURVATURE": "20"},
          ["--crt-curvature", "30"]),
         ("volume", "volume = 11", {"SIMEARTH_VOLUME": "22"}, ["--volume", "33"]),

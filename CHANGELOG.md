@@ -99,6 +99,9 @@
 - **Colour sets (`docs/QOL.md`, #61):** **Colours** on the Picture tab changes the
   game's 16 colours for protanopia, deuteranopia or tritanopia, or for more contrast.
   Saves and screenshots keep the game's own colours.
+- **Reduce motion (`docs/QOL.md`, #64):** hides the moving sound meters and shows fewer
+  messages, for longer.  On the Picture tab; by default it follows Windows, KDE or
+  GTK.  The game itself does not change.
 
 ### Changed
 

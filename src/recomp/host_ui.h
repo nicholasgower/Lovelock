@@ -112,6 +112,7 @@ typedef struct HostUi {
     AudioMeters meters;         /* as last drawn */
     int meters_live;            /* meters were showing at the last update */
     int clip_hold;              /* updates left to show clipping */
+    int still;                  /* reduced motion: no meters */
     unsigned long status_seq;
 } HostUi;
 
@@ -176,6 +177,8 @@ int host_ui_mouse_wheel(HostUi *ui, int x, int y, int notches);
 /* Read the level meters and redraw if they moved.  Call about 20 times a
  * second; does nothing unless the Audio tab is showing with no page on top. */
 void host_ui_update_meters(HostUi *ui);
+/* Reduced motion (issue #64): show no meters.  Call after host_ui_init(). */
+void host_ui_set_still(HostUi *ui, int on);
 void host_ui_set_client_size(HostUi *ui, int w, int h);
 
 /* Client px rects of the drawn controls, for tests and scripted input.  Return

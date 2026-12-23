@@ -515,6 +515,33 @@ static void test_neutral(void)
     free(src); free(copy);
 }
 
+/* No filter moves by itself: the same frame again changes no row and no pixel. */
+static void test_still(void)
+{
+    int w = 64, h = 35;
+    uint8_t *src = frame(w, h, 3);
+    HostPresentConfig cfg = { .filter = HOST_FILTER_CRT, .aspect = HOST_ASPECT_STRETCH };
+    for (int curve = 0; curve <= 100; curve += 50) {
+        HostPresent hp = { 0 };
+        HostPresentImage a;
+        HostPresentView v = { 640, 350, w, h, w, h, 0 };
+        size_t n = 640u * 350 * 4;
+        void *first = malloc(n);
+        if (!first) exit(2);
+        cfg.scanlines = cfg.mask = cfg.softness = cfg.vignette = 100;
+        cfg.curvature = curve;
+        CHECK(host_present_filter(&hp, &cfg, &v, src, &a) && a.y1 > a.y0);
+        memcpy(first, a.px, n);
+        for (int i = 0; i < 50; i++) {
+            CHECK(host_present_filter(&hp, &cfg, &v, src, &a) && a.y1 <= a.y0);
+            CHECK(!memcmp(first, a.px, n));
+        }
+        free(first);
+        host_present_free(&hp);
+    }
+    free(src);
+}
+
 static void test_colors(void)
 {
     HostPresent hp = { 0 };
@@ -786,6 +813,7 @@ int main(int argc, char **argv)
     test_rest();
     test_crt_look();
     test_neutral();
+    test_still();
     test_colors();
     test_crt_controls();
     test_curvature();

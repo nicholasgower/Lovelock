@@ -248,7 +248,7 @@ interactive framebuffer window scaled to the active video mode unless
 [docs/QOL.md](docs/QOL.md): `--scale 1|2|3|fit`, `--fullscreen`/`--windowed`,
 `--display-filter nearest|sharp|crt`, `--display-aspect square|4:3|stretch`,
 `--display-scaling auto|integer|fit`, `--palette NAME`, `--crt-scanlines`, `--crt-mask`,
-`--crt-softness`, `--crt-curvature`, `--crt-vignette`, `--brightness`, `--gamma`,
+`--crt-softness`, `--crt-curvature`, `--crt-vignette`, `--brightness`, `--gamma`, `--reduce-motion auto|on|off`,
 `--volume 0..100`, `--mute`/`--no-mute`, `--save-backups`/`--no-save-backups`,
 `--sound MODE` (or `SIMEARTH_SOUND`/prefs `sound`), `--keymap FILE` (or
 `SIMEARTH_KEYMAP`/prefs `keymap`), and `--prefs FILE` (or

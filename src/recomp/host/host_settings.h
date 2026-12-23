@@ -36,6 +36,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_CRT_VIGNETTE,
     HOST_UI_SET_BRIGHTNESS,
     HOST_UI_SET_GAMMA,
+    HOST_UI_SET_REDUCE_MOTION,
     HOST_UI_SET_DEVICE_VOLUMES, /* hidden; before all that can reopen the sound
                                    device, so a reset does not use them again */
     HOST_UI_SET_VOLUME,
@@ -226,6 +227,7 @@ struct HostSetting {
     X(host_apply_crt_vignette) \
     X(host_apply_brightness) \
     X(host_apply_gamma) \
+    X(host_apply_reduce_motion) \
     X(host_apply_volume) \
     X(host_apply_mute) \
     X(host_apply_mute_minimized) \

@@ -49,6 +49,9 @@ overlay use (default) nothing is drawn or logged.
                         see "Tuning the picture"
 --brightness -50..50    percent above or below normal (default 0)
 --gamma -50..100        lighten or darken middle tones (default 0)
+--reduce-motion auto|on|off
+                        still sound meters and fewer messages (default auto: as
+                        the system is set); see "Reduced motion"
 --volume 0..100         export SIMEARTH_VOLUME=<n> before runtime/audio init
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
 --mute-minimized / --no-mute-minimized
@@ -218,7 +221,7 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
    `SIMEARTH_PALETTE`, `SIMEARTH_CRT_SCANLINES`, `SIMEARTH_CRT_MASK`, `SIMEARTH_CRT_SOFTNESS`,
    `SIMEARTH_CRT_CURVATURE`, `SIMEARTH_CRT_VIGNETTE`,
-   `SIMEARTH_BRIGHTNESS`, `SIMEARTH_GAMMA`,
+   `SIMEARTH_BRIGHTNESS`, `SIMEARTH_GAMMA`, `SIMEARTH_REDUCE_MOTION`,
    `SIMEARTH_MUTE_MINIMIZED`, `SIMEARTH_AUDIO_DEVICE`,
    `SIMEARTH_AUDIO_LATENCY`,
    `SIMEARTH_PAUSE_WHILE_OPEN`, `SIMEARTH_PAUSE_UNFOCUSED`,
@@ -288,6 +291,7 @@ crt_curvature = 0
 crt_vignette = 0
 brightness = 0         # -50..50 percent, any filter
 gamma = 0              # -50..100, any filter
+reduce_motion = auto   # auto (as the system is set) | on | off
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 mute_minimized = off   # silence while the window is minimized
@@ -757,6 +761,36 @@ The first five need the `crt` filter, and 0 turns each of them off.  With all fi
 0, `crt` is the same as `sharp`.  Scanlines and mask also need a scale of at least 2x.
 Brightness and gamma work with every filter.  Lovelock's own pages do not change.
 Curvature is slow on very large windows ([cost](VIDEO.md#fine-controls)).
+
+### Reduced motion
+
+**Reduce motion** (`reduce_motion`), the last setting on the Picture tab, is for people
+who are distracted or made unwell by moving things on screen.  When it is on:
+
+- the sound level meters on the Audio tab are not shown.  The volume meter also turns red
+  when the sound is too loud and distorts, so that warning is missing too;
+- short messages in the status line stay for at least 4 seconds;
+- if new events are shown there ([event log](EVENT_LOG.md)), they come at least 30 seconds
+  apart, and only the newest of those that waited is shown.  The log itself still lists
+  every event at once.  Errors, questions and other messages never wait for this.
+
+`auto`, the default, follows the system when Lovelock starts and when the setting is
+changed:
+
+| System | Followed setting |
+|---|---|
+| Windows | Settings > Accessibility > Visual effects > Animation effects |
+| KDE Plasma | Animation speed at "Instant" |
+| Other Linux desktops | `gtk-enable-animations` in `~/.config/gtk-4.0/settings.ini` or `gtk-3.0` |
+| GNOME, macOS, Wii U | not detected: choose `on` |
+
+If the system does not ask for less motion, or Lovelock cannot tell, `auto` changes
+nothing.
+
+It never changes the game: its own animations, such as the turning globe, its speed,
+sound and saves stay the same.  To calm the game, use its own menus, for example a
+slower speed or the Globe window closed.  Lovelock's pages have no sliding or fading,
+and the CRT filter does not flicker or move, with this setting or without.
 
 ## Window scaling, virtual workspace and fullscreen
 
@@ -1454,7 +1488,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 `tools/settings_golden_test.py` compares every option's help, messages, exit
-codes and precedence with a recorded baseline (589 cases).
+codes and precedence with a recorded baseline (603 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
 `tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 69,169 game-free C checks

@@ -180,6 +180,8 @@ static void test_precedence(void)
         { HOST_UI_SET_CRT_SCANLINES, "--crt-scanlines=70", "0",
           "crt-scanlines = 5", 70, 0, 5, 40 },
         { HOST_UI_SET_GAMMA, "--gamma=-50", "100", "gamma = 20", -50, 100, 20, 0 },
+        { HOST_UI_SET_REDUCE_MOTION, "--reduce-motion=off", "on",
+          "reduce_motion: off", 2, 1, 2, 0 },
         { HOST_UI_SET_MOUSE_WHEEL, "--no-mouse-wheel", "yes", "mouse-wheel = off",
           0, 1, 0, 1 },
         { HOST_UI_SET_SCALE, "--scale=3", NULL, "scale = 1", 3, 0, 1, 0 },
