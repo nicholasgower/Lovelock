@@ -50,7 +50,7 @@ def build(compiler: str) -> Path | None:
             *(recomp / "host" / f"{n}.c" for n in
               ("guest_grid", "guest_map_view", "map_legend", "map_inspector",
                "guest_state", "host_pages", "host_widgets"))]
-    incs = [TOOLS, recomp, ROOT / "src", BUILD / "gen"]
+    incs = [TOOLS, TOOLS / "host_tests", recomp, ROOT / "src", BUILD / "gen"]
     gcc = find_gcc()
     vcvars = find_vcvars() if os.name == "nt" else None
     if compiler == "auto":
@@ -62,7 +62,7 @@ def build(compiler: str) -> Path | None:
         env["PATH"] = gcc[1] + os.pathsep + env.get("PATH", "")
         cmd = [gcc[0], "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                *(a for i in incs for a in ("-I", str(i))),
-               *map(str, srcs), "-o", str(exe)]
+               *map(str, srcs), "-o", str(exe), "-lm"]
     else:
         if not vcvars:
             raise SystemExit("MSVC vcvars64.bat not found (set VCVARS)")

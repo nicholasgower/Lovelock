@@ -153,9 +153,18 @@ typedef enum HwColor {
     HW_COL_COUNT
 } HwColor;
 
-typedef struct HwTheme { uint32_t color[HW_COL_COUNT]; } HwTheme;
+/* Everything about the look that a player can choose.  Pages take colors from
+ * hw_color(), sizes from HwView and draw with the widgets below, so they follow
+ * the theme without code of their own. */
+typedef struct HwTheme {
+    uint32_t color[HW_COL_COUNT];
+    int large_text;             /* see hw_view_for_theme() */
+    int strong_focus;           /* mark focus by shape too, not only by color */
+} HwTheme;
 
 const HwTheme *hw_theme_default(void);
+/* One of the four built-in themes; the pointer never changes. */
+const HwTheme *hw_theme(int high_contrast, int large_text);
 
 /* ---- view and drawing context ------------------------------------------- */
 
@@ -168,8 +177,30 @@ typedef struct HwView {
  * 1).  forced > 0 overrides it, limited so 320x200 logical px remain. */
 int hw_auto_scale(int client_w, int client_h, int forced);
 HwView hw_view_for_client(int client_w, int client_h, int forced_scale);
+/* The smallest view a page must lay out without cutting anything off.  Large text
+ * uses the largest scale that leaves this much, at least twice the normal one from
+ * a 640x350 client on. */
+#define HW_VIEW_MIN_W 320
+#define HW_VIEW_MIN_H 175
+HwView hw_view_for_theme(const HwTheme *theme, int client_w, int client_h);
 
 #define HW_CLIP_DEPTH 16
+
+/* What a page draws, reported for layout tests (tools/host_tests/layout_audit.h)
+ * just before it is drawn. */
+typedef enum HwAuditKind {
+    HW_AUDIT_TEXT = 0,          /* one line; cut = columns left out at the end */
+    HW_AUDIT_PANEL,             /* covers what was drawn there before */
+    HW_AUDIT_PAGE,              /* dims it all: a modal page starts */
+    HW_AUDIT_SCROLL,            /* scrolls now; cut = 1: sideways */
+    HW_AUDIT_FOCUS              /* the focused or selected widget */
+} HwAuditKind;
+struct HwCtx;
+typedef struct HwAudit {
+    void *user;
+    void (*event)(void *user, const struct HwCtx *c, HwAuditKind kind, HwRect r,
+                  const char *text, int bytes, int cut, uint32_t argb);
+} HwAudit;
 
 typedef struct HwCtx {
     HwSurface *surface;
@@ -178,6 +209,7 @@ typedef struct HwCtx {
     HwRect clip;                /* logical px */
     HwRect clip_stack[HW_CLIP_DEPTH];
     int clip_n;
+    const HwAudit *audit;       /* NULL outside tests */
 } HwCtx;
 
 void hw_ctx_init(HwCtx *c, HwSurface *s, const HwTheme *theme, HwView view);
@@ -232,6 +264,10 @@ int hw_text(HwCtx *c, int x, int y, HwFont font, const char *utf8,
  * wrapped height, even when r is shorter. */
 int hw_text_box(HwCtx *c, HwRect r, HwFont font, const char *utf8,
                 int line_gap, uint32_t argb);
+/* The lines that fit whole in r, at least one; the last one ends in an ellipsis
+ * if there is more.  For messages and hints. */
+void hw_text_lines(HwCtx *c, HwRect r, HwFont font, const char *utf8,
+                   int line_gap, uint32_t argb);
 
 /* ---- widget state flags ------------------------------------------------- */
 
@@ -239,6 +275,7 @@ int hw_text_box(HwCtx *c, HwRect r, HwFont font, const char *utf8,
 #define HW_HOVERED  0x02u
 #define HW_DISABLED 0x04u
 #define HW_SELECTED 0x08u
+#define HW_INACTIVE 0x10u       /* selected, but another widget has the focus */
 
 /* ---- focus order and hit-testing ---------------------------------------- */
 
@@ -255,11 +292,21 @@ int hw_items_hit(const HwItems *it, int x, int y);
 /* Next enabled id after focus in direction dir (+1/-1), wrapping.  An unknown
  * focus gives the first/last enabled item.  -1 if nothing is enabled. */
 int hw_items_focus_step(const HwItems *it, int focus, int dir);
+/* For a page with one list or text (*focus == -1) and n buttons after it: Tab goes
+ * around, Left and Right move between the buttons.  Returns 1 if consumed. */
+int hw_focus_key(int *focus, int n, HostUiKey key);
+/* Mark a focused area that is no widget, such as a picture or a text, with a ring
+ * just inside r.  argb 0: no ring of its own unless the theme asks for one. */
+void hw_focus_ring(HwCtx *c, HwRect r, uint32_t argb);
 
 /* ---- widgets ------------------------------------------------------------ */
 
 void hw_panel(HwCtx *c, HwRect r);
 void hw_button(HwCtx *c, HwRect r, const char *label, unsigned flags);
+/* Split row into n buttons of the same width, or if a label does not fit, into
+ * widths that follow the labels.  A label may be NULL. */
+void hw_button_row(HwRect row, int gap, const char *const *labels, int n,
+                   HwRect *out);
 /* Bubble near anchor (below, else above), kept inside the view. */
 void hw_tooltip(HwCtx *c, HwRect anchor, const char *utf8, int max_cols);
 HwRect hw_tooltip_rect(HwView view, HwRect anchor, const char *utf8,
@@ -295,6 +342,8 @@ typedef struct HwList {
 } HwList;
 
 void hw_list_layout(HwList *l, HwRect rect, int count, int row_h);
+/* The same, and shows the selected row when the size of the list changed. */
+void hw_list_layout_at(HwList *l, HwRect rect, int count, int row_h, int selected);
 /* Unclipped rect of a row (without the 1 px gap or the scrollbar).  Returns 1
  * when any part is visible. */
 int hw_list_row(const HwList *l, int row, HwRect *out);

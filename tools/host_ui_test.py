@@ -179,12 +179,31 @@ def run_test(exe: Path) -> bool:
     return p.returncode == 0
 
 
+def unaudited_pages() -> list[str]:
+    """Overlay pages without a layout check: tools/host_tests/layout_audit.h must
+    see every page (docs/OVERLAY.md, "Accessibility")."""
+    pages = [p for p in (ROOT / "src").rglob("*.c") if "gen" not in p.parts
+             and re.search(r"^static const HostPageDef ", p.read_text(encoding="utf-8"),
+                           re.M)]
+    tests = [*(TOOLS / "host_tests").glob("*_test.c"), TOOLS / "map_inspector_test.c"]
+    seen = "\n".join(t for t in (p.read_text(encoding="utf-8") for p in tests)
+                     if "layout_check(" in t)
+    # The inspector's test names its sources in map_inspector_test.py.
+    seen += "map_inspector.c" if "map_inspector.h" in seen else ""
+    if len(pages) < 13:
+        raise RuntimeError(f"cannot find the overlay pages, only {pages}")
+    return [str(p.relative_to(ROOT)) for p in pages if p.name not in seen]
+
+
 def run_c_selftests(compiler: str, only: str | None, verbose: bool) -> bool:
     tests = discover_tests(only)
     if not tests:
         print(f"no C test matches {only!r}", file=sys.stderr)
         return False
     ok = True
+    for page in unaudited_pages():
+        print(f"{page}: no test calls layout_check() for this page", file=sys.stderr)
+        ok = False
     for test in tests:
         exe = compile_test(test, compiler, verbose)
         if exe is None:

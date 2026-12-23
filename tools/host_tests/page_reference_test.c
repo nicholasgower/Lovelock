@@ -10,6 +10,7 @@
  * host-test-sources: src/recomp/host/host_clipboard.c
  */
 #include "host_test.h"
+#include "layout_audit.h"
 #include "recomp/host/host_actions.h"
 #include "recomp/host/page_reference.h"
 #include "recomp/host/reference_entries.h"
@@ -343,8 +344,10 @@ static void test_render(void)
                    v.text.x + v.text.w <= w && v.text.y + v.text.h <= h,
                    "%dx%d: text of topic %d", w, h, t);
             if (t % 8 == 0) CHECK(host_pages_render(g_pages, &s) == 1);
+            if (!i) layout_check(g_pages, "reference");
             key(HOST_UI_KEY_ESCAPE);
             if (t % 8 == 0) CHECK(host_pages_render(g_pages, &s) == 1);
+            if (!i) layout_check(g_pages, "reference");
             key(HOST_UI_KEY_DOWN);
         }
     }

@@ -1044,9 +1044,9 @@ static int ui_compact(HwView v) { return v.w < 380 || v.h < 240; }
 static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
                            struct UiListLayout *lo)
 {
-    enum { ROW_H = 18, ROW_H_MIN = 10, FOOT = 20, PAD = 8, MIN_ROWS = 6 };
+    enum { ROW_H = 18, ROW_H_MIN = 10, FOOT = 20, PAD = 8 };
     int rows_here[HOST_UI_ROW_COUNT];
-    int compact = ui_compact(v);
+    int compact = ui_compact(v), min_rows = compact ? 4 : 6;
     int margin = compact ? 4 : 10;
     int top = compact ? 18 : 22;
     int tab_h = compact ? 12 : 18, tab_gap = compact ? 2 : 4;
@@ -1060,8 +1060,8 @@ static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
 
     int max_rows = ui_max_rows(ui);
     int room = max_h - top - tab_h - tab_gap - FOOT - PAD;
-    int help_h = compact ? 6 * 9 + 6 : 4 * 16 + 8;
-    if (room - help_h < (max_rows < MIN_ROWS ? max_rows : MIN_ROWS) * ROW_H_MIN)
+    int help_h = compact ? 7 * 9 + 6 : 4 * 16 + 8;
+    if (room - help_h < (max_rows < min_rows ? max_rows : min_rows) * ROW_H_MIN)
         help_h = 0;
     int rows_h = max_rows * ROW_H;
     if (rows_h > room - help_h) rows_h = room - help_h;
@@ -1079,7 +1079,7 @@ static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
     HwRect tabs = { p.x + 8, p.y + top, p.w - 16, tab_h };
     lo->tabs = tabs;
     HwRect rows = { p.x + 8, tabs.y + tab_h + tab_gap, p.w - 16, rows_h };
-    hw_list_layout(list, rows, n, row_h);
+    hw_list_layout_at(list, rows, n, row_h, ui_row_pos(ui, ui->selected));
     if (help_h) {
         HwRect help = { p.x + 8, rows.y + rows_h + 4, p.w - 16, help_h - 4 };
         lo->help = help;
@@ -1706,6 +1706,12 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
     hw_clip_pop(c);
     hw_list_draw_scrollbar(c, &ui->list);
 
+    /* A message that is too long for the last line takes the help's place. */
+    int foot_cols = lo.footer.w / HW_FONT_W;
+    int in_help = lo.help.h > 0 && lo.font == HW_FONT_8 &&
+                  hw_text_cols(ui->status) > foot_cols;
+    HwColor foot_col = !ui->status[0] ? HW_COL_TEXT_MUTED :
+                       ui->status_is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK;
     if (lo.help.h > 0) {
         char help[640];
         HwRect line = { lo.help.x, lo.help.y, lo.help.w, 1 };
@@ -1713,10 +1719,9 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         hw_fill(c, line, hw_color(c, HW_COL_PANEL_BORDER));
         ui_build_help(ui, ui->hover_row >= 0 ? ui->hover_row : ui->selected,
                       help, sizeof help);
-        hw_clip_push(c, body);
-        hw_text_box(c, body, lo.font, help, lo.font == HW_FONT_8 ? 1 : 2,
-                    hw_color(c, HW_COL_TEXT));
-        hw_clip_pop(c);
+        hw_text_lines(c, body, lo.font, in_help ? ui->status : help,
+                      lo.font == HW_FONT_8 ? 1 : 2,
+                      hw_color(c, in_help ? foot_col : HW_COL_TEXT));
     }
 
     char hint[160], keys[80];
@@ -1724,11 +1729,9 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
              host_text("settings.hint", "Tab next tab  Up/Down select  "
                                         "Left/Right change  %s close"),
              ui_close_keys(ui, "/", keys, sizeof keys));
-    const char *foot = ui->status[0] ? ui->status : hint;
+    const char *foot = ui->status[0] && !in_help ? ui->status : hint;
     hw_text(c, lo.footer.x, lo.footer.y, lo.font, foot,
-            lo.footer.w / HW_FONT_W,
-            hw_color(c, !ui->status[0] ? HW_COL_TEXT_MUTED :
-                     ui->status_is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK));
+            foot_cols, hw_color(c, in_help ? HW_COL_TEXT_MUTED : foot_col));
 }
 
 static void ui_render_modal(HostUi *ui, HwCtx *c)

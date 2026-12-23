@@ -18,6 +18,7 @@ static struct {
     int row;                    /* selected row, -1 when nothing was found */
     int reading;                /* the text has the keyboard, not the list */
     int hover_button;
+    int on_button;              /* the button has the keyboard */
     HwList list;
     HwScroll text;
     HwView view;                /* last laid out */
@@ -134,7 +135,7 @@ static void page_open(void *user)
 {
     (void)user;
     g.reading = 0;
-    g.hover_button = 0;
+    g.hover_button = g.on_button = 0;
     g.query[0] = '\0';
     hw_field_init(&g.field, g.query, sizeof g.query, 0);
     g.list.scroll.dragging = 0;
@@ -148,7 +149,7 @@ static void page_open(void *user)
 
 static void searched(void)
 {
-    g.reading = 0;
+    g.reading = g.on_button = 0;
     refresh();
 }
 
@@ -167,6 +168,15 @@ static int list_key(HostUiKey key)
     return 1;
 }
 
+/* "Close", or "Back" from the text to the list in a small view. */
+static int press_button(const Layout *lo)
+{
+    g.on_button = 0;
+    if (lo->list.w) return host_pages_close(g.pages, HOST_PAGE_REFERENCE);
+    g.reading = 0;
+    return HOST_UI_EVENT_HANDLED;
+}
+
 static int page_key(void *user, HostUiKey key, unsigned mods, HwView view)
 {
     char before[sizeof g.query];
@@ -179,11 +189,22 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView view)
         g.reading = 0;
         return HOST_UI_EVENT_HANDLED;
     }
-    if (key == HOST_UI_KEY_ENTER || key == HOST_UI_KEY_TAB ||
-        key == HOST_UI_KEY_BACKTAB) {
+    if (key == HOST_UI_KEY_TAB || key == HOST_UI_KEY_BACKTAB) {
+        /* List, text, button; the text only if there is one. */
+        int at = g.on_button ? 2 : g.reading ? 1 : 0;
+        int step = key == HOST_UI_KEY_TAB ? 1 : 2;
+        at = (at + step) % 3;
+        if (at == 1 && g.row < 0) at = (at + step) % 3;
+        g.on_button = at == 2;
+        if (at != 2) g.reading = at == 1;
+        return HOST_UI_EVENT_HANDLED;
+    }
+    if (key == HOST_UI_KEY_ENTER && g.on_button) return press_button(&lo);
+    if (key == HOST_UI_KEY_ENTER) {
         g.reading = !g.reading && g.row >= 0;
         return HOST_UI_EVENT_HANDLED;
     }
+    g.on_button = 0;
     if (g.reading) {
         if (key == HOST_UI_KEY_SPACE)
             key = mods & HOST_UI_MOD_SHIFT ? HOST_UI_KEY_PAGE_UP :
@@ -217,11 +238,8 @@ static int page_mouse(void *user, const HwMouse *m, HwView view)
     (void)user;
     layout(view, &lo);
     g.hover_button = hw_rect_contains(&lo.button, m->x, m->y);
-    if (press && g.hover_button) {
-        if (lo.list.w) return host_pages_close(g.pages, HOST_PAGE_REFERENCE);
-        g.reading = 0;
-        return HOST_UI_EVENT_HANDLED;
-    }
+    if (press) g.on_button = 0;
+    if (press && g.hover_button) return press_button(&lo);
     if (hw_field_mouse(&g.field, lo.field, m)) {
         if (press) g.reading = 0;
         return HOST_UI_EVENT_HANDLED;
@@ -254,7 +272,8 @@ static void draw_list(HwCtx *c, const Layout *lo)
         if (!hw_list_row(&g.list, i, &r)) continue;
         int id = g.rows[i], sel = i == g.row;
         int y = r.y + (r.h - (int)lo->font) / 2;
-        hw_list_draw_row(c, r, sel ? HW_SELECTED : 0);
+        hw_list_draw_row(c, r, !sel ? 0 : HW_SELECTED |
+                               (g.reading || g.on_button ? HW_INACTIVE : 0));
         if (id < 0)
             hw_text(c, r.x + 2, y, lo->font,
                     host_reference_category((HostReferenceCategory)~id),
@@ -274,8 +293,10 @@ static void draw_text(HwCtx *c, const Layout *lo)
     HwRect r = lo->body;
     int t = topic(), cols = (lo->text.w - 10) / HW_FONT_W;
     int y = lo->text.y + 4;
-    hw_frame(c, lo->text, hw_color(c, g.reading ? HW_COL_SELECTION_BORDER :
-                                                  HW_COL_PANEL_BORDER));
+    if (g.reading && !g.on_button)
+        hw_focus_ring(c, lo->text, hw_color(c, HW_COL_SELECTION_BORDER));
+    else
+        hw_frame(c, lo->text, hw_color(c, HW_COL_PANEL_BORDER));
     if (t < 0) return;
     hw_text(c, r.x, y, lo->font, host_reference_title(t), cols,
             hw_color(c, HW_COL_TITLE));
@@ -304,8 +325,9 @@ static void page_render(void *user, HwCtx *c)
     hw_button(c, lo.button, lo.list.w ?
               host_text("reference.page.close", "Close") :
               host_text("reference.page.back", "Back"),
-              g.hover_button ? HW_HOVERED : 0);
-    hw_field_draw(c, lo.field, &g.field, g.reading ? 0 : HW_FOCUSED);
+              (g.hover_button ? HW_HOVERED : 0) | (g.on_button ? HW_FOCUSED : 0));
+    hw_field_draw(c, lo.field, &g.field,
+                  g.reading || g.on_button ? 0 : HW_FOCUSED);
     if (!g.query[0])
         hw_text(c, lo.field.x + 4 + 2 * HW_FONT_W,
                 lo.field.y + (lo.field.h - (int)lo.font) / 2, lo.font,

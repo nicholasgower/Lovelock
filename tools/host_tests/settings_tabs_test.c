@@ -208,7 +208,7 @@ static void test_mouse(int w, int h)
             /* The Audio tab scrolls in a small window. */
             for (int k = 0; here && k < 9 && (!host_ui_row_rect(&g_ui, id, &r) ||
                                               r.h < full); k++)
-                host_ui_mouse_wheel(&g_ui, w / 2, h / 2, -1);
+                host_ui_mouse_wheel(&g_ui, w / 2, h / 3, -1);
             CHECKF(host_ui_row_rect(&g_ui, id, &r) == here, "%s only on its tab",
                    s->key);
             if (!here) continue;
@@ -229,6 +229,7 @@ static void test_mouse(int w, int h)
     CHECK(host_ui_tab_rect(&g_ui, 1, &r));
     host_ui_mouse_move(&g_ui, r.x + 2, r.y + 2);
     CHECK(g_ui.hover_tab == 1 && g_ui.hover_row == -1);
+    host_ui_mouse_wheel(&g_ui, w / 2, h / 3, 10);       /* back to the top */
     CHECK(host_ui_row_rect(&g_ui, HOST_UI_SET_SCALE, &r));
     host_ui_mouse_move(&g_ui, r.x + 2, r.y + 2);
     CHECK(g_ui.hover_tab == -1 && g_ui.hover_row == HOST_UI_SET_SCALE);

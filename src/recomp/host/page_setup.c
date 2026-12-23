@@ -169,19 +169,20 @@ static void draw_files(PageSetup *ps, HwCtx *c, const Layout *lo)
     for (int i = 0; i < PAGE_SETUP_FILES; i++) {
         char line[64];
         const char *word = "-";
+        int small = lo->font == HW_FONT_8;      /* 19 columns */
         HwColor col = HW_COL_TEXT_MUTED;
         switch (ps->file[i]) {
         case PAGE_SETUP_FOUND: word = T("found", "found"); col = HW_COL_TEXT_OK; break;
         case PAGE_SETUP_MISSING:
-            word = T("missing", "MISSING"); col = HW_COL_TEXT_ERROR; break;
+            word = small ? T("missing.short", "ABSENT") : T("missing", "MISSING"); col = HW_COL_TEXT_ERROR; break;
         case PAGE_SETUP_DAMAGED:
-            word = T("damaged", "DAMAGED"); col = HW_COL_TEXT_ERROR; break;
+            word = small ? T("damaged.short", "BROKEN") : T("damaged", "DAMAGED"); col = HW_COL_TEXT_ERROR; break;
         default: break;
         }
-        snprintf(line, sizeof line, "%-13s %s", g_files[i], word);
+        snprintf(line, sizeof line, "%-*s %s", small ? 12 : 13, g_files[i], word);
         hw_text(c, lo->list.x + (i / half) * (lo->list.w / 2),
                 lo->list.y + (i % half) * lh, lo->font, line,
-                lo->list.w / 2 / HW_FONT_W - 1, hw_color(c, col));
+                lo->list.w / 2 / HW_FONT_W - !small, hw_color(c, col));
     }
 }
 
@@ -195,6 +196,8 @@ static void page_render(void *user, HwCtx *c)
     hw_text(c, lo.title.x, lo.title.y, lo.font,
             ps->only_saves ? T("title_only_data", "Choose a folder for saves") :
             ps->screen ? T("title_data", "Set up Lovelock (2 of 2): saves")
+                       : lo.font == HW_FONT_8 ?
+                         T("title_game.short", "Set up Lovelock (1 of 2): game folder")
                        : T("title_game", "Set up Lovelock (1 of 2): your SimEarth folder"),
             lo.title.w / HW_FONT_W, hw_color(c, HW_COL_TITLE));
     hw_text_box(c, lo.intro, lo.font, intro(ps), 2, hw_color(c, HW_COL_TEXT));
@@ -202,8 +205,16 @@ static void page_render(void *user, HwCtx *c)
                   item_flags(ps, PAGE_SETUP_FIELD) |
                   (ps->focus == PAGE_SETUP_FIELD ? HW_FOCUSED : 0));
     if (!ps->screen) {
-        draw_files(ps, c, &lo);
-        hw_text_box(c, lo.note, lo.font, ps->skip_hint, 2, hw_color(c, HW_COL_TEXT_MUTED));
+        /* A small view has no room for both. */
+        int small = lo.font == HW_FONT_8, known = PAGE_SETUP_FILES - count(ps, 0);
+        if (!small || known) draw_files(ps, c, &lo);
+        if (small && !known) {
+            lo.note.h += lo.note.y - lo.list.y;
+            lo.note.y = lo.list.y;
+        }
+        if (!small || !known)
+            hw_text_box(c, lo.note, lo.font, ps->skip_hint, 2,
+                        hw_color(c, HW_COL_TEXT_MUTED));
     } else {
         data_note(ps, text);
         hw_text_box(c, lo.note, lo.font, text, 2,
