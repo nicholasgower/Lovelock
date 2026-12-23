@@ -15,7 +15,7 @@ static const HostReferenceEntry g_entries[] = {
       "Esc goes back one step.  The shortcut closes the page, unless you changed "
       "it to a key that types.\n\n"
       "Keys and clicks do not reach the game while the page is open, but its "
-      "time keeps running.  To stop it, choose Pause in the Speed menu first.",
+      "time keeps running.  To stop it, pause the game first ({pause}).",
       "help glossary search manual", "reference", "page_reference.c" },
     { "settings", HOST_REF_LOVELOCK, "Lovelock settings",
       "Lovelock has its own settings, apart from the game's Options menu.  They "
@@ -34,10 +34,11 @@ static const HostReferenceEntry g_entries[] = {
       "keys that work now.\n\n"
       "The game has keys of its own, which open its menus:\n"
       "F2 File\nF3 Windows\nF4 Models\nF5 Graphs\nF6 Options\nF7 Speed\n"
-      "F8 DataSound",
+      "F8 DataSound\n\n"
+      "The digits 0 to 3 set its speed: 0 Pause, 1 Slow, 2 Moderate, 3 Fast.",
       "keys keyboard rebind hotkey profile input menu", NULL,
       "docs/QOL.md, Host shortcuts; docs/OVERLAY.md, Reference page (table at "
-      "DGROUP:1052, each key tried in a running game)" },
+      "DGROUP:1052, each key tried in a running game); docs/MENU_SPEED.md" },
     { "keymap", HOST_REF_LOVELOCK, "Remapping game keys",
       "A keymap file makes a key on your keyboard act as another key in the "
       "game.  Choose the file in the settings ({overlay}), on the Input tab.  "
@@ -60,15 +61,30 @@ static const HostReferenceEntry g_entries[] = {
       "settings and shortcuts and uses the defaults, so a bad setting cannot "
       "stop it.\n\n"
       "It still uses the game folder and game program you set.  If one is "
-      "wrong, add --game-dir and the right folder, or --exe and the right file. "
-      " That works for this start only.  To fix it for good, correct the line "
-      "game_dir or exe in Lovelock's settings file, host.ini.\n\n"
+      "wrong, Lovelock shows an error page, where Choose game folder corrects "
+      "it.  You can also correct the lines game_dir and exe in Lovelock's "
+      "settings file, host.ini.\n\n"
       "Press F9, choose Reset all settings and then Save reset.  After that, "
       "Restart game starts Lovelock normally.  Nothing is reset unless you "
       "choose Save reset, and your planets are never touched.",
       "safe mode recovery repair broken crash reset problem folder", NULL,
       "docs/QOL.md, Safe mode and recovery (shortcuts have their defaults "
-      "there, so F9 is always right)" },
+      "there, so F9 is always right); docs/CRASH.md, Error page" },
+    { "error_page", HOST_REF_LOVELOCK, "Error pages",
+      "When the game cannot start, or a save or another file fails, Lovelock "
+      "shows what went wrong, which file or folder it concerns and what you can "
+      "do.  You see only the buttons that can help:\n\n"
+      "Copy details copies the message, so you can paste it into a report.\n"
+      "Open folder shows the file or folder.\n"
+      "Choose game folder lets you pick the folder with SimEarth, remembers it "
+      "and starts again.\n"
+      "Start in safe mode starts again with default settings.\n"
+      "Reset display puts the display settings back to their defaults and "
+      "starts again.\n\n"
+      "If a save fails while you play, your planet keeps running.  Close the "
+      "page and save it again, in another folder if needed.",
+      "problem failed message missing damaged fix button copy details reset", NULL,
+      "docs/CRASH.md, Error page; host_error.c" },
     { "game_files", HOST_REF_LOVELOCK, "Your SimEarth files",
       "Lovelock runs from your own copy of SimEarth.  It only reads those files "
       "and never changes them.  Planets, screenshots and settings are kept "
@@ -111,16 +127,27 @@ static const HostReferenceEntry g_entries[] = {
 
     /* ---- Display and sound ---------------------------------------------- */
     { "fullscreen", HOST_REF_PICTURE_SOUND, "Fullscreen",
-      "The shortcut switches between a window and the full screen.  To start in "
-      "fullscreen every time, turn on Fullscreen in the settings ({overlay}), "
-      "on the Display tab.",
+      "The shortcut switches between a window and the full screen.  Fullscreen "
+      "is also in the settings ({overlay}), on the Display tab.\n\n"
+      "If you quit in fullscreen, Lovelock starts that way next time.  See "
+      "Remembered window.",
       "window screen monitor display", "fullscreen",
-      "host_settings.c, fullscreen; docs/QOL.md" },
+      "host_settings.c, fullscreen; docs/QOL.md, Remembered window" },
+    { "window_place", HOST_REF_PICTURE_SOUND, "Remembered window",
+      "When you quit, Lovelock remembers where its window was, how large it "
+      "was, and whether it was maximized or fullscreen.  The next start opens it "
+      "the same way.  If that monitor is gone, the window opens on another one.\n\n"
+      "To always start with the Scale and Fullscreen settings instead, turn off "
+      "Remember window in the settings ({overlay}), on the Display tab.  "
+      "Resetting that tab forgets the saved place.",
+      "position size monitor maximized fullscreen restore remember", NULL,
+      "docs/QOL.md, Remembered window" },
     { "scale", HOST_REF_PICTURE_SOUND, "Window size",
       "Scale in the settings ({overlay}) sets the size of the window, as a "
       "multiple of the game's picture.  Auto doubles it if that fits your "
       "screen.  Fit makes the window as large as whole multiples allow.\n\n"
-      "You can also drag the edge of the window.  A larger window can give the "
+      "You can also drag the edge of the window, and Lovelock remembers that "
+      "size.  A larger window can give the "
       "game more room for its own windows.  How the picture fills the window is "
       "a separate setting: see Picture shape and filter.",
       "zoom resize larger small display scale fit", NULL,
@@ -155,6 +182,17 @@ static const HostReferenceEntry g_entries[] = {
       "Options menu.",
       "sound audio music effects loud quiet silent", NULL,
       "host_settings.c, volume and mute; docs/GUEST_UI.md, Options menu" },
+    { "auto_mute", HOST_REF_PICTURE_SOUND, "Silence in the background",
+      "Lovelock can go silent by itself while you do something else.  Both ways "
+      "are off at first.\n\n"
+      "Mute minimized in the settings ({overlay}), on the Audio tab, silences "
+      "the game while its window is minimized.\n\n"
+      "The enhancement mute-focus silences it whenever another window is active. "
+      " Add it on the Enhancements tab; it needs a restart.\n\n"
+      "The sound comes back when you return, unless you muted the game "
+      "yourself.  The Mute setting tells you why the game is silent.",
+      "mute minimize minimized unfocused focus background inactive quiet", NULL,
+      "docs/AUDIO.md, Mute sources" },
     { "sound_levels", HOST_REF_PICTURE_SOUND, "Sound levels",
       "The Audio tab of the settings ({overlay}) has a level for each kind of "
       "sound hardware.  Balance turns the left or right side down, and Mono "
@@ -187,8 +225,16 @@ static const HostReferenceEntry g_entries[] = {
       "The Speed menu sets how fast time passes.  Fast, Moderate, Slow and "
       "Pause belong to the original game.  Lovelock adds Ultra Fast, which is "
       "about twice as fast as Fast, and Uncapped, which runs as fast as your "
-      "computer can.",
-      "pause fast slow uncapped ultra time stop", NULL, "docs/MENU_SPEED.md" },
+      "computer can.\n\n"
+      "The shortcuts above go through the same speeds.  While the game is "
+      "paused, slower and faster choose the speed it continues at.  Turbo runs "
+      "Uncapped as long as you hold the key.  A short message shows the "
+      "result.  They need a planet, and do nothing while the game "
+      "asks you something.\n\n"
+      "The game's own keys work too: 0 Pause, 1 Slow, 2 Moderate, 3 Fast.",
+      "pause fast slow uncapped ultra turbo time stop resume digits",
+      "pause speed_down speed_up turbo",
+      "docs/MENU_SPEED.md; docs/QOL.md, Speed shortcuts" },
     { "date", HOST_REF_PLAYING, "Reading the date",
       "The date shows how old the planet is.  In the Speed menu, Absolute Date "
       "shows the full age.  Relative Date shows a shorter number in a unit that "
@@ -237,6 +283,17 @@ static const HostReferenceEntry g_entries[] = {
       "It is off until you turn it on in the settings ({overlay}), on the "
       "Enhancements tab.",
       "cell tile info tooltip legend values", NULL, "docs/MAP_INSPECTOR.md" },
+    { "map_viewer", HOST_REF_PLAYING, "Map viewer",
+      "The map viewer shows one map layer at a time, as large as your window. "
+      " Open the settings ({overlay}) and choose Map viewer.\n\n"
+      "Pick a layer from the list.  The mouse wheel zooms, dragging moves the "
+      "map, and pointing at a spot tells you what is there.  Fit shows the whole "
+      "planet again, Grid adds numbered lines, and Export PNG saves the layer as "
+      "a picture in Lovelock's work folder.\n\n"
+      "It only shows the planet.  To change it, use the game's Edit window.  "
+      "The colors are Lovelock's own, not the game's.",
+      "layers zoom grid legend export png picture terrain biomes", NULL,
+      "docs/MAP_VIEWER.md" },
     { "globe", HOST_REF_PLAYING, "Globe",
       "Globe in the Windows menu shows the planet as a turning ball.",
       "sphere world window", NULL,

@@ -43,7 +43,7 @@ typedef struct HostReferenceEntry {
 } HostReferenceEntry;
 
 #define HOST_REFERENCE_MAX 96           /* topics */
-#define HOST_REFERENCE_BODY_MAX 1024    /* expanded body, bytes */
+#define HOST_REFERENCE_BODY_MAX 1536    /* expanded body, bytes */
 
 int host_reference_count(void);
 const HostReferenceEntry *host_reference_entry(int index); /* NULL if out of range */

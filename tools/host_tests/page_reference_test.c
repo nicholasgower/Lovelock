@@ -20,10 +20,10 @@ static char g_err[256];
 static void press(void *u) { (void)u; }
 
 static const HostActionDef g_defs[] = {
-    { "overlay", "Settings", "F9", press, NULL, NULL },
-    { "screenshot", "Screenshot", "F12", press, NULL, NULL },
-    { "reference", "Reference", "Ctrl+F2", press, NULL, NULL },
-    { "screenshot_copy", "Copy", "F6", press, NULL, NULL },
+    { "overlay", "Settings", "F9", press, NULL, NULL, 0 },
+    { "screenshot", "Screenshot", "F12", press, NULL, NULL, 0 },
+    { "reference", "Reference", "Ctrl+F2", press, NULL, NULL, 0 },
+    { "screenshot_copy", "Copy", "F6", press, NULL, NULL, 0 },
 };
 enum { DEFS = sizeof g_defs / sizeof g_defs[0], SHOT = 1 };
 
@@ -116,7 +116,7 @@ static void test_content(void)
     for (int n = 0; ids && sscanf(ids, "%39s%n", id, &n) == 1; ids += n)
         CHECKF(host_reference_describes(id),
                "shortcut '%s' needs a topic in reference_entries.c", id);
-    static const HostActionDef extra = { "extra", "Extra", "", press, NULL, NULL };
+    static const HostActionDef extra = { "extra", "Extra", "", press, NULL, NULL, 0 };
     CHECK(host_action_register(&extra, g_err, sizeof g_err) == DEFS);
     CHECK(host_reference_missing_action() &&
           !strcmp(host_reference_missing_action(), "extra"));
