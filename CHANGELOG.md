@@ -30,6 +30,10 @@
   is off until you turn it on, applies only to your user account, and can be undone.
   Lovelock asks first if you would lose unsaved progress.  Dropped files and the list
   can be turned off on the Saves tab of the settings.
+- **Go on where you stopped (`docs/OPEN_FILES.md`, #32):** set **Start with** on the
+  Saves tab to `last` to load your last planet at the start, or to `recent` to choose
+  from your recent planets.  The game still shows its title and asks its
+  copy-protection question.  Without this setting Lovelock starts as before.
 
 ### Changed
 

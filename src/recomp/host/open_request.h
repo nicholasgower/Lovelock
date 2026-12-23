@@ -33,6 +33,11 @@ int open_request_submit(const char *path, OpenFrom from);
  * Returns 1 if there is such a message. */
 int open_request_poll(unsigned long now_ms);
 
+/* At the start: ask for the planet that was saved or loaded last (issue #32).  If it
+ * cannot be loaded, the next poll says why and the game starts as usual.  Returns 1 if
+ * it was asked for. */
+int open_request_resume(void);
+
 /* Take "--open FILE", "--open=FILE" or a plain FILE.pla out of the arguments, so
  * that neither the settings parser nor Restart game sees it.  path gets an absolute
  * UTF-8 path, or "" if there is none.  Returns 0, or -1 if the file is missing after

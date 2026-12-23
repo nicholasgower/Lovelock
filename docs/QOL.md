@@ -82,6 +82,9 @@ overlay use (default) nothing is drawn or logged.
 --recent-files / --no-recent-files
                         list the planets saved or loaded last (default on;
                         env SIMEARTH_RECENT_FILES)
+--start-with title|last|recent
+                        load the last planet, or show the recent ones, once the
+                        title is closed (default title; env SIMEARTH_START_WITH)
 --sound MODE            guest sound system: auto (default: upgrade an
                         original Sound Mode I to AdLib/OPL2 A), config
                         (honor SIMEARTH.CFG verbatim), adlib, sb, pc,
@@ -157,8 +160,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_PAUSE_WHILE_OPEN`, `SIMEARTH_PAUSE_UNFOCUSED`,
    `SIMEARTH_PAUSE_MINIMIZED`,
    `SIMEARTH_EVENT_LOG`,
-   `SIMEARTH_EVENT_TOAST`, `SIMEARTH_CHECKLIST`,
-   `SIMEARTH_OPEN_FILES`, `SIMEARTH_RECENT_FILES`)
+   `SIMEARTH_EVENT_TOAST`, `SIMEARTH_CHECKLIST`, `SIMEARTH_OPEN_FILES`,
+   `SIMEARTH_RECENT_FILES`, `SIMEARTH_START_WITH`)
 3. host prefs file
 4. built-in default
 
@@ -224,6 +227,7 @@ save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 autosave = off         # also autosave_minutes, _years, _quit, _slots (docs/AUTOSAVE.md)
 open_files = on        # load dropped files and --open FILE (docs/OPEN_FILES.md)
 recent_files = on      # list planets saved or loaded last
+start_with = title     # title | last | recent planets (restart required)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)

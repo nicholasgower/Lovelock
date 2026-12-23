@@ -218,6 +218,7 @@ value came from:
 | Saves | `save_dir` | `--data-dir DIR` | CLI > env `RECOMPLAUNCHER_DATA`, `LOVELOCK_DATA` > prefs > default (current folder) | **Restart required** | For planets only (`save_dir_set_player()`); `--data-dir` and the variables move everything instead.  It must be writable and outside the game folder; existing files are not moved ([CLOUD_SAVES.md](CLOUD_SAVES.md)). |
 | Saves | `open_files` | `--open-files` / `--no-open-files` | CLI > env `SIMEARTH_OPEN_FILES` > prefs > default (`on`) | **Hot-swappable** | The next dropped file or file from another start is loaded or refused ([OPEN_FILES.md](OPEN_FILES.md)). |
 | Saves | `recent_files` | `--recent-files` / `--no-recent-files` | CLI > env `SIMEARTH_RECENT_FILES` > prefs > default (`on`) | **Hot-swappable** | Starts or stops adding planets; while off, the list reads as empty ([OPEN_FILES.md](OPEN_FILES.md)). |
+| Saves | `start_with` | `--start-with title\|last\|recent` | CLI > env `SIMEARTH_START_WITH` > prefs > default (`title`) | **Restart required** | Read once at the start ([OPEN_FILES.md](OPEN_FILES.md#starting-with-a-planet)). |
 | Audio | `sound` | `--sound auto\|config\|adlib\|sb\|pc\|covox\|tandy\|none` | CLI > env `SIMEARTH_SOUND` > prefs > default (`auto`) | **Restart required** | The guest config sound policy and sound hardware/driver/timer ISR setup are chosen at boot (`sim_set_config_sound_policy`, audio init); changing live would leave partially initialized guest driver state. |
 | Audio | `gain_speaker` | `--gain-speaker 0..200` | CLI > env `SIMEARTH_GAIN_SPEAKER` > prefs > default (`100`) | **Hot-swappable** | Level of one synth in percent; step ±10.  `audio_set_source_gain()` fades to it over 10 ms ([AUDIO.md](AUDIO.md#7-mixer)). |
 | Audio | `gain_adlib` | `--gain-adlib 0..200` | CLI > env `SIMEARTH_GAIN_ADLIB` > prefs > default (`100`) | **Hot-swappable** | As above. |
@@ -645,7 +646,7 @@ every C test it finds:
 | `tools/host_tests/pages_test.c` | 130 | page stacking, input routing, lost button releases, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 5514 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 5629 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/events_test.c` | 2323 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
 | `tools/host_tests/guide_test.c` | 470 | the guide: saved progress, the game's windows, what ticks off each step, the panel at 6 sizes, the page by keyboard and mouse |

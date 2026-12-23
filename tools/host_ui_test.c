@@ -133,6 +133,7 @@ static void test_classification(void)
         { "save_dir", HOST_TAB_SAVES, 1 },
         { "open_files", HOST_TAB_SAVES, 0 },
         { "recent_files", HOST_TAB_SAVES, 0 },
+        { "start_with", HOST_TAB_SAVES, 1 },
         { "sound", HOST_TAB_AUDIO, 1 },
         { "gain_speaker", HOST_TAB_AUDIO, 0 },
         { "gain_adlib", HOST_TAB_AUDIO, 0 },

@@ -63,6 +63,9 @@ static const HostChoice g_latency_choices[] = {
     { "low", NULL }, { "normal", NULL }, { "high", NULL },
     { "very-high", NULL }, { NULL, NULL }
 };
+static const HostChoice g_start_choices[] = {   /* HOST_START_* */
+    { "title", NULL }, { "last", NULL }, { "recent", "recents list" }, { NULL, NULL }
+};
 static const HostChoice g_screenshot_choices[] = {
     { "png", NULL }, { "bmp", NULL }, { NULL, NULL }
 };
@@ -419,6 +422,22 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "                          (default on; env SIMEARTH_RECENT_FILES)\n",
         .prefs_line = "# recent_files = on      # list planets saved or loaded last\n",
         .apply = host_apply_recent_files,
+    },
+    [HOST_UI_SET_START_WITH] = {
+        .key = "start_with", .label = "Start with",
+        .help = "Title starts as usual.  Last goes on with the planet you saved or "
+                "loaded last.  Recent shows your recent planets first.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_ENUM, .restart_required = 1,
+        .def = "title", .choices = g_start_choices,
+        .env = "SIMEARTH_START_WITH",
+        .cli_value = "--start-with", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --start-with title|last|recent\n"
+        "                          load the last planet, or show the recent ones,\n"
+        "                          once the title is closed (default title; env\n"
+        "                          SIMEARTH_START_WITH)\n",
+        .prefs_line = "# start_with = title     # title | last | recent planets\n",
     },
     [HOST_UI_SET_SOUND] = {
         .key = "sound", .key_alias = "sound_mode", .label = "Sound",

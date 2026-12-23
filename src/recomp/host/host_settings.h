@@ -44,6 +44,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_SAVE_DIR,
     HOST_UI_SET_OPEN_FILES,
     HOST_UI_SET_RECENT_FILES,
+    HOST_UI_SET_START_WITH,     /* HOST_START_* */
     HOST_UI_SET_SOUND,
     HOST_UI_SET_GAIN_SPEAKER,
     HOST_UI_SET_GAIN_ADLIB,
@@ -73,6 +74,9 @@ typedef enum HostUiSettingId {
                                    the settings that resize the window */
     HOST_UI_SET_COUNT
 } HostUiSettingId;
+
+/* Choices of start_with. */
+enum { HOST_START_TITLE = 0, HOST_START_LAST, HOST_START_RECENT };
 
 /* Where a value came from, lowest to highest precedence. */
 typedef enum HostUiSource {

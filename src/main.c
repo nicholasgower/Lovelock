@@ -8319,6 +8319,11 @@ int main(int argc, char **argv)
         ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);
         autosave_start(val);
         recents_enable(val[HOST_UI_SET_RECENT_FILES].i);
+        /* A file named on the command line wins. */
+        int start = open_path[0] ? HOST_START_TITLE : val[HOST_UI_SET_START_WITH].i;
+        if (start == HOST_START_LAST) (void)open_request_resume();
+        if (start == HOST_START_RECENT && recents_count())
+            host_pages_open(host_ui_pages(&g_host_ui), HOST_PAGE_RECENTS);
         if (g_ui_active || getenv("SIMEARTH_INSTANCE")) open_handoff_listen(instance);
         if (g_ui_active && !ui_scripted() && !hs->safe_mode)
             ui_file_assoc_init(prefs_path, data_source == HOST_UI_SRC_PREFS ? "" :
