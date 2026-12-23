@@ -2,6 +2,7 @@
  * settings_tabs_test.c - F9 settings tabs: reaching everything by keyboard and
  * by mouse, and resetting to defaults around locked rows.
  *
+ * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
@@ -106,7 +107,8 @@ static void test_keyboard(void)
     /* Every setting and action can be reached. */
     for (int row = 0; row < HOST_UI_ROW_COUNT; row++)
         if (row != HOST_UI_ROW_SHORTCUTS)     /* its page is not registered here */
-        CHECKF(settings_goto(&g_ui, row) == (row != HOST_UI_SET_WINDOW_STATE),
+        CHECKF(settings_goto(&g_ui, row) == (row != HOST_UI_SET_WINDOW_STATE &&
+                                                row != HOST_UI_SET_DEVICE_VOLUMES),
                "row %d reachable unless hidden", row);
     settings_goto(&g_ui, HOST_UI_ROW_CLOSE);
     CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CLOSED);
@@ -456,6 +458,124 @@ static void safe_sample(const char *prefs)
             hs.value[id].source);
     }
     host_ui_set_safe_mode(&g_ui, &hs);
+}
+
+#define DEV_A "{0.0.1}.{aaaa} Headphones"
+#define DEV_B "{0.0.1}.{bbbb} Headphones"
+#define DV HOST_UI_SET_DEVICE_VOLUMES
+
+/* The volume row, file and output all follow the device that plays. */
+static void test_device_volume(void)
+{
+    HostUiSettingState *vol = &g_ui.s[HOST_UI_SET_VOLUME];
+    struct SettingCall *out = &host_apply_volume_call;
+    open_ui("volume = 50\n", 640, 350);
+    set(HOST_UI_SET_VOLUME, "50", HOST_UI_SRC_PREFS);
+    host_ui_set_output_device(&g_ui, "");
+    CHECK(vol->i == 50 && !out->count);
+    /* A new device starts with the main volume and nothing is saved for it. */
+    host_ui_set_output_device(&g_ui, DEV_A);
+    CHECK(vol->i == 50 && !out->count && !strcmp(get(), "volume = 50\n"));
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, 6);
+    CHECK(vol->i == 80 && out->i == 80);
+    CHECK(!strcmp(get(), "volume = 50\ndevice_volumes = 80 {0.0.1}.{aaaa}\n"));
+    CHECK(!strcmp(g_ui.status, "Saved volume = 80 for Headphones"));
+    host_ui_set_output_device(&g_ui, DEV_B);
+    CHECK(vol->i == 50 && out->i == 50);
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -10);
+    CHECK(vol->i == 0 && out->i == 0);
+    /* Unplugged, and back: no writing. */
+    char before[8192];
+    memcpy(before, get(), sizeof before);
+    host_ui_set_output_device(&g_ui, "");
+    CHECK(vol->i == 50 && out->i == 50);
+    host_ui_set_output_device(&g_ui, DEV_A);
+    CHECK(vol->i == 80 && out->i == 80);
+    host_ui_set_output_device(&g_ui, DEV_B);
+    CHECK(vol->i == 0 && out->i == 0 && !strcmp(get(), before));
+    /* With the default, the main volume changes and the devices keep theirs. */
+    host_ui_set_output_device(&g_ui, "");
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, 1);
+    CHECK(strstr(get(), "volume = 55\n") && strstr(get(), "80 {0.0.1}.{aaaa} | 0 {"));
+    host_ui_set_output_device(&g_ui, DEV_A);
+    CHECK(vol->i == 80);
+
+    /* The next start. */
+    char saved[sizeof g_ui.s[DV].text];
+    memcpy(saved, g_ui.s[DV].text, sizeof saved);
+    open_ui("# x\n", 640, 350);
+    set(DV, saved, HOST_UI_SRC_PREFS);
+    host_ui_set_output_device(&g_ui, DEV_A);
+    CHECK(vol->i == 80 && vol->source == HOST_UI_SRC_PREFS && out->i == 80);
+    host_ui_set_output_device(&g_ui, "");
+    CHECK(vol->i == 100 && vol->source == HOST_UI_SRC_DEFAULT);
+
+    /* Fixed by CLI or env: for every device, and never saved. */
+    for (int src = HOST_UI_SRC_ENV; src <= HOST_UI_SRC_CLI; src++) {
+        open_ui("# x\n", 640, 350);
+        set(DV, saved, HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_VOLUME, "30", (HostUiSource)src);
+        host_ui_set_output_device(&g_ui, DEV_A);
+        host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, 1);
+        host_ui_set_output_device(&g_ui, DEV_B);
+        CHECK(vol->i == 30 && vol->source == (HostUiSource)src && !out->count);
+        CHECK(!strcmp(get(), "# x\n"));
+    }
+
+    /* A file that cannot be written: nothing changes. */
+    open_ui("# x\n", 640, 350);
+    host_ui_set_output_device(&g_ui, DEV_A);
+    g_ui.host.prefs_path = "";
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -1);
+    CHECK(vol->i == 100 && g_ui.status_is_error && !g_ui.s[DV].text[0]);
+
+    /* Reset: all of them. */
+    for (int here = 0; here < 2; here++) {
+        open_ui("device_volumes = 80 {0.0.1}.{aaaa}\nvolume = 40\n", 640, 350);
+        set(DV, "80 {0.0.1}.{aaaa}", HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_PREFS);
+        host_ui_set_output_device(&g_ui, here ? DEV_A : DEV_B);
+        settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+        settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+        CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+        CHECK(!strcmp(get(), "") && vol->i == 100 && !strcmp(g_ui.status, "Reset 1"));
+        host_ui_set_output_device(&g_ui, "");
+        CHECK(vol->i == 100);
+        host_ui_set_output_device(&g_ui, DEV_A);
+        CHECK(vol->i == 100);
+    }
+    /* Only volumes of other devices. */
+    open_ui("device_volumes = 80 {0.0.1}.{aaaa}\n", 640, 350);
+    set(DV, "80 {0.0.1}.{aaaa}", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(!strcmp(get(), "") && !strcmp(g_ui.status, "Device volumes forgotten"));
+
+    /* Reset without saving, then one change: the other device is not lost. */
+    open_ui("device_volumes = 80 {0.0.1}.{aaaa} | 20 {0.0.1}.{bbbb}\n", 640, 350);
+    set(DV, "80 {0.0.1}.{aaaa} | 20 {0.0.1}.{bbbb}", HOST_UI_SRC_PREFS);
+    host_ui_set_output_device(&g_ui, DEV_A);
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    key(HOST_UI_KEY_ENTER);
+    key(HOST_UI_KEY_LEFT);
+    CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+    CHECK(vol->i == 100 && strstr(get(), "80 {"));
+    host_ui_set_output_device(&g_ui, DEV_B);
+    CHECK(vol->i == 100);
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -2);
+    CHECK(!strcmp(get(), "device_volumes = 80 {0.0.1}.{aaaa} | 90 {0.0.1}.{bbbb}\n"));
+
+    /* Safe mode neither uses nor writes them. */
+    static const char SAVED[] = "volume = 40\ndevice_volumes = 80 {0.0.1}.{aaaa}\n";
+    safe_sample(SAVED);
+    host_ui_set_output_device(&g_ui, DEV_A);
+    CHECK(vol->i == 100);
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -1);
+    CHECK(vol->i == 95 && !strcmp(get(), SAVED));
+    host_ui_set_output_device(&g_ui, "");
+    CHECK(vol->i == 95);
 }
 
 static void test_safe_mode(void)
@@ -900,6 +1020,7 @@ int main(void)
     test_reset_failures();
     test_reset_session();
     test_reset_session_hidden();
+    test_device_volume();
     test_safe_mode();
     test_clipboard_on_every_tab();
     test_audio_tab();

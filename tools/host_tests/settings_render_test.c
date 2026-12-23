@@ -1,6 +1,7 @@
 /*
  * settings_render_test.c - the F9 settings page at every presentation size.
  *
+ * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c
@@ -110,7 +111,8 @@ static void test_hits(int i)
     start(i, "hits.ini");
     host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
     for (int row = 0; row <= HOST_UI_ROW_CLOSE; row++) {
-        if (row == HOST_UI_SET_WINDOW_STATE) continue;      /* hidden */
+        if (row == HOST_UI_SET_WINDOW_STATE || row == HOST_UI_SET_DEVICE_VOLUMES)
+            continue;      /* hidden */
         /* Keyboard navigation brings any row into view. */
         CHECK(settings_goto(&g_ui, row));
         int seen = host_ui_row_rect(&g_ui, row, &r);

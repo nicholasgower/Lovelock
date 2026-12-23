@@ -387,8 +387,8 @@ static void test_renamed(void)
     static const char *const plain[] = { "X (1)", "X (02)", "X(2)", "X (2) ", "X ()",
                                          "(2)", " (2)x", "X (2", "" };
     for (size_t i = 0; i < sizeof plain / sizeof plain[0]; i++)
-        CHECKF(out_base_len(plain[i]) == strlen(plain[i]), "'%s'", plain[i]);
-    CHECK(out_base_len("X (2)") == 1 && out_base_len("X (12)") == 1);
+        CHECKF(audio_output_base_len(plain[i]) == strlen(plain[i]), "'%s'", plain[i]);
+    CHECK(audio_output_base_len("X (2)") == 1 && audio_output_base_len("X (12)") == 1);
 
     static const char *const was[] = { "USB", "USB (2)", "USB (3)" };
     for (int s = 0; s < 3; s++) {
@@ -429,6 +429,45 @@ static void test_renamed(void)
     CHECK(playing() == DEV_C);
     g_ids[DEV_A] = A_ID;
     g_ids[DEV_C] = C_ID;
+}
+
+/* The volume of each device is set before its first block. */
+static int g_opens;
+static void on_open(const char *device)
+{
+    g_opens++;
+    CHECKF(!t.running, "called before it plays");
+    audio_set_master_volume(!strcmp(device, A_ID) ? 0.2f : !strcmp(device, "USB") ? 0.6f :
+                            0.4f);
+}
+
+static void test_on_open(void)
+{
+    reset();
+    g_opens = 0;
+    audio_output_on_open(on_open);
+    audio_output_set_device("{0.0.0.00000000}.{aaaa} Old name");
+    audio_init();
+    CHECK(!strcmp(audio_output_current(), A_ID) && audio_get_master_volume() == 20);
+    audio_set_master_mute(1);
+    audio_set_mute_source(AUDIO_MUTE_MINIMIZED, 1);
+    t.there[DEV_A] = 0;                         /* lost while minimized */
+    wait_ms(3000);
+    CHECK(playing() == DEV_DEFAULT && !audio_output_current()[0]);
+    CHECK(audio_get_master_volume() == 40 && g_opens == 2);
+    CHECK(audio_mute_sources() == (AUDIO_MUTE_USER | AUDIO_MUTE_MINIMIZED));
+    audio_set_mute_source(AUDIO_MUTE_MINIMIZED, 0);
+    t.there[DEV_A] = 1;
+    wait_ms(3000);
+    CHECK(audio_get_master_volume() == 20 && audio_mute_sources() == AUDIO_MUTE_USER);
+    audio_set_master_mute(0);
+    /* The name that was chosen, whatever SDL calls it now. */
+    g_ids[DEV_C] = "USB (2)";
+    audio_output_set_device("USB");
+    CHECK(playing() == DEV_C && !strcmp(audio_output_current(), "USB"));
+    CHECK(audio_get_master_volume() == 60);
+    g_ids[DEV_C] = C_ID;
+    audio_output_on_open(NULL);
 }
 
 /* Listed but unusable: no tight loop of attempts, no gaps in the default. */
@@ -653,6 +692,7 @@ int main(void)
     test_choose();
     test_unplug();
     test_renamed();
+    test_on_open();
     test_unusable();
     test_one_at_a_time();
     test_latency();

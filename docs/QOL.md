@@ -199,7 +199,9 @@ a first run still uses the built-in defaults unchanged.  `game_dir` is a safe
 fallback; the overlay (`docs/OVERLAY.md`) is the explicit opt-in writer of
 changed settings to this file (comments/unrelated keys preserved).  Apart from
 that, only the `window_state` line is written automatically (see
-[Remembered window](#remembered-window)); the last game folder is not.
+[Remembered window](#remembered-window)); the last game folder is not.  Changing the
+volume of a chosen output device writes `device_volumes` instead of `volume`
+([AUDIO.md](AUDIO.md#10-volume-of-each-output-device)).
 
 ## Safe mode and recovery
 
@@ -1012,7 +1014,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (462 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 52,673 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 53,198 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
 60 boot cases (88 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot

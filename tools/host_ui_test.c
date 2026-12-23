@@ -8,6 +8,7 @@
  * tools/host_ui_test.py (MSVC or gcc; no game files, no window).  Widget, page
  * and scaled-rendering tests live in tools/host_tests/.
  *
+ * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c
@@ -141,6 +142,7 @@ static void test_classification(void)
         { "exe", HOST_TAB_ADVANCED, 1 },
         { "mouse_wheel", HOST_TAB_INPUT, 0 },
         { "keymap", HOST_TAB_INPUT, 1 },
+        { "device_volumes", HOST_TAB_AUDIO, 0 },    /* hidden */
         { "window_state", HOST_TAB_DISPLAY, 0 },    /* hidden */
     };
     CHECK(sizeof expect / sizeof expect[0] == HOST_UI_SET_COUNT);

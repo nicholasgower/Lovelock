@@ -2236,6 +2236,7 @@ static struct {
     unsigned opened, checked, scanned, pumped;
     struct { int wait; unsigned since, delay; } hold[2];    /* default, chosen */
     unsigned changes;
+    void (*on_open)(const char *device);
 } g_out = { .latency = AUDIO_LATENCY_NORMAL };
 
 static int out_find(const AudioDevice *list, int n, const char *text)
@@ -2250,30 +2251,14 @@ static int out_find(const AudioDevice *list, int n, const char *text)
     return -1;
 }
 
-#ifndef AUDIO_BACKEND_WINMM
-/* Length of a name without the " (2)" that SDL adds to the second device of a
- * name.  It also does so when the same device is plugged in again. */
-static size_t out_base_len(const char *name)
-{
-    size_t len = strlen(name), i = len;
-    if (!i || name[--i] != ')') return len;
-    size_t end = i;
-    while (i && name[i - 1] >= '0' && name[i - 1] <= '9') i--;
-    if (i == end || i < 3 || name[i - 1] != '(' || name[i - 2] != ' ' ||
-        name[i] == '0' || (end - i == 1 && name[i] == '1'))
-        return len;
-    return i - 2;
-}
-#endif
-
 int audio_output_find(const AudioDevice *list, int n, const char *text)
 {
     int found = out_find(list, n, text);
 #ifndef AUDIO_BACKEND_WINMM
     if (found >= 0 || audio_output_id_len(text)) return found;
-    size_t len = out_base_len(text);
+    size_t len = audio_output_base_len(text);
     for (int i = 0; i < n; i++) {
-        if (out_base_len(list[i].name) != len || memcmp(list[i].name, text, len))
+        if (audio_output_base_len(list[i].name) != len || memcmp(list[i].name, text, len))
             continue;
         if (found >= 0) return -1;      /* which of them is not known */
         found = i;
@@ -2283,6 +2268,15 @@ int audio_output_find(const AudioDevice *list, int n, const char *text)
 }
 
 unsigned audio_output_changes(void) { return g_out.changes; }
+
+const char *audio_output_current(void)
+{
+    if (!g_audio_ready || g_out.playing != PLAY_CHOSEN) return "";
+    /* SDL may rename a device when it is plugged in again; the choice stays. */
+    return audio_output_id_len(g_out.play) ? g_out.play : g_out.device;
+}
+
+void audio_output_on_open(void (*fn)(const char *device)) { g_out.on_open = fn; }
 
 #ifdef AUDIO_HAS_OUTPUT
 static void out_hold(int chosen, unsigned max)
@@ -2333,6 +2327,8 @@ static int out_adopt(BeStream s, int chosen)
     g_out.changes++;
     g_audio_ready = 1;
     g_audio_backend_ok = 1;
+    /* Before it plays, so the first block already has this device's volume. */
+    if (g_out.on_open) g_out.on_open(audio_output_current());
     be_start(&s);
     return 1;
 }

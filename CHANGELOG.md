@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Volume per output device (`docs/AUDIO.md` section 10, #69):** each device you
+  choose under **Output device** remembers its own volume.  Change **Volume** while it
+  plays; the system default and new devices use the main volume.  `--volume` and
+  `SIMEARTH_VOLUME` still win for every device.  Mute stays one setting for all.
 - **Output device and latency (`docs/AUDIO.md` section 9, #66):** choose the sound
   device under **Output device** on the Audio tab of the F9 settings, or with
   `--audio-device`, `SIMEARTH_AUDIO_DEVICE` or prefs `audio_device`.  Changes apply

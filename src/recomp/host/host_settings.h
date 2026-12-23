@@ -52,6 +52,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_EXE,
     HOST_UI_SET_MOUSE_WHEEL,
     HOST_UI_SET_KEYMAP,
+    HOST_UI_SET_DEVICE_VOLUMES, /* hidden; after the volume, for a reset */
     HOST_UI_SET_WINDOW_STATE,   /* hidden; last, so a reset clears it after
                                    the settings that resize the window */
     HOST_UI_SET_COUNT
@@ -184,6 +185,7 @@ struct HostSetting {
     X(host_apply_screenshot_format) \
     X(host_apply_mouse_wheel) \
     X(host_apply_map_inspector) \
+    X(host_apply_device_volumes) \
     X(host_apply_window_state)
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \

@@ -184,10 +184,12 @@ static const HostReferenceEntry g_entries[] = {
       "docs/QOL.md, F12 host screenshot" },
     { "volume", HOST_REF_PICTURE_SOUND, "Volume and mute",
       "Volume and Mute in the settings ({overlay}) change everything you hear.  "
+      "Each device you choose under Output device keeps its own volume.  "
       "To turn off only the music or only the sound effects, use the game's "
       "Options menu.",
       "sound audio music effects loud quiet silent", NULL,
-      "host_settings.c, volume and mute; docs/GUEST_UI.md, Options menu" },
+      "host_settings.c, volume and mute; docs/AUDIO.md, section 10; "
+      "docs/GUEST_UI.md, Options menu" },
     { "auto_mute", HOST_REF_PICTURE_SOUND, "Silence in the background",
       "Lovelock can go silent by itself while you do something else.  Both ways "
       "are off at first.\n\n"
