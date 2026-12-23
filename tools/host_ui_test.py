@@ -140,6 +140,26 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
     return exe if p.returncode == 0 and exe.is_file() else None
 
 
+def host_action_ids() -> list[str]:
+    """Ids in every HostActionDef table of the program.  The reference must
+    describe each of them; checking the source needs no game files."""
+    files = [p for p in (ROOT / "src").rglob("*.[ch]") if "gen" not in p.parts]
+    texts = [re.sub(r"/\*.*?\*/", "", p.read_text(encoding="utf-8"), flags=re.S)
+             for p in files]
+    macros = {m[0]: m[1] for t in texts
+              for m in re.findall(r'^#define (\w+)\s+"(\w+)"', t, re.M)}
+    ids = []
+    for text in texts:
+        for body in re.findall(r"\bHostActionDef\s+\w+(?:\[\w*\])?\s*=\s*(\{.*?\});",
+                               text, re.S):
+            for name in re.findall(r'\.id\s*=\s*("?\w+"?)|\{\s*("?\w+"?)\s*,', body):
+                name = name[0] or name[1]
+                ids.append(name.strip('"') if name[0] == '"' else macros[name])
+    if "overlay" not in ids or "reference" not in ids:
+        raise RuntimeError(f"cannot find the host actions, only {ids}")
+    return ids
+
+
 def run_test(exe: Path) -> bool:
     run_dir = BASE / "run" / exe.stem
     shutil.rmtree(run_dir, ignore_errors=True)
@@ -148,6 +168,7 @@ def run_test(exe: Path) -> bool:
     for k in list(env):
         if k.upper().startswith("SIMEARTH_") or k.upper().startswith("SDL_"):
             env.pop(k, None)
+    env["LOVELOCK_ACTION_IDS"] = " ".join(host_action_ids())
     p = subprocess.run([str(exe)], cwd=str(run_dir), env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     text = decode(p.stdout)
@@ -794,6 +815,25 @@ class BootSuite:
             fails.append("a held key toggled the overlay more than once")
         self.check("held_keys_act_once", fails)
 
+        # The reference takes its shortcut and everything typed in it.  Its
+        # shortcut closes it too, held keys act once, and it stays shut while
+        # the settings are open.  Ctrl is released once, on opening.  Plain F1
+        # and F2 still go to the game.
+        r2, fails = run("reference", [
+            "press:CTRL+F2", "press:T", "press:SPACE", "press:ENTER",
+            "press:ESC", "press:CTRL+F2",
+            "down:CTRL", *hold("F2"), "up:CTRL", "press:A", "press:ESC",
+            "press:T", "press:F9", "press:CTRL+F2", "press:ESC",
+            "press:F1", "press:F2"],
+            ["+1D", "-1D", "+1D", "-1D", "+14", "-14", "+3B", "-3B",
+             "+3C", "-3C"])
+        ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
+        if ids != ["reference", "reference", "overlay"]:
+            fails.append(f"host actions {ids}")
+        if "no topic describes" in r2["text"]:
+            fails.append("a shortcut is missing from the reference")
+        self.check("reference_shortcut", fails)
+
         # Held Esc leaves the shortcuts page and not the settings under it: the
         # first T still goes to the settings, and only the second to the game.
         r2, fails = run("esc_held", [
@@ -825,6 +865,18 @@ class BootSuite:
         if guest_keys(r2["text"]) != ["+57", "-57"]:
             fails.append(f"guest keys {guest_keys(r2['text'])}")
         self.check("saved_shortcuts_after_restart", fails)
+
+        # On a letter, the shortcut opens the reference and then types.
+        saved.write_text("version = 1\nprofile = default\n\n[default]\n"
+                         "reference = H\n", encoding="ascii")
+        r2, ids = again("reference_letter", [
+            *hold("H"), "press:H", "press:ESC", "press:T"])
+        fails = []
+        if ids != ["reference"]:
+            fails.append(f"host actions {ids}")
+        if guest_keys(r2["text"]) != ["+14", "-14"]:
+            fails.append(f"guest keys {guest_keys(r2['text'])}")
+        self.check("reference_on_a_letter", fails)
 
         # A file from a newer version: say so, use the defaults, leave it alone.
         saved.write_text("version = 9\n", encoding="ascii")
