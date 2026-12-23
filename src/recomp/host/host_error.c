@@ -114,8 +114,14 @@ static const struct {
     [HOST_ERR_SAVE] = { "save",
         "error.save", "The planet was not saved",
         "error.save_fix",
-        "An earlier save with this name is unchanged.  Save again to another "
+        "Your planet is still in the game.  An earlier save with this name is unchanged.  Save again to another "
         "folder, or free some disk space and check that the file is not read-only.",
+        COPY | FOLDER },
+    [HOST_ERR_LOAD] = { "load",
+        "error.load", "The planet was not loaded",
+        "error.load_fix",
+        "The planet you were playing is still there.  Try again when the file can "
+        "be read, or load another one.  Backups are in work/backups.",
         COPY | FOLDER },
     [HOST_ERR_SNAPSHOT] = { "snapshot",
         "error.snapshot", "The snapshot was not saved",
@@ -147,6 +153,22 @@ static const struct {
         "error.save_folder_safe_fix",
         "The setting is unchanged.  Start without safe mode to use your save folder "
         "again or to choose another one.",
+        COPY | FOLDER },
+    [HOST_ERR_SYNC_COPY] = { "sync-copy",
+        "error.sync_copy", "There are two versions of this planet",
+        "error.sync_copy_fix",
+        "A sync program keeps both when two computers changed a planet before they "
+        "were in sync.  Lovelock never replaces or deletes the other version by "
+        "itself.  Load each one to see which you want to keep.  Then delete or "
+        "rename the other in your file manager.",
+        COPY | FOLDER },
+    [HOST_ERR_SYNC_MAYBE] = { "sync-maybe",
+        "error.sync_maybe", "There may be two versions of this planet",
+        "error.sync_maybe_fix",
+        "Some sync programs add a computer's name to the second version of a file.  "
+        "It can also be a planet of its own, and Lovelock leaves both files alone.  "
+        "Load each one to see what it is.  To tell them apart, rename one in your "
+        "file manager.",
         COPY | FOLDER },
 };
 
@@ -331,7 +353,9 @@ void host_error_clear(void) { g_n = g_total = 0; }
 void host_error_mark_shown(void)
 {
     for (int i = 0; i < g_n; i++)
-        if ((g_err[i].code == HOST_ERR_SAVE || g_err[i].code == HOST_ERR_BACKUP) &&
+        if ((g_err[i].code == HOST_ERR_SAVE || g_err[i].code == HOST_ERR_BACKUP ||
+             g_err[i].code == HOST_ERR_SYNC_COPY ||
+             g_err[i].code == HOST_ERR_SYNC_MAYBE) &&
             !was_shown(&g_err[i])) {
             g_shown[g_shown_next] = g_err[i];
             g_shown_next = (g_shown_next + 1) % SHOWN_MAX;

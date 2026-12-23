@@ -275,6 +275,9 @@ const char *save_outcome_text(const SaveOutcome *o)
         case SAVE_FAIL_WRITE:
             return host_text("save.write_failed", "Not saved: the disk may be "
                              "full. The old save is unchanged.");
+        case SAVE_FAIL_BUSY:
+            return host_text("save.busy", "Another program is using the file. "
+                             "Try again in a moment.");
         case SAVE_FAIL_READ: break;
     }
     return o->planet_lost ? host_text("save.planet_lost", "Loading failed and "
@@ -356,7 +359,8 @@ static void do_load(CPU *cpu)
     errno = 0;
     g.data = pla_file_read(g.path, &size);
     if (!g.data) {
-        finish(errno == ENOENT ? SAVE_FAIL_NOT_FOUND : SAVE_FAIL_READ, 0, 0);
+        finish(errno == ENOENT ? SAVE_FAIL_NOT_FOUND :
+               errno == EBUSY ? SAVE_FAIL_BUSY : SAVE_FAIL_READ, 0, 0);
         return;
     }
     PlaMeta meta;
@@ -445,10 +449,13 @@ static int publish_file(void)
     SaveTxn *t = save_txn_begin(g.path, sim_runtime_game_dir(), 1,
                                 g.flags & SAVE_NO_BACKUP ? NULL : backup_old);
     if (!t) {
-        g.result = errno == EPERM ? SAVE_FAIL_REFUSED : SAVE_FAIL_NOT_WRITABLE;
+        g.result = errno == EPERM ? SAVE_FAIL_REFUSED :
+                   errno == EBUSY ? SAVE_FAIL_BUSY : SAVE_FAIL_NOT_WRITABLE;
         return 0;
     }
-    (void)save_txn_write(t, g.data, PLA_FILE_SIZE);
+    errno = 0;
+    if (!save_txn_write(t, g.data, PLA_FILE_SIZE) && errno == EBUSY &&
+        g.result != SAVE_FAIL_BACKUP) g.result = SAVE_FAIL_BUSY;
     g.published = save_txn_end(t) == SAVE_TXN_PUBLISHED;
     return g.published;
 }

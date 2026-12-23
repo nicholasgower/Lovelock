@@ -62,7 +62,11 @@ int host_path_getenv(const char *name, char *out, size_t n);
 
 /* ---- files -------------------------------------------------------------- */
 
+/* errno is EBUSY if another program has the file open and does not share it. */
 FILE *host_fopen(const char *path, const char *mode);
+
+/* The same, but waits up to half a second for the other program. */
+FILE *host_fopen_wait(const char *path, const char *mode);
 
 /* Create a file that must not exist yet, for reading and writing (binary). */
 FILE *host_fopen_new(const char *path);

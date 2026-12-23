@@ -38,6 +38,8 @@ typedef enum {
     SAVE_DIR_PLAYER,        /* the player's own saves: the current folder */
     SAVE_DIR_QUICK,         /* work/quick */
     SAVE_DIR_AUTOSAVES,     /* work/autosaves */
+    /* Copies and autosaves stay on this computer: never put these beside the
+     * player's saves, which can be in a synced folder. */
     SAVE_DIR_BACKUPS        /* SIMEARTH_BACKUP_DIR, or work/backups */
 } SaveDirKind;
 
@@ -55,8 +57,9 @@ void save_name_clean(const char *text, char *out, size_t n);
  * other character as "_". */
 void save_backup_stem(const char *path, char *out, size_t n);
 
-/* A new name beside DEST for writing it safely: "<dest>.<pid>-<n>.lvtmp".  A
- * long file name is shortened to make room. */
+/* A new name beside DEST for writing it safely: "~$<name>.<pid>-<n>.lvtmp".
+ * Most sync programs skip a name that starts with "~$".  A long file name is
+ * shortened to make room. */
 int save_temp_name(const char *dest, char *out, size_t n);
 
 /* The process that made a temporary name, or 0 if it is not one. */

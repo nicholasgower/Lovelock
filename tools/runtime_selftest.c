@@ -1473,6 +1473,10 @@ static void make_pla(uint8_t *p, const char *name, uint8_t fill)
     memset(p + PLA_NAME_OFFSET, 0, PLA_NAME_LEN);
     memcpy(p + PLA_NAME_OFFSET, name, strlen(name));
     memcpy(p + 0x41, "CITYMCRP", 8);
+    /* A timescale and a clock that the game accepts, see pla_load_check(). */
+    p[39156] = 1;
+    p[39157] = 0;
+    memset(p + 39810, 0, 14);
 }
 
 static int file_equals(const char *path, const uint8_t *data, size_t n)
@@ -1617,12 +1621,46 @@ static void test_atomic_saves(void)
     CHECK(file_equals(disk, g_pla_old, size));
     CHECK(count_names(".", ".lvtmp") == 0);
 
-    /* A full-size image without the signature is refused. */
+    /* Reads come from the bytes that were checked, whatever happens to the file. */
+    CHECK(dos_open_file(dos, 0, &h) == 0);
+    {
+        FILE *f = fopen(disk, "wb");
+        CHECK(f && fclose(f) == 0);
+    }
+    CHECK(dos_read_file(h, 0x0210, 4) == 4 &&
+          !memcmp(g_mem + seg_off(0x2000, 0x0210), g_pla_old, 4));
+    CHECK(dos_close_file(h) == 0 && host_write_file(disk, g_pla_old, size));
+
+    /* The player's planet hides one of that name in the game folder. */
+    {
+        char other[1100];
+        snprintf(other, sizeof other, "%s/%s", sim_runtime_game_dir(), disk);
+        CHECK(host_write_file(other, g_pla_new, size));
+        for (int own = 1; own >= 0; own--) {
+            if (!own) CHECK(remove(disk) == 0);
+            CHECK(dos_open_file(dos, 0, &h) == 0);
+            CHECK(dos_read_file(h, 0x0210, 128) == 128 &&
+                  !memcmp(g_mem + seg_off(0x2000, 0x0210), own ? g_pla_old : g_pla_new, 128));
+            CHECK(dos_close_file(h) == 0);
+        }
+        CHECK(remove(other) == 0 && host_write_file(disk, g_pla_old, size));
+    }
+
+    /* An existing save that cannot be read is not "no such file". */
+    set_env("SIMEARTH_SAVE_FAULT", "read");
+    CHECK(dos_open_file(dos, 2, &h) != 0);
+    set_env("SIMEARTH_SAVE_FAULT", NULL);
+    CHECK(dos_open_file(dos, 2, &h) != 0);      /* the game opens it twice */
+    CHECK(dos_create_file(dos, &h) != 0 && file_equals(disk, g_pla_old, size));
+    CHECK(dos_open_file(dos, 2, &h) == 0 && dos_close_file(h) == 0);
+
+    /* A planet that was loaded without the signature can be saved and loaded. */
     g_pla_new[0x41] = 'X';
-    CHECK(dos_open_file(dos, 2, &h) == 0);
-    CHECK(save_bytes(h, g_pla_new, size) < size);
-    CHECK(dos_close_file(h) == 0);
-    CHECK(file_equals(disk, g_pla_old, size));
+    CHECK(dos_create_file("NOSIGN.PLA", &h) == 0);
+    CHECK(save_bytes(h, g_pla_new, size) == size && dos_close_file(h) == 0);
+    CHECK(file_equals("NOSIGN.PLA", g_pla_new, size));
+    CHECK(dos_open_file("NOSIGN.PLA", 0, &h) == 0 && dos_close_file(h) == 0);
+    CHECK(dos_delete_file("NOSIGN.PLA") == 0);
     g_pla_new[0x41] = 'C';
 
     /* Termination: part-way keeps the old save; complete but not closed (the
@@ -1790,6 +1828,17 @@ static void test_atomic_saves(void)
         CHECK(save_bytes(h, g_pla_old, size) == size && dos_close_file(h) == 0);
         CHECK(GetFileAttributesA(odd) != INVALID_FILE_ATTRIBUTES);
         CHECK(dos_open_file(odd, 0, &h) == 0 && dos_close_file(h) == 0);
+        /* The game would clear its planet before it noticed a file cut short.
+         * It never sees bytes after the end, as in old padded downloads. */
+        CHECK(host_write_file("CUT.PLA", g_pla_old, size - 1));
+        CHECK(dos_open_file("CUT.PLA", 0, &h) != 0);
+        FILE *more = fopen("CUT.PLA", "wb");
+        CHECK(more && fwrite(g_pla_old, 1, size, more) == (size_t)size &&
+              fputs("padding", more) >= 0 && fclose(more) == 0);
+        CHECK(dos_open_file("CUT.PLA", 0, &h) == 0);
+        CHECK(dos_read_file(h, 0x0210, 4) == 4 &&
+              memcmp(g_mem + seg_off(0x2000, 0x0210), g_pla_old, 4) == 0);
+        CHECK(dos_close_file(h) == 0 && remove("CUT.PLA") == 0);
         CHECK(dos_delete_file(odd) == 0);
         CHECK(GetFileAttributesA(odd) == INVALID_FILE_ATTRIBUTES);
         char dir[HOST_PATH_MAX];

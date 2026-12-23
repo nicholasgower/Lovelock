@@ -740,7 +740,13 @@ static void fd_build_default_name(CPU *cpu, int is_save, char *out,
     out[0] = 0;
     if (is_save) {
         if (g_last_save_path[0]) {
-            snprintf(out, outsz, "%s", g_last_save_path);
+            char dir[HOST_PATH_MAX];
+            /* Windows refuses to open the dialog at all in a folder that is gone,
+             * as on a drive that was pulled out.  Offer the name alone. */
+            int there = host_path_dir(g_last_save_path, dir, sizeof dir) &&
+                        host_path_kind(dir) == HOST_PATH_DIR;
+            snprintf(out, outsz, "%s", there ? g_last_save_path
+                                             : host_path_base(g_last_save_path));
             return;
         }
         if (g_prev_default_valid && g_prev_default[0] &&

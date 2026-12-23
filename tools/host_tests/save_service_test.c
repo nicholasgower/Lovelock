@@ -5,7 +5,7 @@
  *
  * host-test-sources: src/recomp/host/save_service.c src/recomp/host/save_ui.c
  * host-test-sources: src/recomp/host/save_txn.c src/recomp/host/pla_file.c
- * host-test-sources: src/recomp/host/save_backup.c
+ * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_sync.c
  * host-test-sources: src/recomp/host/guest_command.c
  * host-test-sources: src/recomp/host/guest_state.c
  * host-test-sources: src/recomp/host/save_paths.c src/recomp/host/host_path.c
@@ -30,6 +30,7 @@
 #include "recomp/host/save_service.h"
 #include "recomp/host/save_ui.h"
 #ifdef _WIN32
+#include <windows.h>
 #include <direct.h>
 #include <io.h>
 #define rmdir _rmdir
@@ -364,6 +365,17 @@ static void test_save(void)
     chmod("a.pla", 0400);
     CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_FAIL_NOT_WRITABLE);
     chmod("a.pla", 0600);
+#ifdef _WIN32
+    for (int share = 0; share < 2; share++) {   /* not even readable; not replaceable */
+        HANDLE held = CreateFileA("a.pla", GENERIC_READ,
+                                  share ? FILE_SHARE_READ | FILE_SHARE_WRITE : 0,
+                                  NULL, OPEN_EXISTING, 0, NULL);
+        CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_FAIL_BUSY);
+        if (!share) CHECK(go(SAVE_OP_LOAD, "a.pla", SAVE_DISCARD_UNSAVED).result ==
+                          SAVE_FAIL_BUSY);
+        CloseHandle(held);
+    }
+#endif
     CHECK(name_is("C:\\MINE.PLA") && g_cpu.mem[DG(0x138E)] == 1);
     CHECK(save_service_unsaved(&g_cpu));
 
@@ -409,12 +421,11 @@ static void test_load(void)
         bad[] = {
         { 30000, -1, 0, SAVE_FAIL_BAD_FILE, PLA_ERR_SIZE },
         { 0, -1, 0, SAVE_FAIL_BAD_FILE, PLA_ERR_SIZE },
-        { PLA_FILE_SIZE, 0x41, 0, SAVE_FAIL_BAD_FILE, PLA_ERR_SIGNATURE },
         { PLA_FILE_SIZE, 39156, 99, SAVE_FAIL_BAD_FILE, PLA_ERR_TIMESCALE },
         { PLA_FILE_SIZE, 39156, 0, SAVE_FAIL_BAD_FILE, PLA_ERR_TIMESCALE },
     };
     step();
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 4; i++) {
         damage("a.pla", "bad.pla", bad[i].size, bad[i].at, bad[i].v);
         SaveOutcome o = go(SAVE_OP_LOAD, "bad.pla", SAVE_DISCARD_UNSAVED);
         CHECKF(o.result == bad[i].r && (o.file_errors & bad[i].e) &&

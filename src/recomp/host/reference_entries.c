@@ -137,9 +137,12 @@ static const HostReferenceEntry g_entries[] = {
       "Choose Load Planet in the File menu and pick a .pla file.  The planet "
       "continues from the moment it was saved.\n\n"
       "Load planet in the Lovelock menu ({overlay}) does the same, but asks "
-      "first if you would lose unsaved progress.",
-      "load open pla file continue resume", NULL,
-      "docs/QOL.md, Native file dialogs; docs/PLAYTEST.md, load scenario" },
+      "first if you would lose unsaved progress.\n\n"
+      "Lovelock checks the file first.  If it is damaged, incomplete or cannot "
+      "be read, it says why and the planet you were playing stays.",
+      "load open pla file continue resume damaged", NULL,
+      "docs/QOL.md, Native file dialogs; docs/PLAYTEST.md, load scenario; "
+      "runtime16.c, check_planet_load" },
     { "save_folder", HOST_REF_SAVES, "Save folder",
       "Save folder in the settings ({settings}), on the Saves tab, is where "
       "Lovelock keeps new planets, screenshots and logs.  It works after a "
@@ -151,6 +154,21 @@ static const HostReferenceEntry g_entries[] = {
       "Reset all settings keeps this folder.",
       "directory location where planets data drive network save_dir", NULL,
       "docs/QOL.md, First-run setup; host_settings.c, save_dir" },
+    { "synced_folders", HOST_REF_SAVES, "Playing on two computers",
+      "You can save planets in a folder that a program such as OneDrive, "
+      "Dropbox, Nextcloud or Syncthing keeps the same on several computers.  "
+      "Choose it in the Save As window.  Before you change computers, save, quit "
+      "and wait until that program has finished.\n\n"
+      "If a planet changed on both computers, the sync program keeps two files, "
+      "one with a longer name.  Lovelock tells you when it notices this and never "
+      "deletes or replaces the other file by itself.  Load both, keep the one you "
+      "want and delete or rename the other in your file manager.\n\n"
+      "If a file is in use or only stored online, the planet you are playing "
+      "stays in the game.  Try again once the sync program has finished.  Save "
+      "backups stay in Lovelock's work folder.",
+      "cloud sync onedrive dropbox nextcloud syncthing conflict copy online "
+      "version share", NULL,
+      "docs/CLOUD_SAVES.md; save_sync.c" },
     { "quick_saves", HOST_REF_SAVES, "Quick-save and quick-load",
       "Save the planet to one of three slots, or load it again, without a file "
       "window.  A message says when it is done, or why it did not work.\n\n"

@@ -55,6 +55,17 @@
   `SIMEARTH_MUTE_MINIMIZED` or prefs `mute_minimized`, to silence the game while its
   window is minimized.  It is off by default and works alongside `mute-focus`.  The
   settings now say when the game is silent for a reason other than the Mute setting.
+- **Saves in synced folders (`docs/CLOUD_SAVES.md`, #74):** planets can live in a
+  folder that OneDrive, Dropbox, Nextcloud, Syncthing or a similar program keeps in
+  sync.  Unfinished saves have names that most of them skip.  Lovelock points out
+  when there are two versions of a planet and never replaces or deletes the other
+  one by itself.  Backups stay on this computer.
+- **A failed load keeps your planet (#74):** a save that is cut short, damaged, in
+  use, online only or on a missing drive is refused with a reason.  Before, the
+  game cleared the running planet first.
+- **Fixes in the game's own file list (#74):** a save that exists but cannot be read
+  is no longer replaced without a question, and your planet is loaded even if the game
+  folder has one of the same name.
 - **Speed shortcuts (`docs/QOL.md`, #28):** Pause pauses and resumes, Ctrl+F6 and
   Ctrl+F7 go slower and faster, and holding F10 runs at Uncapped until you let go.
   A short message shows the result.  All four can be changed on the Keyboard
