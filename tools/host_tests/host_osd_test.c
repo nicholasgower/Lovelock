@@ -68,6 +68,21 @@ int main(void)
     CHECK(!host_pages_visible(&g_p));
     host_osd_hide();
 
+    /* A brief text covers a lasting one and then gives it back. */
+    host_osd_show("Turbo", 0, 0);
+    host_osd_show("busy", 100, 0);
+    CHECK(!strcmp(host_osd_text(), "busy"));
+    host_osd_poll(100);
+    CHECK(!strcmp(host_osd_text(), "Turbo") && host_pages_visible(&g_p));
+    host_osd_show("busy", 100, 200);
+    host_osd_drop_lasting();
+    CHECK(!strcmp(host_osd_text(), "busy"));
+    host_osd_poll(300);
+    CHECK(!host_osd_text()[0] && !host_pages_visible(&g_p));
+    host_osd_show("Turbo", 0, 0);
+    host_osd_drop_lasting();
+    CHECK(!host_osd_text()[0] && !host_pages_visible(&g_p));
+
     /* Too long: cut at a character, drawn inside the view. */
     char big[400];
     big[0] = '\0';
