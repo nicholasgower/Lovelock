@@ -1,10 +1,10 @@
 # Release, verification and packaging
 
-Current project version: **0.6.1** (from `project(Lovelock VERSION 0.6.1)`
-in `CMakeLists.txt`, matched by the `## 0.6.1` heading in `CHANGELOG.md`).
+Current project version: **0.7.0** (from `project(Lovelock VERSION 0.7.0)`
+in `CMakeLists.txt`, matched by the `## 0.7.0` heading in `CHANGELOG.md`).
 Existing historical tags are `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0`,
-`v0.4.1`, `v0.5.0` and `v0.6.0`; the public repository is `nicholasgower/Lovelock`, its official
-v0.4.0 release was the first Lovelock release, and v0.6.1 is the current patch
+`v0.4.1`, `v0.5.0`, `v0.6.0` and `v0.6.1`; the public repository is `nicholasgower/Lovelock`, its official
+v0.4.0 release was the first Lovelock release, and v0.7.0 is the current
 release.  Do not push a public tag or publish a release without maintainer
 approval.
 
@@ -410,20 +410,20 @@ documented in [BUILDER.md](BUILDER.md).
 
   ```powershell
   # Only after the release checklist passes and a maintainer approves release:
-  git tag -a v0.6.1 -m "Lovelock 0.6.1"
-  git push origin v0.6.1
+  git tag -a v0.7.0 -m "Lovelock 0.7.0"
+  git push origin v0.7.0
   ```
 
 - Keep `CMakeLists.txt`/`CHANGELOG.md` at the current release version while
   release-verification and CI tooling changes are integrated.
-- Historical tags `v0.3.0` through `v0.6.0` remain on their original
-  commits; the official v0.6.1 release is created on `nicholasgower/Lovelock`
+- Historical tags `v0.3.0` through `v0.6.1` remain on their original
+  commits; the official v0.7.0 release is created on `nicholasgower/Lovelock`
   with the portable archives and source archive as assets.
 
 ## Release checklist
 
 - [ ] Version is aligned in `CMakeLists.txt` and `CHANGELOG.md` (currently
-      `0.6.1`); docs/STATUS known limitations are current.
+      `0.7.0`); docs/STATUS known limitations are current.
 - [ ] `git status` is clean (no tracked game files, generated lift C, binaries,
       `work/`, build outputs or untracked release artifacts).
 - [ ] Game-free checks pass without game data or lifted code:

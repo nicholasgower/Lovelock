@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-22
+
+F9 now opens a Lovelock menu, and Lovelock asks before you lose unsaved progress.
+New are first-run setup, quick-saves, saves in synced folders, an event log, map and
+history pages, a sound mixer and a choice of sound device.
+
+### Before you update
+
+- **Settings file:** 0.6.1 and earlier may refuse to start with a settings file that
+  0.7.0 has saved, because they do not know the new settings.  To run one of them
+  as well, give it a file of its own with `--prefs other.ini`.
+- **Windows shutdown:** shutting down or signing out of Windows with unsaved progress
+  still loses it without a question.  Save first.
+- **Synced folders:** if you choose a synced folder as **Save folder**, your backups,
+  quick saves, screenshots and logs are synced too for now.
+- **Speed keys:** the game's keys 0 to 3 chose the wrong speed in earlier releases.
+  They are correct again, so they may do something else than you are used to.
 
 ### Added
 
@@ -69,7 +85,7 @@
   folder that OneDrive, Dropbox, Nextcloud, Syncthing or a similar program keeps in
   sync.  Unfinished saves have names that most of them skip.  Lovelock points out
   when there are two versions of a planet and never replaces or deletes the other
-  one by itself.  Backups stay on this computer.
+  one by itself.  Backups stay on this computer unless your **Save folder** is synced.
 - **A failed load keeps your planet (#74):** a save that is cut short, damaged, in
   use, online only or on a missing drive is refused with a reason.  Before, the
   game cleared the running planet first.

@@ -81,8 +81,8 @@ py -3.14 tools\save_atomic_test.py
 py -3.14 tools\file_dialog_test.py
 py -3.14 tools\first_run_test.py
 py -3.14 tools\arch_fixture_test.py
-py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.6.1-Windows-x64 --game-dir "<SimEarth dir>"
-py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.6.1-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.7.0-Windows-x64 --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.7.0-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
 py -3.14 tools\conformance.py run --scenario all --check
 .\build\Lovelock.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
@@ -187,7 +187,7 @@ syntax/lift-table/video/runtime selftests, bootstrap C compile, manifest
 schema check, `check_symbols.py --selftest`, `save_format.py --selftest`,
 `check_docs.py` (+ `--selftest`), audit and package dry run; full
 verification with game files is local or manual self-hosted workflow
-`release-verify-selfhosted.yml`.  Current CMake/CHANGELOG version is 0.6.1;
+`release-verify-selfhosted.yml`.  Current CMake/CHANGELOG version is 0.7.0;
 the official release is on `nicholasgower/Lovelock`.
 
 ## What to read
