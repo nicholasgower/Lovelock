@@ -3935,6 +3935,12 @@ def scenario_speed_hotkeys(args, verbose):
     c.need(d > 500, f"it did not resume (diff {d})")
     order = read_speed_menu_order(frames["menu"])
     c.need(order == SPEED_MENU_ORDER, f"F7 did not open the Speed menu: {order}")
+    marks = [sum(tuple(frames["menu"].rows[y][x * 3:x * 3 + 3]) == (0, 0, 170)
+                 for y in range(24 + 14 * i, 33 + 14 * i) for x in range(326, 336))
+             for i in range(len(SPEED_MENU_ORDER))]
+    marked = SPEED_MENU_ORDER[marks.index(max(marks))]
+    c.need(max(marks) > min(marks) and marks.count(max(marks)) == 1 and
+           marked == "Moderate", f"the check mark is on {marked}: {marks}")
     return c, run
 
 def scenario_tool_palettes(args, verbose):

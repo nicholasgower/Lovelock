@@ -1158,6 +1158,40 @@ hook_safety = "safe_hook"
 confidence = "high"
 evidence = ["selftest"]
 
+[[functions]]
+id = "ui_event_loop"
+name = "ui_event_loop"
+module = "startup"
+linear = 0x04CA4
+segment = 0x048D
+offset = 0x03D4
+overlay = -1
+lifted_name = "fn_04CA4"
+kind = "ui_flow"
+calling_convention = "synthetic"
+purpose = "Synthetic event loop."
+entry_exit = "synthetic"
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["selftest"]
+
+[[functions]]
+id = "ui_menu_command"
+name = "ui_menu_command"
+module = "startup"
+linear = 0x0BBB5
+segment = 0x0BA9
+offset = 0x0125
+overlay = -1
+lifted_name = "fn_0BBB5"
+kind = "ui_flow"
+calling_convention = "synthetic"
+purpose = "Synthetic menu command."
+entry_exit = "synthetic"
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["selftest"]
+
 [[data]]
 id = "overlay_descriptor_count"
 name = "overlay_descriptor_count"
@@ -1492,18 +1526,22 @@ _SYNTHETIC_ALL_H = '''#ifndef RECOMP_ALL_H
 void fn_2A0EF(CPU *cpu);
 void fn_1676C(CPU *cpu);
 void fn_261CC(CPU *cpu);
+void fn_04CA4(CPU *cpu);
+void fn_0BBB5(CPU *cpu);
 #endif
 '''
 
 _SYNTHETIC_DISPATCH_C = '''#include "recomp_all.h"
 typedef void (*recomp_fn)(CPU *);
 typedef struct { unsigned addr; recomp_fn fn; } DispEntry;
-static const DispEntry g_disp[3] = {
+static const DispEntry g_disp[5] = {
   {0x2A0EF, fn_2A0EF},
   {0x1676C, fn_1676C},
   {0x261CC, fn_261CC},
+  {0x04CA4, fn_04CA4},
+  {0x0BBB5, fn_0BBB5},
 };
-#define N_DISP 3
+#define N_DISP 5
 static const unsigned char g_ovl_idx[1] = {0};
 static const unsigned g_ovl_addr[1] = {0x00000u};
 static const recomp_fn g_ovl_fn[1] = {0};
@@ -1513,6 +1551,8 @@ static const recomp_fn g_ovl_fn[1] = {0};
 _SYNTHETIC_LIFT_REPORT = '''  entry 2A0EF..2A276 cs=29D9 seed
   entry 1676C..16800 cs=1676 cs
   entry 261CC..26211 cs=2444 cs
+  entry 04CA4..04E5B cs=048D cs
+  entry 0BBB5..0BE60 cs=0BA9 cs
 ovl00 GR.OVL seg=2AD2 code=0x2AD20 entries=1
 '''
 
@@ -1590,6 +1630,10 @@ _SYNTHETIC_EXTRA_DATA_SPECS = (
     ("relative_date_flag", "byte", 0x531E4, 0x5169, 0x1B54, 1),
     # Read by src/main.c for shortcut conflict warnings.
     ("hotkey_lookup_table", "table", 0x5ACD3, 0x5169, 0x9643, 18),
+    ("menu_key_table", "table", 0x526E2, 0x5169, 0x1052, 128),
+    # Used by the queued commands in src/recomp/runtime16.c; a function in the
+    # real catalog.
+    ("main_loop", "word", 0x0D850, 0x0D85, 0x0000, 2),
     # Read by the map-cell inspector in src/recomp/host/.
     ("biome_name_table", "table", 0x4B1D2, 0x3B2D, 0xFF02, 32),
     ("display_mode_code", "byte", 0x5B2F5, 0x5169, 0x9C65, 1),
