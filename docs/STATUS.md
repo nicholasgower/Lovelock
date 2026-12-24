@@ -170,10 +170,10 @@ link here from other documents.
   for every page Lovelock draws, by setting or from Windows.  Every page's test
   checks its layout, contrast and focus in each look.  Not yet looked at on a real
   desktop, and screen readers cannot read the pages.
-- **Other languages (`docs/LOCALIZATION.md`, #75):** Lovelock's own text in German, by
-  setting or from the system.  Tests cover the lookup, every page's layout and the
-  spoken text.  No native speaker has read the German yet, and it was not looked at in a
-  real window.
+- **Other languages (`docs/LOCALIZATION.md`, #75):** prepared, but there is no language
+  setting until the game's own text can change too.  A German catalog exists; tests
+  cover the lookup, every page's layout and the spoken text.  No native speaker has read
+  it yet, and it was not looked at in a real window.
 - **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
   come back on the next start.  Covered by 970 C checks and, on SDL's dummy
   driver, 20 boot cases; not yet tried in a real window or on two monitors.

@@ -177,7 +177,6 @@ static void test_classification(void)
         { "screenshot_format", HOST_TAB_DISPLAY, 0 },
         { "ui_contrast", HOST_TAB_DISPLAY, 0 },
         { "ui_text_size", HOST_TAB_DISPLAY, 0 },
-        { "language", HOST_TAB_DISPLAY, 0 },
         { "game_dir", HOST_TAB_ADVANCED, 1 },
         { "exe", HOST_TAB_ADVANCED, 1 },
         { "mouse_wheel", HOST_TAB_INPUT, 0 },

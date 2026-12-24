@@ -25,11 +25,12 @@ extern "C" {
 const char *host_text(const char *key, const char *english);
 
 /* "auto" (the system's language), "en" or the code of a catalog; else English.  Works at once:
- * the pages ask for their text each time they are drawn. */
+ * the pages ask for their text each time they are drawn.  Lovelock does not call this
+ * as long as the game itself is only in English (docs/LOCALIZATION.md, "Status"). */
 void host_text_set_language(const char *setting);
 const char *host_text_language(void);           /* code in use */
 
-/* Use a catalog file for this run, whatever the setting says.  Returns the number
+/* Use a catalog file for this run, whatever the language is.  Returns the number
  * of texts, or -1 if it cannot be read.  SIMEARTH_LANGUAGE_FILE does the same, so
  * translators can try their work without a build. */
 int host_text_load(const char *path);

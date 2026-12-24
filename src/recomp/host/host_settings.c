@@ -88,11 +88,6 @@ static const HostChoice g_text_size_choices[] = {
     { "auto", NULL }, { "normal", NULL }, { "large", NULL }, { NULL, NULL }
 };
 
-/* The catalogs in host_text.c. */
-static const HostChoice g_language_choices[] = {
-    { "auto", NULL }, { "en", "english" }, { "de", "german deutsch" }, { NULL, NULL }
-};
-
 /* In MapInspectorMode order. */
 static const HostChoice g_pointer_size_choices[] = {
     { "normal", NULL }, { "large", NULL }, { "huge", NULL }, { NULL, NULL }
@@ -1129,26 +1124,9 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "                          large if Windows shows text at 150% or more;\n"
         "                          env SIMEARTH_UI_TEXT_SIZE)\n",
         .prefs_line =
-        "# ui_text_size = auto    # auto | normal | large (Lovelock's own menus)\n",
-        .apply = host_apply_ui_text_size,
-    },
-    [HOST_UI_SET_LANGUAGE] = {
-        .key = "language", .label = "Language",
-        .help = "For Lovelock's own menus, not the game.  Auto follows your "
-                "system.  de is a machine translation, not checked yet.",
-        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
-        .def = "en", .choices = g_language_choices,
-        .env = "SIMEARTH_LANGUAGE",
-        .cli_value = "--language", .cli_needs = "a value",
-        .section = HOST_HELP_WINDOW,
-        .usage =
-        "  --language auto|en|de   language of Lovelock's own menus and messages\n"
-        "                          (default en; auto follows the system;\n"
-        "                          env SIMEARTH_LANGUAGE)\n",
-        .prefs_line =
-        "# language = en          # auto | en | de (Lovelock's own menus)\n"
+        "# ui_text_size = auto    # auto | normal | large (Lovelock's own menus)\n"
         "\n",
-        .apply = host_apply_language,
+        .apply = host_apply_ui_text_size,
     },
     [HOST_UI_SET_GAME_DIR] = {
         .key = "game_dir", .label = "Game dir",
@@ -1809,11 +1787,18 @@ static int prefs_problem(HostSettings *hs, const char *fmt, ...)
     return -1;
 }
 
+/* Settings that are gone.  Files that still have them must not stop the start. */
+static int prefs_retired(const char *key)
+{
+    return key_eq(key, "language");     /* docs/LOCALIZATION.md, "Status" */
+}
+
 /* key and val come from one line; returns 0, or -1 after reporting an error. */
 static int prefs_value(HostSettings *hs, const char *path, int lineno,
                        const char *key, const char *val)
 {
     int id = host_setting_find(key);
+    if (id < 0 && prefs_retired(key)) return 0;
     if (id < 0)
         return prefs_problem(hs, "error: %s:%d: unknown key '%s'\n", path, lineno,
                              key);

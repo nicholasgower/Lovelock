@@ -195,9 +195,6 @@ overlay use (default) nothing is drawn or logged.
 --ui-text-size auto|normal|large
                         text of Lovelock's own menus (default auto; env
                         SIMEARTH_UI_TEXT_SIZE)
---language auto|en|de   language of Lovelock's own menus and messages (default en;
-                        auto follows the system; env SIMEARTH_LANGUAGE; see
-                        docs/LOCALIZATION.md)
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
 --data-dir DIR          folder for everything Lovelock writes (overrides
                         RECOMPLAUNCHER_DATA, LOVELOCK_DATA and prefs save_dir)
@@ -335,7 +332,6 @@ goals = off            # goals for a Random World (docs/GUIDE.md)
 screenshot_format = png # png | bmp (F12 files)
 ui_contrast = auto     # auto | normal | high (docs/OVERLAY.md, "Accessibility")
 ui_text_size = auto    # auto | normal | large
-language = en          # auto | en | de (docs/LOCALIZATION.md)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
 save_dir = C:\path\to\saves       # folder for planets only; may be synced

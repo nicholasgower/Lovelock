@@ -117,6 +117,6 @@ Only a person can check the real voice.  This makes sound.
   lists and texts ([GUEST_UI.md](GUEST_UI.md)).
 - **Setup before Lovelock is built.**  The builder (`src/setup/`) is a program of its own
   and does not speak.
-- **Languages.**  The voice reads the texts of the chosen
-  [language](LOCALIZATION.md), but it stays the system's default voice.  An English
-  voice reads German badly.
+- **Languages.**  Lovelock is in English only for now ([LOCALIZATION.md](LOCALIZATION.md)),
+  and the voice is the system's default one.  A voice for another language reads English
+  badly.
