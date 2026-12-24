@@ -1,28 +1,33 @@
 # Lovelock in other languages
 
-Lovelock's own text can be shown in other languages: the F9 menu, the settings, the
+Lovelock's own text is prepared for other languages: the F9 menu, the settings, the
 error page, first-run setup, file dialogs, messages and what
-[the voice](SPEECH.md) says (#75).  The game itself stays
+[the voice](SPEECH.md) says (#75).  The game itself is
 in English, so names of its menus, buttons, scenarios, layers and species do too.
 For the game's menus see `menu-es` in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 
-| Language | Setting | State |
-|----------|---------|-------|
+| Language | Code | State |
+|----------|------|-------|
 | English | `en` | the original |
 | German | `de` | **machine translation; needs review by a native speaker** |
 
-## Choosing a language
+## Status
 
-**Language** on the Display tab, `--language`, `SIMEARTH_LANGUAGE` or `language` in the
-settings file.  It changes every open page at once.
+**Lovelock is in English only for now.**  There is no language setting on purpose: it
+comes back once the language of the game itself can be changed too, so that the menus of
+Lovelock and of the game never differ.  Until then:
 
-The default is `en`.  It can become `auto` once a native speaker has reviewed a
-language.
+- There is no **Language** row, `--language`, `SIMEARTH_LANGUAGE` or system language.
+- A `language` line in a settings file from a test build is ignored.
+- The catalogs, `host_text()` and their checks stay, so keep new text translatable.
+- `SIMEARTH_LANGUAGE_FILE` still loads a [catalog file](#the-catalog), for translators
+  and tests.
 
-`auto` follows the system: the display language on Windows, and `LC_ALL`,
-`LC_MESSAGES` or `LANG` elsewhere.  A language without a catalog gets English, and so
-does a headless run.  Messages before the settings are read are in English unless
-`--language` or `SIMEARTH_LANGUAGE` says otherwise.
+To bring the setting back, add a `language` row to `src/recomp/host/host_settings.c` that
+calls `host_text_set_language()` and redraws the pages, set the language in `src/main.c`
+before the first message, and take `language` out of `prefs_retired()`.  The commit that
+removed it shows all places.  Keep `en` as the default until a native speaker has
+reviewed a language.
 
 These stay in English in every language: option values (`auto`, `high`), file names,
 keys of settings, the console, logs, and the labels in copied error details, so that a
@@ -69,11 +74,8 @@ $env:SIMEARTH_LANGUAGE_FILE = "C:\path\to\de.txt"
 1. Copy `de.txt` to `src/recomp/host/lang/xx.txt` (ISO 639-1 code), change its head and
    empty the texts.
 2. Add it to the list of catalogs in `src/recomp/host/host_text.c`.
-3. Add the code to `g_language_choices` and to the help of `language` in
-   `src/recomp/host/host_settings.c`.
-4. Translate, then run the two commands under [Checks](#checks).
-5. If no native speaker has read all of it, say so in the file, in the help of the
-   setting and in the table above.
+3. Translate, then run the two commands under [Checks](#checks).
+4. If no native speaker has read all of it, say so in the file and in the table above.
 
 ## Adding text to Lovelock
 

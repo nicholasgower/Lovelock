@@ -204,6 +204,7 @@ class Suite:
             ("shot_format_missing", ["--screenshot-format"],
              "--screenshot-format requires a value"),
             ("unknown", ["--definitely-unknown"], "unknown option"),
+            ("language", ["--language", "de"], "unknown option"),
             ("fullscreen_value", ["--fullscreen=1"], "unknown option"),
             ("game_dir_missing", ["--game-dir"],
              "--game-dir requires a directory argument"),

@@ -1,8 +1,7 @@
 // Deutsch (German)
 //
 // Machine translation, made together with the catalog.  NOT YET REVIEWED: a native
-// speaker should read all of it.  Until then docs/LOCALIZATION.md and the help of the
-// Language setting say so.
+// speaker should read all of it.  Until then docs/LOCALIZATION.md says so.
 //
 // How to change this file: docs/LOCALIZATION.md.  Names of the game's own menus and
 // buttons stay in English, because the game shows them in English.  So do option
@@ -2272,10 +2271,6 @@ T("settings.key_repeat_delay.help", "Wie lange Sie eine Taste halten, bis sie si
 T("settings.keymap", "Tastendatei")
 // English: "File that maps keys on your keyboard to game keys.  Leave it empty for no remapping."
 T("settings.keymap.help", "Datei, die Tasten Ihrer Tastatur auf Tasten des Spiels legt.  Leer lassen, um nichts umzulegen.")
-// English: "Language"
-T("settings.language", "Sprache")
-// English: "For Lovelock's own menus, not the game.  Auto follows your system.  de is a machine translation, not checked yet."
-T("settings.language.help", "Für die Menüs von Lovelock, nicht das Spiel.  Auto folgt Ihrem System.  de ist maschinell übersetzt und ungeprüft.")
 // English: "Limiter"
 T("settings.limiter", "Begrenzer")
 // English: "Turns loud peaks down so they do not distort.  Its bar shows by how much; a red Volume bar means distortion."

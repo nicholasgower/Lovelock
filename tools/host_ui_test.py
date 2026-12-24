@@ -1788,8 +1788,9 @@ class BootSuite:
               "[UI] look high_contrast=1 large_text=0"])
 
     def run_language_cases(self) -> None:
-        """Lovelock's language (#75): the setting, the system's, live, and what the
-        voice says.  The game's own picture never changes."""
+        """Lovelock's language (#75): always English, whatever an old prefs file, the
+        environment or the system says.  A catalog file still works, drawn and spoken,
+        and the game's own picture never changes."""
         def lang(name: str, script: str, wants: list[str], never: list[str] = [],
                  body: str = "", args: list[str] = [], env: dict | None = None) -> Path:
             r = self.run("lang_" + name, ["--game-dir", str(self.game), *args],
@@ -1809,21 +1810,18 @@ class BootSuite:
         shot = "900:press:CTRL+F9;1000:snap:page"
         english, german = ["Settings", ", tab"], ["Einstellungen", ", Seite"]
         en = lang("default", shot, english, german)
-        de = lang("prefs", shot, german, english, body="language = de\n")
+        lang("old_prefs", shot, english, german, body="language = de\n")
+        lang("old_prefs_auto", shot, english, german, body="language = auto\n",
+             env={"SIMEARTH_SYSTEM_LANGUAGE": "de_AT.UTF-8"})
+        lang("env", shot, english, german, env={"SIMEARTH_LANGUAGE": "de"})
+        lang("no_row", "900:press:CTRL+F9;" + overlay_rows.downs("ui_text_size", 1000) +
+             "1200:key:DOWN;1650:press:CTRL+F9;1850:snap:after",
+             ["Menu text size"], ["Language"])
+        catalog = ROOT / "src" / "recomp" / "host" / "lang" / "de.txt"
+        de = lang("file", shot, german, english,
+                  env={"SIMEARTH_LANGUAGE_FILE": str(catalog)})
         if (en / "ui_page.ppm").read_bytes() == (de / "ui_page.ppm").read_bytes():
             self.check("lang_drawn", ["the page looks the same in German"])
-        system = {"SIMEARTH_SYSTEM_LANGUAGE": "de_AT.UTF-8"}
-        lang("system", shot, german, english, body="language = auto\n", env=system)
-        lang("default_not_system", shot, english, german, env=system)
-        lang("other_system", shot, english, german, body="language = auto\n",
-             env={"SIMEARTH_SYSTEM_LANGUAGE": "fr_FR.UTF-8"})
-        lang("cli_beats_prefs", shot, english, german, args=["--language", "en"],
-             body="language = de\n")
-        # Live: en, then de, then back to en.
-        lang("live", "900:press:CTRL+F9;" + overlay_rows.downs("language", 1000) +
-             "1200:key:RIGHT;1300:key:UP;1350:key:DOWN;1450:key:LEFT;1550:key:UP;"
-             "1650:press:CTRL+F9;1850:snap:after",
-             ["Language", "Sprache", "Menu text size", "Menüschrift"])
 
     def run_pointer_cases(self) -> None:
         """Pointer speed, ring and size (issue #50), with a simulated system
